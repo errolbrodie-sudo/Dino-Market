@@ -105,9 +105,9 @@ const state = {
     countrySelectMode: '',
     worldCountryQuery: '',
     supplier: '',
-    price: '',
-    cost: '',
-    items_in_stock: '',
+    price: '0',
+    cost: '0',
+    items_in_stock: '0',
     image_link: '',
     image_data_url: '',
     image_file_name: '',
@@ -1023,10 +1023,16 @@ async function apiFetch(url, options = {}) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || `Request failed (${res.status})`);
+      const httpErr = new Error(data.error || `Request failed (${res.status})`);
+      httpErr.isHttpError = true;
+      httpErr.status = res.status;
+      throw httpErr;
     }
     return data;
   } catch (err) {
+    if (err && err.isHttpError) {
+      throw err;
+    }
     const prods = getLocalProducts();
     const defaultZones = [
       { zone_code: 'IL-Z1', name_en: 'Gush Dan & Tel Aviv Metro', name_he: 'גוש דן ותל אביב', standard_rate_ils: 25, express_rate_ils: 45, locker_rate_ils: 15, free_threshold_ils: 250, estimated_days: '1–2 business days (Israel Only)' },
@@ -1069,10 +1075,10 @@ async function apiFetch(url, options = {}) {
       if (reg) list = list.filter((p) => p.region_slug === reg);
       if (size) list = list.filter((p) => (p.size_label || '') === size);
       if (vendor) list = list.filter((p) => p.vendor_brand === vendor);
-      if (dietary) list = list.filter((p) => (p.dietary_tags || []).some((d) => d.toLowerCase().includes(dietary.toLowerCase())));
+      if (dietary) list = list.filter((p) => (p.dietary_tags || []).some((d) => (d ?? '').toLowerCase().includes((dietary ?? '').toLowerCase())));
       if (inStock) list = list.filter((p) => p.stock_quantity > 0);
       if (onSale) list = list.filter((p) => p.discount_percent > 0 || p.compare_at_price_ils);
-      if (q) list = list.filter((p) => p.title.toLowerCase().includes(q) || (p.title_he || '').includes(q) || p.vendor_brand.toLowerCase().includes(q) || (p.barcode_ean || '').includes(q));
+      if (q) list = list.filter((p) => (p.title ?? '').toLowerCase().includes(q) || (p.title_he || '').includes(q) || (p.vendor_brand ?? '').toLowerCase().includes(q) || (p.barcode_ean || '').includes(q));
       list = list.filter((p) => p.price_ils <= maxPrice);
       if (sort === 'price-asc') list.sort((a, b) => a.price_ils - b.price_ils);
       else if (sort === 'price-desc') list.sort((a, b) => b.price_ils - a.price_ils);
@@ -1106,9 +1112,9 @@ async function apiFetch(url, options = {}) {
       const qs = new URLSearchParams(url.split('?')[1] || '');
       const q = (qs.get('q') || '').toLowerCase();
       return {
-        products: prods.filter((p) => p.title.toLowerCase().includes(q) || p.vendor_brand.toLowerCase().includes(q) || (p.barcode_ean || '').includes(q)),
-        categories: STATIC_FALLBACK_NAVIGATION.filter((c) => c.name.toLowerCase().includes(q)),
-        regions: STATIC_FALLBACK_REGIONS.filter((r) => r.name.toLowerCase().includes(q))
+        products: prods.filter((p) => (p.title ?? '').toLowerCase().includes(q) || (p.vendor_brand ?? '').toLowerCase().includes(q) || (p.barcode_ean || '').includes(q)),
+        categories: STATIC_FALLBACK_NAVIGATION.filter((c) => (c.name ?? '').toLowerCase().includes(q)),
+        regions: STATIC_FALLBACK_REGIONS.filter((r) => (r.name ?? '').toLowerCase().includes(q))
       };
     }
     if (url === '/api/cart/items' && options.method === 'POST') {
@@ -1272,21 +1278,22 @@ async function apiFetch(url, options = {}) {
     }
     if (url === '/api/admin/products' && options.method === 'POST') {
       const body = JSON.parse(options.body || '{}');
+      const safeTitle = String(body.product_name || body.title || 'product');
       const newProd = {
         id: 'prod-' + Date.now(),
-        sku: 'DM-' + (body.region_slug || 'in').slice(0, 2).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900),
-        barcode_ean: body.barcode_ean || '',
-        title: body.title,
+        sku: 'DM-' + String(body.region_slug || body.country_of_origin || 'in').slice(0, 2).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900),
+        barcode_ean: body.barcode || body.barcode_ean || '',
+        title: safeTitle,
         title_he: body.title_he || '',
-        slug: body.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        vendor_brand: body.vendor_brand || 'DINU MARKET',
-        category_slug: body.category_slug || 'sweets',
+        slug: safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        vendor_brand: body.brand || body.supplier || body.vendor_brand || 'DINU MARKET',
+        category_slug: body.category || body.category_slug || 'sweets',
         subcategory_slug: body.subcategory_slug || 'cookies',
-        region_slug: body.region_slug || 'india',
+        region_slug: body.country_of_origin || body.region_slug || 'india',
         size_label: body.size_label || '250g',
-        short_description: body.description || body.title,
-        description: body.description || body.title,
-        price_ils: Number(body.price_ils || 15),
+        short_description: body.ingredients || body.description || safeTitle,
+        description: body.ingredients || body.description || safeTitle,
+        price_ils: Number(body.price ?? body.price_ils ?? 15),
         compare_at_price_ils: body.compare_at_price_ils ? Number(body.compare_at_price_ils) : null,
         discount_percent: body.compare_at_price_ils ? Math.round(((body.compare_at_price_ils - body.price_ils) / body.compare_at_price_ils) * 100) : 0,
         price_per_100_ils: Number((Number(body.price_ils || 15) / 2.5).toFixed(2)),
@@ -4157,13 +4164,16 @@ const app = {
       countrySelectMode: '',
       worldCountryQuery: '',
       supplier: '',
-      price: '',
-      cost: '',
-      items_in_stock: '',
+      price: '0',
+      cost: '0',
+      items_in_stock: '0',
       image_link: '',
       image_data_url: '',
       image_file_name: '',
       ingredients: '',
+      sources: [],
+      unverified_fields: [],
+      ai_notice: '',
       saving: false
     };
   },
@@ -4249,17 +4259,17 @@ const app = {
 
     try {
       const res = await apiFetch(`/api/admin/barcode-lookup?barcode=${encodeURIComponent(rawBarcode)}`);
-      if (!res || !res.found || !res.product) {
+      if (!res || !res.found) {
         throw new Error('Re-enter the barcode');
       }
-      const p = res.product;
+      const p = res.product || res;
       np.verifying = false;
-      np.barcode = p.barcode || rawBarcode;
+      np.barcode = res.barcode || rawBarcode;
       np.barcodeVerified = true;
-      np.product_name = p.product_name || '';
-      np.category = p.category || '';
-      np.country_of_origin = p.country_of_origin || '';
-      np.barcode_country = p.country_of_origin || '';
+      np.product_name = res.product_name || p.product_name || '';
+      np.category = res.category || p.category || '';
+      np.country_of_origin = res.country || p.country_of_origin || '';
+      np.barcode_country = np.country_of_origin;
       if (FOUR_REGION_COUNTRIES.includes(np.country_of_origin)) {
         np.countrySelectMode = np.country_of_origin;
       } else if (np.country_of_origin) {
@@ -4268,8 +4278,15 @@ const app = {
         np.countrySelectMode = '';
       }
       np.worldCountryQuery = '';
-      np.supplier = p.brand || p.supplier || '';
-      np.ingredients = p.ingredients || '';
+      np.supplier = res.brand || res.producer || p.brand || p.supplier || '';
+      np.ingredients = res.ingredients || p.ingredients || '';
+      np.image_link = res.image_url || p.image_url || '';
+      np.sources = Array.isArray(res.sources) ? res.sources : [];
+      np.unverified_fields = Array.isArray(res.unverified_fields) ? res.unverified_fields : [];
+      np.ai_notice =
+        res.ai_diagnostics && !res.ai_diagnostics.ok
+          ? `OpenAI API (${res.ai_diagnostics.errorCode || res.ai_diagnostics.status}): ${res.ai_diagnostics.errorMessage || 'Unavailable — populated from live public web sources.'}`
+          : '';
       this.renderAdminViewFromData(state.adminData);
       showToast(`Barcode ${np.barcode} verified!`);
     } catch {
@@ -4570,7 +4587,7 @@ const app = {
                     ? np.barcode_country
                     : '';
                 const filteredWorld = np.worldCountryQuery
-                  ? WORLD_COUNTRIES.filter((c) => c.toLowerCase().includes(np.worldCountryQuery.toLowerCase()))
+                  ? WORLD_COUNTRIES.filter((c) => (c ?? '').toLowerCase().includes((np.worldCountryQuery ?? '').toLowerCase()))
                   : WORLD_COUNTRIES;
                 const cleanBcPreview = String(np.barcode || '').replace(/[^a-zA-Z0-9_-]/g, '');
 
@@ -4608,6 +4625,36 @@ const app = {
                           : ''
                       }
                     </div>
+
+                    ${
+                      np.barcodeVerified && (np.unverified_fields?.length > 0 || np.sources?.length > 0 || np.ai_notice)
+                        ? `
+                          <div style="background:#FFFFFF;border:1px solid var(--dm-line-strong);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.82rem;">
+                            ${
+                              np.ai_notice
+                                ? `<div style="color:#8A4B00;background:#FFF7E6;padding:6px 8px;border-radius:6px;margin-bottom:6px;"><strong>AI Notice:</strong> ${escapeHtml(np.ai_notice)}</div>`
+                                : ''
+                            }
+                            ${
+                              np.unverified_fields?.length > 0
+                                ? `<div style="margin-bottom:4px;"><strong>${isHe ? 'שדות חסרים למילוי ידני:' : 'Unverified / Missing Fields (fill manually):'}</strong> ${escapeHtml(np.unverified_fields.join(', '))}</div>`
+                                : ''
+                            }
+                            ${
+                              np.sources?.length > 0
+                                ? `<div><strong>${isHe ? 'מקורות:' : 'Supporting Sources:'}</strong> ${np.sources
+                                    .slice(0, 4)
+                                    .map(
+                                      (u, idx) =>
+                                        `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" style="margin-inline-end:8px;color:var(--dm-green);text-decoration:underline;">Source ${idx + 1}</a>`
+                                    )
+                                    .join('')}</div>`
+                                : ''
+                            }
+                          </div>
+                        `
+                        : ''
+                    }
 
                     <!-- All Remaining Fields (Greyed Out & Disabled Until Barcode Verified) -->
                     <div class="${locked ? 'admin-form-locked' : ''}" aria-disabled="${locked ? 'true' : 'false'}">
@@ -4649,7 +4696,7 @@ const app = {
 
                       <div class="form-grid-2">
                         <div class="form-field">
-                          <label for="admNewCountrySelect">${isHe ? 'ארץ מקור * (מחיפוש ברקוד או רשימה בלבד)' : 'Country of Origin * (From Barcode or Dropdown Only)'}</label>
+                          <label for="admNewCountrySelect">${isHe ? 'ארץ מקור *' : 'Country of Origin *'}</label>
                           <select
                             id="admNewCountrySelect"
                             ${disabledAttr}
@@ -4658,7 +4705,7 @@ const app = {
                             <option value="" ${!np.countrySelectMode ? 'selected' : ''}>${isHe ? '-- בחירת מדינה --' : '-- Select Country --'}</option>
                             ${
                               barcodeCountryCustom
-                                ? `<option value="${escapeHtml(barcodeCountryCustom)}" ${np.countrySelectMode === barcodeCountryCustom ? 'selected' : ''}>${escapeHtml(barcodeCountryCustom)} (from barcode)</option>`
+                                ? `<option value="${escapeHtml(barcodeCountryCustom)}" ${np.countrySelectMode === barcodeCountryCustom ? 'selected' : ''}>${escapeHtml(barcodeCountryCustom)}</option>`
                                 : ''
                             }
                             <option value="India" ${np.countrySelectMode === 'India' ? 'selected' : ''}>India</option>

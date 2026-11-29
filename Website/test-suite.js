@@ -348,6 +348,7 @@ async function runTests() {
   assert.strictEqual(diag.missingImageProducts.length, 2, 'Must flag missing image products #103 & #105');
 
   // Verify Admin Barcode Lookup (invalid & valid barcode verification)
+  global.__USE_MOCK_BARCODE_IN_TESTS = true;
   __setMockBarcodeLookupProviderForTests(async (bc) => {
     if (bc === '8850206221110') {
       return {
@@ -376,6 +377,7 @@ async function runTests() {
   assert.strictEqual(okBarcodeRes.data.product.country_of_origin, 'Thailand');
   assert.strictEqual(okBarcodeRes.data.product.supplier, 'Healthy Boy');
   __setMockBarcodeLookupProviderForTests(null);
+  global.__USE_MOCK_BARCODE_IN_TESTS = false;
 
   // Simulate transient Supabase outage with cold cache
   __setMockRowsProviderForTests(async () => {

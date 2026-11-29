@@ -46,6 +46,8 @@ const {
   adminDeleteSupabaseProduct
 } = require('./supabase-client');
 
+const { lookupBarcodeZeroCost } = require('./barcode-lookup-service');
+
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUPABASE_UMD_PATH = path.join(__dirname, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
@@ -316,6 +318,36 @@ const server = http.createServer(async (req, res) => {
         total_products: cat.products.length,
         last_fetched_at: cat.diagnostics?.lastFetchedAt || new Date().toISOString()
       });
+    }
+
+    // =========================================================================
+    // 1C. ZERO-COST FOOD BARCODE LOOKUP API (POST /api/lookup)
+    // =========================================================================
+    if (method === 'POST' && pathname === '/api/lookup') {
+      const rl = checkRateLimit(`${clientIp}:api-lookup`, 25, 60000);
+      if (!rl.allowed) {
+        return sendJson(res, 429, { error: 'Too many barcode lookups. Please wait a minute and try again.' });
+      }
+      const body = await readJsonBody(req);
+      const barcode = sanitizeText(body.barcode || '', 40);
+      try {
+        const result = await lookupBarcodeZeroCost(barcode);
+        return sendJson(res, 200, result, cookieHeaders);
+      } catch (err) {
+        const status = err.statusCode || 500;
+        return sendJson(res, status, { error: err.message, code: err.code || 'LOOKUP_ERROR' }, cookieHeaders);
+      }
+    }
+
+    // Serve dedicated Zero-Cost Barcode Lookup UI at /barcode-lookup
+    if (method === 'GET' && pathname === '/barcode-lookup') {
+      const pagePath = path.join(PUBLIC_DIR, 'barcode-lookup.html');
+      if (fs.existsSync(pagePath)) {
+        applySecurityHeaders(res);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.writeHead(200);
+        return res.end(fs.readFileSync(pagePath));
+      }
     }
 
     // =========================================================================
@@ -1310,14 +1342,71 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // Admin Barcode Verification & Product Lookup
+      // Admin Barcode Verification & Live Internet Product Lookup (Rate-Limited & RBAC Protected)
       if (pathname === '/api/admin/barcode-lookup' && method === 'GET') {
+        const rl = checkRateLimit(`${clientIp}:admin-barcode-lookup`, 15, 60000);
+        if (!rl.allowed) {
+          return sendJson(res, 429, {
+            found: false,
+            error: 'Too many barcode lookups. Please wait a minute before trying again.'
+          });
+        }
         const barcode = sanitizeText(parsedUrl.searchParams.get('barcode') || '', 40);
+
+        // Prefer zero-cost Gemini 2.5 Flash + Open Food Facts + Serper/Brave pipeline when GEMINI_API_KEY is configured
+        if (process.env.GEMINI_API_KEY && !global.__USE_MOCK_BARCODE_IN_TESTS) {
+          try {
+            const zc = await lookupBarcodeZeroCost(barcode);
+            if (!zc.found) {
+              return sendJson(res, 404, {
+                ...zc,
+                found: false,
+                error: 'Re-enter the barcode'
+              });
+            }
+            const unverified = [];
+            if (!zc.producer || zc.producer === 'Unknown') unverified.push('brand');
+            if (!zc.country_of_origin || zc.country_of_origin === 'Unknown') unverified.push('country');
+            if (!zc.ingredients || zc.ingredients === 'Not listed') unverified.push('ingredients');
+            if (!zc.image_url) unverified.push('image_url');
+
+            return sendJson(res, 200, {
+              barcode: zc.barcode,
+              found: true,
+              product_name: zc.product_name,
+              brand: zc.producer === 'Unknown' ? null : zc.producer,
+              producer: zc.producer === 'Unknown' ? null : zc.producer,
+              country: zc.country_of_origin === 'Unknown' ? null : zc.country_of_origin,
+              ingredients: zc.ingredients === 'Not listed' ? null : zc.ingredients,
+              category: zc.category,
+              image_url: zc.image_url || null,
+              sources: zc.sources || [],
+              unverified_fields: unverified,
+              source: zc.source,
+              cached: zc.cached,
+              product: {
+                barcode: zc.barcode,
+                product_name: zc.product_name,
+                brand: zc.producer === 'Unknown' ? '' : zc.producer,
+                supplier: zc.producer === 'Unknown' ? '' : zc.producer,
+                country_of_origin: zc.country_of_origin === 'Unknown' ? '' : zc.country_of_origin,
+                category: zc.category,
+                ingredients: zc.ingredients === 'Not listed' ? '' : zc.ingredients,
+                image_url: zc.image_url || ''
+              }
+            });
+          } catch (err) {
+            if (err.statusCode === 400) {
+              return sendJson(res, 404, { found: false, barcode, error: 'Re-enter the barcode' });
+            }
+            console.warn('[Admin Zero-Cost Barcode Lookup Fallback]:', err.message);
+          }
+        }
+
         const result = await lookupProductByBarcode(barcode);
         if (!result.found) {
           return sendJson(res, 404, {
-            found: false,
-            barcode: result.barcode,
+            ...result,
             error: 'Re-enter the barcode'
           });
         }

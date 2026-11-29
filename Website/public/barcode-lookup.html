@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dinu Market — Zero-Cost Food Barcode Lookup</title>
+  <link rel="stylesheet" href="/styles.css?v=20261129adm1" />
+  <style>
+    .bl-shell {
+      max-width: 780px;
+      margin: 36px auto;
+      padding: 0 18px 64px;
+    }
+    .bl-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .bl-card {
+      background: #FFFFFF;
+      border: 1.5px solid var(--dm-line-strong, #D8CEBC);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: 0 6px 24px rgba(28, 26, 23, 0.05);
+      margin-bottom: 20px;
+    }
+    .bl-form-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .bl-input {
+      flex: 1;
+      min-width: 220px;
+      min-height: 48px;
+      padding: 10px 16px;
+      border: 1.5px solid var(--dm-line-strong, #D8CEBC);
+      border-radius: 999px;
+      font-size: 1rem;
+      font-weight: 600;
+      outline: none;
+    }
+    .bl-input:focus {
+      border-color: var(--dm-green, #14542E);
+    }
+    .bl-quick-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--dm-muted, #6B655D);
+    }
+    .bl-chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--dm-line-strong, #D8CEBC);
+      background: var(--dm-cream, #FBF8F1);
+      color: var(--dm-ink, #1C1A17);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .bl-chip:hover {
+      border-color: var(--dm-green, #14542E);
+      background: #EEF6F0;
+    }
+    .bl-loading {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 16px;
+      border-radius: 14px;
+      background: #F4F9F5;
+      border: 1px solid #C4DFCA;
+      color: #14542E;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    .bl-spinner {
+      width: 20px;
+      height: 20px;
+      border: 3px solid #C4DFCA;
+      border-top-color: #14542E;
+      border-radius: 50%;
+      animation: blSpin 0.8s linear infinite;
+    }
+    @keyframes blSpin {
+      to { transform: rotate(360deg); }
+    }
+    .bl-error {
+      display: none;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #FFF3F2;
+      border: 1.5px solid #E2A29B;
+      color: #8D191C;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    .bl-result-card {
+      display: none;
+    }
+    .bl-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .bl-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .bl-badge-off {
+      background: #E6F4EA;
+      color: #14542E;
+      border: 1px solid #B7DEC2;
+    }
+    .bl-badge-fallback {
+      background: #FFF4E5;
+      color: #8A4B00;
+      border: 1px solid #F3CE8A;
+    }
+    .bl-badge-cache {
+      background: #EEF2FF;
+      color: #2B4593;
+      border: 1px solid #C5D2F7;
+    }
+    .bl-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .bl-field {
+      background: var(--dm-cream, #FBF8F1);
+      border: 1px solid var(--dm-line, #E8E1D3);
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+    .bl-field-label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--dm-muted, #6B655D);
+      margin-bottom: 4px;
+    }
+    .bl-field-val {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--dm-ink, #1C1A17);
+      word-break: break-word;
+    }
+    .bl-ingredients {
+      margin-top: 14px;
+      background: var(--dm-cream, #FBF8F1);
+      border: 1px solid var(--dm-line, #E8E1D3);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .bl-sources {
+      margin-top: 14px;
+      font-size: 0.84rem;
+      color: var(--dm-muted, #6B655D);
+    }
+    .bl-sources a {
+      color: var(--dm-green, #14542E);
+      margin-right: 10px;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <main class="bl-shell">
+    <div class="bl-header">
+      <div>
+        <h1 style="margin:0;font-size:1.75rem;color:var(--dm-green);">Zero-Cost Food Barcode Lookup</h1>
+        <p style="margin:4px 0 0;color:var(--dm-muted);font-size:0.94rem;">
+          Open Food Facts → UPCitemdb / Serper Web Search Fallback → Gemini 2.5 Flash Structured Extraction
+        </p>
+      </div>
+      <a href="/" class="pill-control" style="text-decoration:none;">← Back to Dinu Market</a>
+    </div>
+
+    <section class="bl-card">
+      <form id="barcodeLookupForm">
+        <label for="barcodeInput" style="display:block;font-weight:700;margin-bottom:8px;">Food Product Barcode (EAN / UPC)</label>
+        <div class="bl-form-row">
+          <input
+            type="text"
+            id="barcodeInput"
+            class="bl-input"
+            value="8901725100551"
+            placeholder="Enter 8–14 digit barcode..."
+            required
+          />
+          <button type="submit" id="lookupSubmitBtn" class="btn-primary" style="min-height:48px;padding:0 24px;">
+            Lookup Product
+          </button>
+        </div>
+      </form>
+
+      <div class="bl-quick-row">
+        <span>Quick test:</span>
+        <button type="button" class="bl-chip" data-barcode="8901725100551">8901725100551 (India)</button>
+        <button type="button" class="bl-chip" data-barcode="7290012911651">7290012911651 (Israel Fallback)</button>
+        <button type="button" class="bl-chip" data-barcode="851621000043">851621000043 (12-digit UPC)</button>
+        <button type="button" class="bl-chip" data-barcode="9999999999999">9999999999999 (Fake / Fallback)</button>
+      </div>
+    </section>
+
+    <div id="loadingBox" class="bl-loading" role="status" aria-live="polite">
+      <div class="bl-spinner" aria-hidden="true"></div>
+      <span id="loadingText">Looking up barcode via Open Food Facts, web search fallback, and Gemini 2.5 Flash...</span>
+    </div>
+
+    <div id="errorBox" class="bl-error" role="alert"></div>
+
+    <section id="resultCard" class="bl-card bl-result-card" aria-live="polite">
+      <div class="bl-badges" id="resultBadges"></div>
+      <h2 id="resProductName" style="margin:0 0 6px;font-size:1.45rem;"></h2>
+      <div id="resBarcodeMeta" style="font-size:0.86rem;color:var(--dm-muted);"></div>
+
+      <div class="bl-grid">
+        <div class="bl-field">
+          <div class="bl-field-label">Producer / Brand</div>
+          <div class="bl-field-val" id="resProducer"></div>
+        </div>
+        <div class="bl-field">
+          <div class="bl-field-label">Country of Origin</div>
+          <div class="bl-field-val" id="resCountry"></div>
+        </div>
+        <div class="bl-field">
+          <div class="bl-field-label">Category</div>
+          <div class="bl-field-val" id="resCategory"></div>
+        </div>
+        <div class="bl-field">
+          <div class="bl-field-label">Data Source</div>
+          <div class="bl-field-val" id="resSource"></div>
+        </div>
+      </div>
+
+      <div class="bl-ingredients">
+        <div class="bl-field-label">Ingredients</div>
+        <div id="resIngredients" style="font-size:0.94rem;line-height:1.5;color:var(--dm-ink);"></div>
+      </div>
+
+      <div id="resSources" class="bl-sources"></div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('barcodeLookupForm');
+    const input = document.getElementById('barcodeInput');
+    const submitBtn = document.getElementById('lookupSubmitBtn');
+    const loadingBox = document.getElementById('loadingBox');
+    const errorBox = document.getElementById('errorBox');
+    const resultCard = document.getElementById('resultCard');
+
+    async function runLookup(barcodeValue) {
+      const bc = String(barcodeValue || '').trim();
+      if (!bc) return;
+      input.value = bc;
+
+      errorBox.style.display = 'none';
+      resultCard.style.display = 'none';
+      loadingBox.style.display = 'flex';
+      submitBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/lookup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ barcode: bc })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Lookup failed (HTTP ${res.status})`);
+        }
+
+        const isOff = data.source === 'Open Food Facts';
+        const badges = [
+          `<span class="bl-badge ${isOff ? 'bl-badge-off' : 'bl-badge-fallback'}">${isOff ? 'Open Food Facts' : 'Web Search Fallback'}</span>`
+        ];
+        if (data.cached) {
+          badges.push('<span class="bl-badge bl-badge-cache">In-Memory Cache Hit</span>');
+        }
+
+        document.getElementById('resultBadges').innerHTML = badges.join('');
+        document.getElementById('resProductName').textContent = data.product_name || 'Unknown';
+        document.getElementById('resBarcodeMeta').textContent = `Barcode: ${data.barcode || bc}`;
+        document.getElementById('resProducer').textContent = data.producer || 'Unknown';
+        document.getElementById('resCountry').textContent = data.country_of_origin || 'Unknown';
+        document.getElementById('resCategory').textContent = data.category || 'Pantry';
+        document.getElementById('resSource').textContent = data.source || 'Web Search Fallback';
+        document.getElementById('resIngredients').textContent = data.ingredients || 'Not listed';
+
+        const sourcesEl = document.getElementById('resSources');
+        if (Array.isArray(data.sources) && data.sources.length > 0) {
+          sourcesEl.innerHTML =
+            '<strong>Sources:</strong> ' +
+            data.sources
+              .map((u, idx) => `<a href="${u.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">Source ${idx + 1}</a>`)
+              .join('');
+        } else {
+          sourcesEl.innerHTML = '';
+        }
+
+        resultCard.style.display = 'block';
+      } catch (err) {
+        errorBox.textContent = err.message || 'Unable to complete barcode lookup.';
+        errorBox.style.display = 'block';
+      } finally {
+        loadingBox.style.display = 'none';
+        submitBtn.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      runLookup(input.value);
+    });
+
+    document.querySelectorAll('.bl-chip[data-barcode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        runLookup(btn.getAttribute('data-barcode'));
+      });
+    });
+  </script>
+</body>
+</html>
