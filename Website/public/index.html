@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;family=Noto+Sans+Thai:wght@500;700&amp;family=Noto+Sans+Sinhala:wght@500;700&amp;family=Noto+Sans+Devanagari:wght@500;700&amp;family=Noto+Sans+Hebrew:wght@500;700&amp;display=swap" />
-  <link rel="stylesheet" href="/styles.css?v=20261129adm3" />
+  <link rel="stylesheet" href="/styles.css?v=20261129lang1" />
   <script type="application/ld+json" id="seoStructuredData">
   {
     "@context": "https://schema.org",
@@ -109,12 +109,12 @@
             <span id="langPillLabel">EN · <span lang="he" dir="rtl">עב</span></span>
           </button>
           <div id="langMenuPopover" class="lang-menu-popover" role="listbox" aria-label="Choose Language" style="display:none;">
-            <button type="button" role="option" onclick="app.setLanguage('en')">English (EN)</button>
-            <button type="button" role="option" lang="he" dir="rtl" onclick="app.setLanguage('he')">עברית (HE)</button>
-            <button type="button" role="option" lang="tl" data-admin-hide="true" onclick="app.setLanguage('tl')">Filipino (TL)</button>
-            <button type="button" role="option" lang="th" data-admin-hide="true" onclick="app.setLanguage('th')">ไทย (TH)</button>
-            <button type="button" role="option" lang="hi" data-admin-hide="true" onclick="app.setLanguage('hi')">हिन्दी (HI)</button>
-            <button type="button" role="option" lang="si" data-admin-hide="true" onclick="app.setLanguage('si')">සිංහල (SI)</button>
+            <button type="button" role="option" data-lang="en" onclick="app.setLanguage('en')">English (EN)</button>
+            <button type="button" role="option" data-lang="he" lang="he" dir="rtl" onclick="app.setLanguage('he')">עברית (HE)</button>
+            <button type="button" role="option" data-lang="tl" lang="tl" onclick="app.setLanguage('tl')">Filipino (TL)</button>
+            <button type="button" role="option" data-lang="th" lang="th" onclick="app.setLanguage('th')">ไทย (TH)</button>
+            <button type="button" role="option" data-lang="hi" lang="hi" onclick="app.setLanguage('hi')">हिन्दी (HI)</button>
+            <button type="button" role="option" data-lang="si" lang="si" onclick="app.setLanguage('si')">සිංහල (SI)</button>
           </div>
           <select id="langSelector" style="display:none;" aria-hidden="true" tabindex="-1" onchange="app.setLanguage(this.value)">
             <option value="en">English</option>
@@ -429,6 +429,6 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=20261129adm20"></script>
+  <script src="/app.js?v=20261129lang1"></script>
 </body>
 </html>

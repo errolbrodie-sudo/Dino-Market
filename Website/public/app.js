@@ -8,6 +8,10 @@
 
 const state = {
   lang: 'en',
+  langSwitchSeq: 0,
+  activePdpProductId: null,
+  activePolicyModalType: null,
+  activeAuthModalMode: null,
   userExplicitLang: false,
   currentView: 'storefront',
   navigation: [],
@@ -777,8 +781,60 @@ const I18N_DICTIONARY = {
   }
 };
 
+const DEFAULT_LANGUAGE = 'en';
+const SUPPORTED_LANGUAGES = {
+  en: { code: 'en', label: 'English (EN)', short: 'EN', dir: 'ltr' },
+  he: { code: 'he', label: 'עברית (HE)', short: 'עב', dir: 'rtl' },
+  tl: { code: 'tl', label: 'Filipino (TL)', short: 'TL', dir: 'ltr' },
+  th: { code: 'th', label: 'ไทย (TH)', short: 'TH', dir: 'ltr' },
+  hi: { code: 'hi', label: 'हिन्दी (HI)', short: 'HI', dir: 'ltr' },
+  si: { code: 'si', label: 'සිංහල (SI)', short: 'SI', dir: 'ltr' }
+};
+
+function normalizeLanguageCode(rawCode) {
+  const code = String(rawCode || '').trim().toLowerCase();
+  if (code && SUPPORTED_LANGUAGES[code] && I18N_DICTIONARY[code]) {
+    return code;
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+function getStoredLanguage() {
+  try {
+    const lsLang = window.localStorage ? window.localStorage.getItem('dinu_lang') : '';
+    if (lsLang && SUPPORTED_LANGUAGES[lsLang] && I18N_DICTIONARY[lsLang]) {
+      return lsLang;
+    }
+  } catch (err) {
+    console.warn('[LanguageManager] localStorage read failed:', err?.message);
+  }
+  const cookieLang = getCookie('dinu_lang');
+  if (cookieLang && SUPPORTED_LANGUAGES[cookieLang] && I18N_DICTIONARY[cookieLang]) {
+    return cookieLang;
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+function persistLanguage(langCode) {
+  const safeLang = normalizeLanguageCode(langCode);
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem('dinu_lang', safeLang);
+    }
+  } catch (err) {
+    console.warn('[LanguageManager] localStorage write failed:', err?.message);
+  }
+  try {
+    setCookie('dinu_lang', safeLang, 365);
+  } catch (err) {
+    console.warn('[LanguageManager] cookie write failed:', err?.message);
+  }
+  return safeLang;
+}
+
 function t(key) {
-  const dict = I18N_DICTIONARY[state.lang] || I18N_DICTIONARY.en;
+  const lang = normalizeLanguageCode(state.lang);
+  const dict = I18N_DICTIONARY[lang] || I18N_DICTIONARY.en;
   return dict[key] || I18N_DICTIONARY.en[key] || key;
 }
 
@@ -1329,14 +1385,22 @@ const app = {
       state.catalogueError = allData.catalogue_error || state.catalogueError;
       state.rlsBlockingAnonRead = Boolean(allData.rls_blocking_anon_read || state.rlsBlockingAnonRead);
 
-      const savedCookieLang = getCookie('dinu_lang');
-      if (savedCookieLang && I18N_DICTIONARY[savedCookieLang]) {
-        state.lang = savedCookieLang;
-        state.userExplicitLang = true;
-      }
+      const storedLang = getStoredLanguage();
+      state.lang = storedLang;
+      state.userExplicitLang = true;
 
       this.syncLiveDeliveryBanner();
       this.setLanguage(state.lang, false);
+
+      // Keep language synchronized across browser tabs if changed in another tab
+      window.addEventListener('storage', (ev) => {
+        if (ev.key === 'dinu_lang' && ev.newValue) {
+          const synced = normalizeLanguageCode(ev.newValue);
+          if (synced !== state.lang) {
+            this.setLanguage(synced, false);
+          }
+        }
+      });
       this.syncHeaderHeight();
       const headerEl = document.querySelector('.site-header');
       if (headerEl && typeof ResizeObserver !== 'undefined') {
@@ -1531,28 +1595,47 @@ const app = {
   },
 
   updateLanguagePillUi() {
+    const lang = normalizeLanguageCode(state.lang);
+    const meta = SUPPORTED_LANGUAGES[lang] || SUPPORTED_LANGUAGES.en;
     const pillLbl = document.getElementById('langPillLabel');
-    if (!pillLbl) return;
-    const codeUpper = (state.lang || 'en').toUpperCase();
-    if (state.lang === 'he') {
-      pillLbl.innerHTML = `<span lang="he" dir="rtl">עב</span> · EN`;
-    } else {
-      pillLbl.innerHTML = `${escapeHtml(codeUpper)} · <span lang="he" dir="rtl">עב</span>`;
+    if (pillLbl) {
+      if (lang === 'he') {
+        pillLbl.innerHTML = `<span lang="he" dir="rtl">עב</span> · EN`;
+      } else {
+        pillLbl.innerHTML = `${escapeHtml(meta.short)} · <span lang="he" dir="rtl">עב</span>`;
+      }
+    }
+    const menu = document.getElementById('langMenuPopover');
+    if (menu) {
+      menu.querySelectorAll('button[data-lang]').forEach((optBtn) => {
+        const isCurrent = optBtn.getAttribute('data-lang') === lang;
+        optBtn.classList.toggle('active', isCurrent);
+        optBtn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+      });
     }
   },
 
-  setLanguage(langCode, saveCookie = true) {
-    const normalized = state.currentView === 'admin' && langCode !== 'he' ? 'en' : langCode;
-    state.lang = I18N_DICTIONARY[normalized] ? normalized : 'en';
-    if (saveCookie) {
+  setLanguage(langCode, persist = true) {
+    const seq = ++state.langSwitchSeq;
+    const safeLang = normalizeLanguageCode(langCode);
+    const meta = SUPPORTED_LANGUAGES[safeLang] || SUPPORTED_LANGUAGES.en;
+    const isRtl = meta.dir === 'rtl';
+
+    state.lang = safeLang;
+    if (persist) {
       state.userExplicitLang = true;
-      setCookie('dinu_lang', state.lang, 365);
+      persistLanguage(safeLang);
     }
-    document.documentElement.lang = state.lang;
-    document.documentElement.dir = 'ltr';
+
+    document.documentElement.lang = safeLang;
+    document.documentElement.dir = meta.dir;
+    if (document.body) {
+      document.body.setAttribute('data-lang', safeLang);
+      document.body.setAttribute('dir', meta.dir);
+    }
 
     const sel = document.getElementById('langSelector');
-    if (sel && sel.value !== state.lang) sel.value = state.lang;
+    if (sel && sel.value !== safeLang) sel.value = safeLang;
 
     const menu = document.getElementById('langMenuPopover');
     const btn = document.getElementById('langPillBtn');
@@ -1561,49 +1644,90 @@ const app = {
 
     this.updateLanguagePillUi();
 
-    const isHebrew = state.lang === 'he';
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       if (key) {
         el.textContent = t(key);
-        el.setAttribute('lang', state.lang);
-        el.setAttribute('dir', isHebrew ? 'rtl' : 'ltr');
+        el.setAttribute('lang', safeLang);
+        el.setAttribute('dir', meta.dir);
       }
     });
 
     const backInStockSec = document.getElementById('backInStockSection');
-    if (backInStockSec) backInStockSec.setAttribute('dir', isHebrew ? 'rtl' : 'ltr');
+    if (backInStockSec) backInStockSec.setAttribute('dir', meta.dir);
     const siteFooter = document.getElementById('siteFooter');
-    if (siteFooter) siteFooter.setAttribute('dir', isHebrew ? 'rtl' : 'ltr');
+    if (siteFooter) siteFooter.setAttribute('dir', meta.dir);
 
     const searchInput = document.getElementById('globalSearchInput');
     if (searchInput) {
       searchInput.placeholder = t('search_placeholder');
-      searchInput.dir = isHebrew ? 'rtl' : 'ltr';
+      searchInput.dir = meta.dir;
     }
     const mobSearchInput = document.getElementById('mobileSearchInput');
     if (mobSearchInput) {
       mobSearchInput.placeholder = t('search_placeholder');
-      mobSearchInput.dir = isHebrew ? 'rtl' : 'ltr';
+      mobSearchInput.dir = meta.dir;
     }
     document.querySelectorAll('.search-submit-btn').forEach((sb) => {
       sb.setAttribute('aria-label', t('search_btn'));
     });
 
-    this.syncWhatsAppLinks();
-    this.updateHeaderState();
-    this.renderNavigation();
-    this.renderHeaderKitchenPills();
-    this.renderHomepageSections();
-    this.renderRegionStrip();
-    this.populateFilterDropdowns();
-    this.renderProductGrid();
-    this.renderCartDrawer();
+    const safeRender = (label, fn) => {
+      if (seq !== state.langSwitchSeq) return;
+      try {
+        fn();
+      } catch (err) {
+        console.error(`[LanguageManager] Failed to update ${label} for "${safeLang}":`, err);
+      }
+    };
+
+    safeRender('WhatsApp links', () => this.syncWhatsAppLinks());
+    safeRender('header', () => this.updateHeaderState());
+    safeRender('navigation', () => this.renderNavigation());
+    safeRender('header kitchen pills', () => this.renderHeaderKitchenPills());
+    safeRender('homepage sections', () => this.renderHomepageSections());
+    safeRender('region strip', () => this.renderRegionStrip());
+    safeRender('filter dropdowns', () => this.populateFilterDropdowns());
+    safeRender('product grid', () => this.renderProductGrid());
+    safeRender('cart drawer', () => this.renderCartDrawer());
+
     if (state.currentView === 'region' && state.activeRegionPage) {
-      this.renderRegionalPage();
+      safeRender('regional page', () => this.renderRegionalPage());
     }
-    if (state.currentView === 'admin') {
-      this.renderAdminViewFromData(state.adminData);
+    if (state.currentView === 'checkout') {
+      safeRender('checkout view', () => this.renderCheckoutView());
+    }
+    if (state.currentView === 'account') {
+      safeRender('account view', () => {
+        if (typeof this.renderAccountView === 'function') {
+          this.renderAccountView();
+        } else {
+          this.loadAndRenderAccountView();
+        }
+      });
+    }
+    if (state.currentView === 'admin' && state.adminData) {
+      safeRender('admin view', () => this.renderAdminViewFromData(state.adminData));
+    }
+
+    // Re-render any currently open modal so active pop-ups immediately reflect the new language
+    const pdpBd = document.getElementById('pdpModalBackdrop');
+    if (pdpBd && pdpBd.style.display === 'flex' && state.activePdpProductId) {
+      safeRender('PDP modal', () => this.openPdpModal(state.activePdpProductId));
+    }
+    const genericBd = document.getElementById('genericModalBackdrop');
+    if (genericBd && genericBd.style.display === 'flex') {
+      if (state.activePolicyModalType) {
+        safeRender('policy modal', () => this.showPolicyModal(state.activePolicyModalType));
+      } else if (state.activeAuthModalMode) {
+        safeRender('auth modal', () => this.openAuthModal(state.activeAuthModalMode));
+      }
+    }
+
+    if (isRtl) {
+      document.documentElement.classList.add('is-rtl');
+    } else {
+      document.documentElement.classList.remove('is-rtl');
     }
   },
 
@@ -1995,9 +2119,7 @@ const app = {
     };
 
     const k = KITCHEN_STOREFRONTS[normalized];
-    state.lang = k.lang;
-    document.documentElement.lang = state.lang;
-    document.documentElement.dir = 'ltr';
+    // Preserve the user's selected global language — never force-override it when opening a kitchen page
     this.updateLanguagePillUi();
 
     this.switchView('region', true, pushUrl);
@@ -2023,9 +2145,9 @@ const app = {
       state.regionPageFilters.region = slug;
     }
 
-    const activeLang = [k.lang, 'en', 'he'].includes(state.lang) ? state.lang : k.lang;
-    const activeDir = activeLang === 'he' ? 'rtl' : 'ltr';
-    const heroTitle = k.heroTitle[activeLang] || k.heroTitle[k.lang];
+    const activeLang = normalizeLanguageCode(state.lang);
+    const activeDir = SUPPORTED_LANGUAGES[activeLang]?.dir || 'ltr';
+    const heroTitle = k.heroTitle[activeLang] || k.heroTitle.en || k.heroTitle[k.lang];
     const shopLabel = k.shopBtnLabel[activeLang] || k.shopBtnLabel.en;
     const waLabel = k.whatsappBtnLabel[activeLang] || k.whatsappBtnLabel.en;
     const waKitchenUrl = getWhatsAppUrl(k.slug);
@@ -2748,6 +2870,7 @@ const app = {
   // PRODUCT DETAIL MODAL (PDP WITH CLICK-TO-ZOOM + FRONT & BACK PHOTOS)
   // =========================================================================
   async openPdpModal(slug) {
+    state.activePdpProductId = slug;
     try {
       const data = await apiFetch(`/api/products/${encodeURIComponent(slug)}`);
       const p = data.product;
@@ -2935,6 +3058,7 @@ const app = {
   },
 
   closePdpModal() {
+    state.activePdpProductId = null;
     const backdrop = document.getElementById('pdpModalBackdrop');
     if (backdrop) backdrop.style.display = 'none';
   },
@@ -3149,11 +3273,6 @@ const app = {
   // =========================================================================
   navigateToHome() {
     state.activeRegionPage = null;
-    const savedCookieLang = getCookie('dinu_lang');
-    const targetLang = savedCookieLang && I18N_DICTIONARY[savedCookieLang] ? savedCookieLang : 'en';
-    if (state.lang !== targetLang) {
-      this.setLanguage(targetLang, false);
-    }
     this.switchView('storefront', true);
   },
 
@@ -3204,9 +3323,6 @@ const app = {
     if (viewName === 'checkout') this.renderCheckoutView();
     if (viewName === 'account') this.loadAndRenderAccountView();
     if (viewName === 'admin') {
-      if (state.lang !== 'he' && state.lang !== 'en') {
-        this.setLanguage('en', false);
-      }
       this.loadAndRenderAdminView();
     }
     if (scrollToTop) {
@@ -3226,6 +3342,8 @@ const app = {
   // AUTHENTICATION MODAL & DEMO QUICK LOGINS
   // =========================================================================
   openAuthModal(mode = 'login') {
+    state.activeAuthModalMode = mode;
+    state.activePolicyModalType = null;
     const bd = document.getElementById('genericModalBackdrop');
     const content = document.getElementById('genericModalContent');
 
@@ -3318,6 +3436,8 @@ const app = {
   },
 
   closeGenericModal() {
+    state.activePolicyModalType = null;
+    state.activeAuthModalMode = null;
     const bd = document.getElementById('genericModalBackdrop');
     if (bd) bd.style.display = 'none';
   },
@@ -5168,10 +5288,6 @@ const app = {
           <h2 style="margin:4px 0 0;">${isHe ? 'דינו מרקט — לוח בקרה וניהול מלאי' : 'DINU MARKET Administration &amp; Inventory Dashboard'}</h2>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <div style="display:inline-flex;border:1.5px solid var(--dm-line-strong);border-radius:999px;overflow:hidden;background:var(--dm-white);">
-            <button type="button" style="border:none;padding:6px 14px;font-weight:700;font-size:0.84rem;cursor:pointer;background:${!isHe ? 'var(--dm-green-soft)' : 'transparent'};color:${!isHe ? '#FFFFFF' : 'var(--dm-ink)'};" onclick="app.setLanguage('en')">English</button>
-            <button type="button" lang="he" dir="rtl" style="border:none;padding:6px 14px;font-weight:700;font-size:0.84rem;cursor:pointer;background:${isHe ? 'var(--dm-green-soft)' : 'transparent'};color:${isHe ? '#FFFFFF' : 'var(--dm-ink)'};" onclick="app.setLanguage('he')">עברית</button>
-          </div>
           <button type="button" class="btn-outline" onclick="app.exportProductsCsv()">${isHe ? 'ייצוא קטלוג ל-CSV' : 'Export Catalogue CSV'}</button>
           <button type="button" class="btn-outline" onclick="app.switchView('storefront')">${isHe ? 'חזרה לחנות ←' : '← Return to Storefront'}</button>
         </div>
@@ -6293,6 +6409,8 @@ const app = {
   // STORE POLICY, ABOUT, CONTACT & FAQ MODALS (Section 5K)
   // =========================================================================
   showPolicyModal(type) {
+    state.activePolicyModalType = type;
+    state.activeAuthModalMode = null;
     const bd = document.getElementById('genericModalBackdrop');
     const content = document.getElementById('genericModalContent');
     const { email, phoneDisplay, cutoff, freeThreshold } = getSupportDetails();

@@ -733,7 +733,7 @@ body[data-view="region"] .header-actions {
 .lang-menu-popover {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-end: 0;
   min-width: 180px;
   background: var(--dm-white);
   border: 1.5px solid var(--dm-line-strong);
@@ -762,8 +762,10 @@ body[data-view="region"] .header-actions {
   background: var(--dm-cream);
 }
 
-body[data-view="admin"] #langMenuPopover button[data-admin-hide="true"] {
-  display: none;
+.lang-menu-popover button.active {
+  background: #E7F4EC;
+  color: var(--dm-green);
+  font-weight: 700;
 }
 
 #view-admin[dir="rtl"] .data-table th,
