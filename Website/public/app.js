@@ -92,8 +92,57 @@ const state = {
     addresses: [],
     orders: JSON.parse(localStorage.getItem('dinu_orders_fallback') || '[]')
   },
-  adminData: null
+  adminData: null,
+  adminAddProductOpen: false,
+  adminNewProduct: {
+    barcode: '',
+    barcodeVerified: false,
+    verifying: false,
+    product_name: '',
+    category: '',
+    country_of_origin: '',
+    barcode_country: '',
+    countrySelectMode: '',
+    worldCountryQuery: '',
+    supplier: '',
+    price: '',
+    cost: '',
+    items_in_stock: '',
+    image_link: '',
+    image_data_url: '',
+    image_file_name: '',
+    ingredients: '',
+    saving: false
+  }
 };
+
+const WORLD_COUNTRIES = [
+  'Afghanistan','Albania','Algeria','Andorra','Angola','Antigua and Barbuda','Argentina','Armenia','Australia','Austria','Azerbaijan',
+  'Bahamas','Bahrain','Bangladesh','Barbados','Belarus','Belgium','Belize','Benin','Bhutan','Bolivia','Bosnia and Herzegovina','Botswana','Brazil','Brunei','Bulgaria','Burkina Faso','Burundi',
+  'Cabo Verde','Cambodia','Cameroon','Canada','Central African Republic','Chad','Chile','China','Colombia','Comoros','Congo','Costa Rica','Croatia','Cuba','Cyprus','Czechia',
+  'Denmark','Djibouti','Dominica','Dominican Republic',
+  'Ecuador','Egypt','El Salvador','Equatorial Guinea','Eritrea','Estonia','Eswatini','Ethiopia',
+  'Fiji','Finland','France',
+  'Gabon','Gambia','Georgia','Germany','Ghana','Greece','Grenada','Guatemala','Guinea','Guinea-Bissau','Guyana',
+  'Haiti','Honduras','Hong Kong','Hungary',
+  'Iceland','India','Indonesia','Iran','Iraq','Ireland','Israel','Italy',
+  'Jamaica','Japan','Jordan',
+  'Kazakhstan','Kenya','Kiribati','Kuwait','Kyrgyzstan',
+  'Laos','Latvia','Lebanon','Lesotho','Liberia','Libya','Liechtenstein','Lithuania','Luxembourg',
+  'Madagascar','Malawi','Malaysia','Maldives','Mali','Malta','Marshall Islands','Mauritania','Mauritius','Mexico','Micronesia','Moldova','Monaco','Mongolia','Montenegro','Morocco','Mozambique','Myanmar',
+  'Namibia','Nauru','Nepal','Netherlands','New Zealand','Nicaragua','Niger','Nigeria','North Korea','North Macedonia','Norway',
+  'Oman',
+  'Pakistan','Palau','Palestine','Panama','Papua New Guinea','Paraguay','Peru','Philippines','Poland','Portugal',
+  'Qatar',
+  'Romania','Russia','Rwanda',
+  'Saint Kitts and Nevis','Saint Lucia','Saint Vincent and the Grenadines','Samoa','San Marino','Sao Tome and Principe','Saudi Arabia','Senegal','Serbia','Seychelles','Sierra Leone','Singapore','Slovakia','Slovenia','Solomon Islands','Somalia','South Africa','South Korea','South Sudan','Spain','Sri Lanka','Sudan','Suriname','Sweden','Switzerland','Syria',
+  'Taiwan','Tajikistan','Tanzania','Thailand','Timor-Leste','Togo','Tonga','Trinidad and Tobago','Tunisia','Turkey','Turkmenistan','Tuvalu',
+  'Uganda','Ukraine','United Arab Emirates','United Kingdom','United States','Uruguay','Uzbekistan',
+  'Vanuatu','Vatican City','Venezuela','Vietnam',
+  'Yemen','Zambia','Zimbabwe'
+];
+
+const FOUR_REGION_COUNTRIES = ['India', 'Thailand', 'Sri Lanka', 'Philippines'];
 
 function getCookie(name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1342,6 +1391,9 @@ const app = {
       this.initSupabaseRealtime(boot.supabase_realtime);
 
       document.addEventListener('visibilitychange', () => {
+        if (state.currentView === 'admin' && state.adminAddProductOpen) {
+          return;
+        }
         if (document.visibilityState === 'visible' && Date.now() - state.lastVisibilityRefreshAt > 15_000) {
           state.lastVisibilityRefreshAt = Date.now();
           this.handleRealtimeCatalogueUpdate();
@@ -1415,7 +1467,7 @@ const app = {
           await this.loadProducts({ refresh: true });
         } else if (state.currentView === 'region' && state.activeRegionPage) {
           await this.loadRegionalCatalogProducts({ refresh: true });
-        } else if (state.currentView === 'admin') {
+        } else if (state.currentView === 'admin' && !state.adminAddProductOpen) {
           await this.loadAndRenderAdminView();
         }
       } catch (e) {
@@ -4074,14 +4126,323 @@ const app = {
   // =========================================================================
   // SECTION 13 & 16: SUPABASE ADMINISTRATION & MANAGEMENT DASHBOARD VIEW
   // =========================================================================
-  async loadAndRenderAdminView() {
+  async loadAndRenderAdminView({ preserveAddForm = null } = {}) {
     const container = document.getElementById('view-admin');
     if (!container) return;
+
+    const shouldPreserve = preserveAddForm === null ? Boolean(state.adminAddProductOpen) : Boolean(preserveAddForm);
+    if (!shouldPreserve) {
+      state.adminAddProductOpen = false;
+      this.resetAdminNewProductState();
+    }
 
     try {
       const data = await apiFetch('/api/admin/overview');
       state.adminData = data;
       this.renderAdminViewFromData(data);
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  resetAdminNewProductState() {
+    state.adminNewProduct = {
+      barcode: '',
+      barcodeVerified: false,
+      verifying: false,
+      product_name: '',
+      category: '',
+      country_of_origin: '',
+      barcode_country: '',
+      countrySelectMode: '',
+      worldCountryQuery: '',
+      supplier: '',
+      price: '',
+      cost: '',
+      items_in_stock: '',
+      image_link: '',
+      image_data_url: '',
+      image_file_name: '',
+      ingredients: '',
+      saving: false
+    };
+  },
+
+  showAdminPopup(message, onOk = null) {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) {
+      window.alert(message);
+      if (typeof onOk === 'function') onOk();
+      return;
+    }
+    this._adminPopupCallback = typeof onOk === 'function' ? onOk : null;
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeAdminPopup()" aria-label="Close">×</button>
+      <div style="text-align:center;padding:18px 12px 10px;">
+        <h3 style="margin:0 0 18px;font-size:1.35rem;color:var(--dm-ink);">${escapeHtml(message)}</h3>
+        <button type="button" id="adminPopupOkBtn" class="btn-primary" style="min-width:120px;" onclick="app.closeAdminPopup()">OK</button>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminPopupOkBtn')?.focus(), 30);
+  },
+
+  closeAdminPopup() {
+    this.closeGenericModal();
+    const cb = this._adminPopupCallback;
+    this._adminPopupCallback = null;
+    if (typeof cb === 'function') cb();
+  },
+
+  openAddNewProductSection() {
+    this.resetAdminNewProductState();
+    state.adminAddProductOpen = true;
+    this.renderAdminViewFromData(state.adminData);
+    this.showAdminPopup('Enter the barcode', () => {
+      const el = document.getElementById('admNewBarcode');
+      if (el) el.focus();
+    });
+  },
+
+  cancelAddNewProduct() {
+    state.adminAddProductOpen = false;
+    this.resetAdminNewProductState();
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  onAdminBarcodeInput(val) {
+    const np = state.adminNewProduct;
+    np.barcode = val;
+    if (np.barcodeVerified) {
+      np.barcodeVerified = false;
+      this.renderAdminViewFromData(state.adminData);
+      const el = document.getElementById('admNewBarcode');
+      if (el) {
+        el.focus();
+        el.setSelectionRange(val.length, val.length);
+      }
+    }
+  },
+
+  async verifyAdminBarcode() {
+    const inputEl = document.getElementById('admNewBarcode');
+    const rawBarcode = (inputEl ? inputEl.value : state.adminNewProduct.barcode || '').trim();
+    const np = state.adminNewProduct;
+    np.barcode = rawBarcode;
+
+    if (!rawBarcode) {
+      np.barcodeVerified = false;
+      this.renderAdminViewFromData(state.adminData);
+      this.showAdminPopup('Re-enter the barcode', () => {
+        const el = document.getElementById('admNewBarcode');
+        if (el) {
+          el.focus();
+          el.select();
+        }
+      });
+      return;
+    }
+
+    np.verifying = true;
+    this.renderAdminViewFromData(state.adminData);
+
+    try {
+      const res = await apiFetch(`/api/admin/barcode-lookup?barcode=${encodeURIComponent(rawBarcode)}`);
+      if (!res || !res.found || !res.product) {
+        throw new Error('Re-enter the barcode');
+      }
+      const p = res.product;
+      np.verifying = false;
+      np.barcode = p.barcode || rawBarcode;
+      np.barcodeVerified = true;
+      np.product_name = p.product_name || '';
+      np.category = p.category || '';
+      np.country_of_origin = p.country_of_origin || '';
+      np.barcode_country = p.country_of_origin || '';
+      if (FOUR_REGION_COUNTRIES.includes(np.country_of_origin)) {
+        np.countrySelectMode = np.country_of_origin;
+      } else if (np.country_of_origin) {
+        np.countrySelectMode = np.country_of_origin;
+      } else {
+        np.countrySelectMode = '';
+      }
+      np.worldCountryQuery = '';
+      np.supplier = p.brand || p.supplier || '';
+      np.ingredients = p.ingredients || '';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(`Barcode ${np.barcode} verified!`);
+    } catch {
+      np.verifying = false;
+      np.barcodeVerified = false;
+      this.renderAdminViewFromData(state.adminData);
+      this.showAdminPopup('Re-enter the barcode', () => {
+        const el = document.getElementById('admNewBarcode');
+        if (el) {
+          el.focus();
+          el.select();
+        }
+      });
+    }
+  },
+
+  onAdminCountrySelectChange(val) {
+    const np = state.adminNewProduct;
+    np.countrySelectMode = val;
+    if (val === 'Other') {
+      np.worldCountryQuery = '';
+    } else {
+      np.country_of_origin = val;
+    }
+    this.renderAdminViewFromData(state.adminData);
+    if (val === 'Other') {
+      setTimeout(() => document.getElementById('admWorldCountryFilter')?.focus(), 20);
+    }
+  },
+
+  onAdminWorldCountryFilter(query) {
+    state.adminNewProduct.worldCountryQuery = query;
+    const listEl = document.getElementById('admWorldCountryList');
+    if (!listEl) return;
+    const q = String(query || '').trim().toLowerCase();
+    const matches = q
+      ? WORLD_COUNTRIES.filter((c) => c.toLowerCase().includes(q))
+      : WORLD_COUNTRIES;
+    if (matches.length === 0) {
+      listEl.innerHTML = `<div style="padding:8px 10px;font-size:0.84rem;color:var(--dm-muted);">No matching countries</div>`;
+      return;
+    }
+    listEl.innerHTML = matches
+      .map(
+        (c) => `
+        <button
+          type="button"
+          class="admin-world-country-option ${state.adminNewProduct.country_of_origin === c ? 'selected' : ''}"
+          onclick="app.selectAdminWorldCountry('${escapeHtml(c).replace(/'/g, "\\'")}')"
+        >${escapeHtml(c)}</button>
+      `
+      )
+      .join('');
+  },
+
+  selectAdminWorldCountry(countryName) {
+    state.adminNewProduct.country_of_origin = countryName;
+    state.adminNewProduct.countrySelectMode = FOUR_REGION_COUNTRIES.includes(countryName) ? countryName : 'Other';
+    state.adminNewProduct.worldCountryQuery = countryName;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  handleAdminImageDragOver(e) {
+    e.preventDefault();
+    if (!state.adminNewProduct.barcodeVerified) return;
+    e.currentTarget.classList.add('drag-over');
+  },
+
+  handleAdminImageDragLeave(e) {
+    e.currentTarget.classList.remove('drag-over');
+  },
+
+  handleAdminImageDrop(e) {
+    e.preventDefault();
+    e.currentTarget.classList.remove('drag-over');
+    if (!state.adminNewProduct.barcodeVerified) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) this.processAdminImageFile(file);
+  },
+
+  handleAdminImageInputChange(e) {
+    const file = e.target?.files?.[0];
+    if (file) this.processAdminImageFile(file);
+  },
+
+  processAdminImageFile(file) {
+    if (!file.type || !file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = String(ev.target?.result || '');
+      // If mobile photo > 1.8MB, downscale gently to max 1400px while preserving transparency for PNG/WebP
+      if (file.size > 1.8 * 1024 * 1024) {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1400;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const outMime = file.type === 'image/png' || file.type === 'image/webp' ? file.type : 'image/jpeg';
+          state.adminNewProduct.image_data_url = canvas.toDataURL(outMime, 0.88);
+          state.adminNewProduct.image_file_name = file.name;
+          this.renderAdminViewFromData(state.adminData);
+        };
+        img.src = dataUrl;
+      } else {
+        state.adminNewProduct.image_data_url = dataUrl;
+        state.adminNewProduct.image_file_name = file.name;
+        this.renderAdminViewFromData(state.adminData);
+      }
+    };
+    reader.readAsDataURL(file);
+  },
+
+  openRemoveProductModal() {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
+    const isHe = state.lang === 'he';
+    const prods = [...(state.adminData?.products || [])].sort((a, b) =>
+      String(a.title || '').localeCompare(String(b.title || ''))
+    );
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close">×</button>
+      <div style="padding-right:36px;" dir="${isHe ? 'rtl' : 'ltr'}">
+        <h3 style="margin:0 0 10px;">${isHe ? 'הסרת מוצר מהקטלוג' : 'Remove a product'}</h3>
+        ${
+          prods.length === 0
+            ? `<p style="color:var(--dm-text-2);">${isHe ? 'אין מוצרים להסרה.' : 'No products available to remove.'}</p>`
+            : `
+              <div class="form-field">
+                <label for="admRemoveProdSelect">${isHe ? 'בחירת מוצר להסרה' : 'Select product to remove'}</label>
+                <select id="admRemoveProdSelect" style="width:100%;">
+                  ${prods
+                    .map(
+                      (p) =>
+                        `<option value="${escapeHtml(String(p.id))}">${escapeHtml(p.title)} (${escapeHtml(p.barcode_ean || p.sku || p.id)})</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+                <button type="button" class="btn-outline" onclick="app.closeGenericModal()">${isHe ? 'ביטול' : 'Cancel'}</button>
+                <button type="button" class="btn-red" onclick="app.confirmRemoveProduct()">${isHe ? 'הסר מוצר' : 'Remove product'}</button>
+              </div>
+            `
+        }
+      </div>
+    `;
+    bd.style.display = 'flex';
+  },
+
+  async confirmRemoveProduct() {
+    const sel = document.getElementById('admRemoveProdSelect');
+    const prodId = sel ? sel.value : '';
+    if (!prodId) return;
+    try {
+      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(prodId)}`, {
+        method: 'DELETE'
+      });
+      this.closeGenericModal();
+      showToast(res.message || 'Product removed from Supabase.');
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
+      this.renderHomepageSections();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
     } catch (err) {
       showToast(err.message);
     }
@@ -4189,37 +4550,281 @@ const app = {
           </div>
         </div>
 
-        <form onsubmit="app.adminCreateProduct(event)" style="background:var(--surface);padding:14px;border-radius:8px;margin-bottom:18px;">
-          <h4 style="margin-top:0;">${isHe ? 'הוספת מוצר חדש לקטלוג' : 'Add New Product to Supabase Catalogue'}</h4>
-          <div class="form-grid-2">
-            <div class="form-field"><label>${isHe ? 'שם מוצר (אנגלית) *' : 'Product Title (EN) *'}</label><input type="text" id="admProdTitle" dir="ltr" required placeholder="e.g., Thai Kitchen Coconut Milk 400ml" /></div>
-            <div class="form-field"><label>${isHe ? 'שם מוצר (עברית)' : 'Product Title (HE)'}</label><input type="text" id="admProdTitleHe" dir="rtl" placeholder="חלב קוקוס תאילנדי 400 מ״ל" /></div>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
-            <div class="form-field"><label>${isHe ? 'מותג / יצרן *' : 'Brand / Vendor *'}</label><input type="text" id="admProdVendor" value="Haldiram's" required /></div>
-            <div class="form-field"><label>${isHe ? 'משקל / גודל אריזה *' : 'Size / Weight *'}</label><input type="text" id="admProdSize" dir="ltr" value="250g" required placeholder="250g, 1 kg, 1000 ml" /></div>
-            <div class="form-field">
-              <label>${isHe ? 'קטגוריה *' : 'Category *'}</label>
-              <select id="admProdCat">
-                <option value="sweets">${isHe ? 'ממתקים וקינוחים' : 'Sweets'}</option>
-                <option value="snacks">${isHe ? 'חטיפים מלוחים' : 'Snacks'}</option>
-                <option value="pantry">${isHe ? 'מזווה ואורז' : 'Pantry (Rice, Flour &amp; Grains)'}</option>
-                <option value="sauce-seasoning">${isHe ? 'רטבים ותבלינים' : 'Sauce &amp; Seasoning'}</option>
-                <option value="canned-jarred-goods">${isHe ? 'שימורים וצנצנות' : 'Canned &amp; Jarred Goods'}</option>
-                <option value="drinks">${isHe ? 'משקאות ותה' : 'Drinks'}</option>
-                <option value="instant-foods">${isHe ? 'נודלס ואוכל מהיר' : 'Instant Foods'}</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label>${isHe ? 'ארץ מקור *' : 'Country of Origin *'}</label>
-              <select id="admProdRegion">
-                ${state.regions.map((r) => `<option value="${escapeHtml(r.slug)}">${escapeHtml(isHe && r.name_he ? r.name_he : r.name)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-field"><label>${isHe ? 'מחיר מכירה (₪) *' : 'Selling Price (₪ ILS) *'}</label><input type="number" step="0.1" id="admProdPrice" dir="ltr" value="18.90" required /></div>
-          </div>
-          <button type="submit" class="btn-primary">${isHe ? '+ יצירת מוצר בקטלוג' : '+ Create Product in Catalogue'}</button>
-        </form>
+        <div class="admin-catalogue-actions">
+          <button type="button" class="btn-primary" onclick="app.openAddNewProductSection()">
+            ${isHe ? 'הוספת מוצר חדש' : 'Add a new product'}
+          </button>
+          <button type="button" class="btn-outline" style="color:var(--brand-red);border-color:var(--brand-red);" onclick="app.openRemoveProductModal()">
+            ${isHe ? 'הסרת מוצר' : 'Remove a product'}
+          </button>
+        </div>
+
+        ${
+          state.adminAddProductOpen
+            ? (() => {
+                const np = state.adminNewProduct;
+                const locked = !np.barcodeVerified;
+                const disabledAttr = locked ? 'disabled' : '';
+                const barcodeCountryCustom =
+                  np.barcode_country && !FOUR_REGION_COUNTRIES.includes(np.barcode_country)
+                    ? np.barcode_country
+                    : '';
+                const filteredWorld = np.worldCountryQuery
+                  ? WORLD_COUNTRIES.filter((c) => c.toLowerCase().includes(np.worldCountryQuery.toLowerCase()))
+                  : WORLD_COUNTRIES;
+                const cleanBcPreview = String(np.barcode || '').replace(/[^a-zA-Z0-9_-]/g, '');
+
+                return `
+                  <form id="adminAddProductForm" onsubmit="app.adminCreateProduct(event)" class="admin-add-product-panel">
+                    <h4 style="margin:0 0 14px;font-size:1.15rem;">${isHe ? 'הוספת מוצר חדש' : 'Add New Product'}</h4>
+
+                    <!-- Compulsory Barcode Input & Verification -->
+                    <div class="admin-barcode-row">
+                      <div class="form-field" style="flex:1;min-width:220px;margin-bottom:0;">
+                        <label for="admNewBarcode">${isHe ? 'ברקוד *' : 'Barcode *'}</label>
+                        <input
+                          type="text"
+                          id="admNewBarcode"
+                          dir="ltr"
+                          required
+                          value="${escapeHtml(np.barcode)}"
+                          placeholder="e.g., 8850206221110"
+                          oninput="app.onAdminBarcodeInput(this.value)"
+                          onkeydown="if(event.key==='Enter'){event.preventDefault();app.verifyAdminBarcode();}"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        class="btn-primary"
+                        style="min-height:44px;"
+                        ${np.verifying ? 'disabled' : ''}
+                        onclick="app.verifyAdminBarcode()"
+                      >
+                        ${np.verifying ? (isHe ? 'מאמת ברקוד...' : 'Verifying...') : isHe ? 'אימות ברקוד' : 'Verify Barcode'}
+                      </button>
+                      ${
+                        np.barcodeVerified
+                          ? `<span class="badge-authentic" style="align-self:center;">${isHe ? 'ברקוד מאומת' : 'BARCODE VERIFIED'}</span>`
+                          : ''
+                      }
+                    </div>
+
+                    <!-- All Remaining Fields (Greyed Out & Disabled Until Barcode Verified) -->
+                    <div class="${locked ? 'admin-form-locked' : ''}" aria-disabled="${locked ? 'true' : 'false'}">
+                      <div class="form-grid-2">
+                        <div class="form-field">
+                          <label for="admNewProductName">${isHe ? 'שם המוצר *' : 'Product Name *'}</label>
+                          <input
+                            type="text"
+                            id="admNewProductName"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.product_name)}"
+                            oninput="state.adminNewProduct.product_name=this.value"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewCategory">${isHe ? 'קטגוריה *' : 'Category *'}</label>
+                          <input
+                            type="text"
+                            id="admNewCategory"
+                            list="admCategorySuggestions"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.category)}"
+                            oninput="state.adminNewProduct.category=this.value"
+                          />
+                          <datalist id="admCategorySuggestions">
+                            <option value="Sweets"></option>
+                            <option value="Snacks"></option>
+                            <option value="Pantry"></option>
+                            <option value="Drinks"></option>
+                            <option value="Canned &amp; Jarred Goods"></option>
+                            <option value="Sauce &amp; Seasoning"></option>
+                            <option value="Instant Foods"></option>
+                          </datalist>
+                        </div>
+                      </div>
+
+                      <div class="form-grid-2">
+                        <div class="form-field">
+                          <label for="admNewCountrySelect">${isHe ? 'ארץ מקור * (מחיפוש ברקוד או רשימה בלבד)' : 'Country of Origin * (From Barcode or Dropdown Only)'}</label>
+                          <select
+                            id="admNewCountrySelect"
+                            ${disabledAttr}
+                            onchange="app.onAdminCountrySelectChange(this.value)"
+                          >
+                            <option value="" ${!np.countrySelectMode ? 'selected' : ''}>${isHe ? '-- בחירת מדינה --' : '-- Select Country --'}</option>
+                            ${
+                              barcodeCountryCustom
+                                ? `<option value="${escapeHtml(barcodeCountryCustom)}" ${np.countrySelectMode === barcodeCountryCustom ? 'selected' : ''}>${escapeHtml(barcodeCountryCustom)} (from barcode)</option>`
+                                : ''
+                            }
+                            <option value="India" ${np.countrySelectMode === 'India' ? 'selected' : ''}>India</option>
+                            <option value="Thailand" ${np.countrySelectMode === 'Thailand' ? 'selected' : ''}>Thailand</option>
+                            <option value="Sri Lanka" ${np.countrySelectMode === 'Sri Lanka' ? 'selected' : ''}>Sri Lanka</option>
+                            <option value="Philippines" ${np.countrySelectMode === 'Philippines' ? 'selected' : ''}>Philippines</option>
+                            <option value="Other" ${np.countrySelectMode === 'Other' ? 'selected' : ''}>Other</option>
+                          </select>
+
+                          ${
+                            np.countrySelectMode === 'Other'
+                              ? `
+                                <div id="admWorldCountryBox" class="admin-world-country-box">
+                                  <input
+                                    type="text"
+                                    id="admWorldCountryFilter"
+                                    ${disabledAttr}
+                                    value="${escapeHtml(np.worldCountryQuery)}"
+                                    placeholder="${isHe ? 'הקלד לסינון מדינות...' : 'Type to filter world countries...'}"
+                                    oninput="app.onAdminWorldCountryFilter(this.value)"
+                                    autocomplete="off"
+                                  />
+                                  <div id="admWorldCountryList" class="admin-world-country-list" role="listbox">
+                                    ${filteredWorld
+                                      .map(
+                                        (c) => `
+                                        <button
+                                          type="button"
+                                          class="admin-world-country-option ${np.country_of_origin === c ? 'selected' : ''}"
+                                          onclick="app.selectAdminWorldCountry('${escapeHtml(c).replace(/'/g, "\\'")}')"
+                                        >${escapeHtml(c)}</button>
+                                      `
+                                      )
+                                      .join('')}
+                                  </div>
+                                </div>
+                              `
+                              : ''
+                          }
+
+                          ${
+                            np.country_of_origin
+                              ? `<div class="admin-country-readonly">${isHe ? 'מדינה נבחרת:' : 'Selected Country:'} ${escapeHtml(np.country_of_origin)}</div>`
+                              : ''
+                          }
+                        </div>
+
+                        <div class="form-field">
+                          <label for="admNewSupplier">${isHe ? 'מותג' : 'Brand'}</label>
+                          <input
+                            type="text"
+                            id="admNewSupplier"
+                            ${disabledAttr}
+                            value="${escapeHtml(np.supplier)}"
+                            oninput="state.adminNewProduct.supplier=this.value"
+                          />
+                        </div>
+                      </div>
+
+                      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
+                        <div class="form-field">
+                          <label for="admNewPrice">${isHe ? 'מחיר מכירה (₪) *' : 'Price (₪) *'}</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            id="admNewPrice"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.price)}"
+                            oninput="state.adminNewProduct.price=this.value"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewCost">${isHe ? 'עלות (₪) *' : 'Cost (₪) *'}</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            id="admNewCost"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.cost)}"
+                            oninput="state.adminNewProduct.cost=this.value"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewStock">${isHe ? 'כמות במלאי *' : 'Items in stock *'}</label>
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            id="admNewStock"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.items_in_stock)}"
+                            oninput="state.adminNewProduct.items_in_stock=this.value"
+                          />
+                        </div>
+                      </div>
+
+                      <div class="form-field">
+                        <label>${isHe ? 'תמונת מוצר (Image Link)' : 'Image Link (Drag & Drop or Upload from Computer / Cell Phone)'}</label>
+                        <div
+                          id="admNewImageDropzone"
+                          class="admin-image-dropzone"
+                          onclick="if(!state.adminNewProduct.barcodeVerified) return; document.getElementById('admNewImageFile').click();"
+                          ondragover="app.handleAdminImageDragOver(event)"
+                          ondragleave="app.handleAdminImageDragLeave(event)"
+                          ondrop="app.handleAdminImageDrop(event)"
+                        >
+                          <input
+                            type="file"
+                            id="admNewImageFile"
+                            accept="image/*"
+                            style="display:none;"
+                            ${disabledAttr}
+                            onchange="app.handleAdminImageInputChange(event)"
+                          />
+                          ${
+                            np.image_data_url
+                              ? `
+                                <img src="${np.image_data_url}" alt="Selected product preview" class="admin-image-preview" />
+                                <div style="font-size:0.84rem;font-weight:700;color:var(--dm-green);">${escapeHtml(np.image_file_name)}</div>
+                                <div style="font-size:0.78rem;color:var(--dm-muted);margin-top:2px;">
+                                  Will upload to Supabase Bucket "Product Images" with barcode ${escapeHtml(cleanBcPreview)} in the filename.
+                                </div>
+                              `
+                              : `
+                                <div style="font-weight:700;color:var(--dm-ink);margin-bottom:4px;">
+                                  ${isHe ? 'גררו תמונה לכאן או לחצו להעלאה ממחשב / טלפון נייד' : 'Drag & drop a product image here, or click to upload from computer or cell phone'}
+                                </div>
+                                <div style="font-size:0.8rem;color:var(--dm-muted);">PNG, JPG, WebP · Transparent backgrounds supported</div>
+                              `
+                          }
+                        </div>
+                      </div>
+
+                      <div class="form-field">
+                        <label for="admNewIngredients">${isHe ? 'רכיבים' : 'Ingredients'}</label>
+                        <textarea
+                          id="admNewIngredients"
+                          rows="3"
+                          style="width:100%;padding:10px;border:1.5px solid var(--dm-line-strong);border-radius:10px;font-family:inherit;font-size:0.9rem;"
+                          ${disabledAttr}
+                          oninput="state.adminNewProduct.ingredients=this.value"
+                        >${escapeHtml(np.ingredients)}</textarea>
+                      </div>
+                    </div>
+
+                    <div class="admin-form-footer-actions">
+                      <button type="button" class="btn-outline" onclick="app.cancelAddNewProduct()">
+                        ${isHe ? 'ביטול' : 'Cancel'}
+                      </button>
+                      <button type="submit" class="btn-primary" ${locked || np.saving ? 'disabled' : ''}>
+                        ${np.saving ? (isHe ? 'שומר...' : 'Saving...') : isHe ? 'שמירה' : 'Save'}
+                      </button>
+                    </div>
+                  </form>
+                `;
+              })()
+            : ''
+        }
 
         <div style="max-height:420px;overflow-y:auto;">
           <table class="data-table">
@@ -4356,27 +4961,49 @@ const app = {
 
   async adminCreateProduct(e) {
     e.preventDefault();
+    const np = state.adminNewProduct;
+    if (!np.barcodeVerified || !np.barcode) {
+      this.showAdminPopup('Re-enter the barcode', () => document.getElementById('admNewBarcode')?.focus());
+      return;
+    }
+    if (!np.country_of_origin) {
+      showToast('Please select a Country of Origin from the drop-down.');
+      return;
+    }
+
+    np.saving = true;
+    this.renderAdminViewFromData(state.adminData);
+
     try {
       const res = await apiFetch('/api/admin/products', {
         method: 'POST',
         body: JSON.stringify({
-          title: document.getElementById('admProdTitle').value,
-          title_he: document.getElementById('admProdTitleHe').value,
-          vendor_brand: document.getElementById('admProdVendor').value,
-          size_label: document.getElementById('admProdSize')?.value || '250g',
-          category_slug: document.getElementById('admProdCat').value,
-          subcategory_slug: 'cookies',
-          region_slug: document.getElementById('admProdRegion').value,
-          price_ils: Number(document.getElementById('admProdPrice').value)
+          barcode: np.barcode,
+          product_name: np.product_name,
+          category: np.category,
+          country_of_origin: np.country_of_origin,
+          brand: np.supplier,
+          supplier: np.supplier,
+          price: Number(np.price),
+          cost: np.cost !== '' ? Number(np.cost) : null,
+          items_in_stock: parseInt(np.items_in_stock || 0, 10),
+          image_data_url: np.image_data_url || '',
+          image_file_name: np.image_file_name || '',
+          image_link: np.image_link || '',
+          ingredients: np.ingredients || ''
         })
       });
-      showToast(res.message);
-      const allData = await apiFetch('/api/products?maxPrice=9999');
-      state.allProducts = allData.products || getLocalProducts();
+      showToast(res.message || 'Product saved to Supabase!');
+      state.adminAddProductOpen = false;
+      this.resetAdminNewProductState();
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
       this.renderHomepageSections();
-      this.loadAndRenderAdminView();
-      this.loadProducts();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
     } catch (err) {
+      np.saving = false;
+      this.renderAdminViewFromData(state.adminData);
       showToast(err.message);
     }
   },

@@ -39,6 +39,8 @@ const {
   getSupabaseProductByIdOrSlug,
   deductSupabaseStockAfterOrder,
   invalidateSupabaseCatalogueCache,
+  lookupProductByBarcode,
+  uploadProductImageToSupabase,
   adminCreateSupabaseProduct,
   adminUpdateSupabaseProduct,
   adminDeleteSupabaseProduct
@@ -72,12 +74,12 @@ function sendJson(res, statusCode, payload, extraHeaders = []) {
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let body = '';
     req.on('data', (chunk) => {
       body += chunk;
-      if (body.length > 2 * 1024 * 1024) {
+      if (body.length > maxBytes) {
         reject(new Error('Payload too large'));
       }
     });
@@ -1308,16 +1310,30 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // Admin Create Product in Supabase
+      // Admin Barcode Verification & Product Lookup
+      if (pathname === '/api/admin/barcode-lookup' && method === 'GET') {
+        const barcode = sanitizeText(parsedUrl.searchParams.get('barcode') || '', 40);
+        const result = await lookupProductByBarcode(barcode);
+        if (!result.found) {
+          return sendJson(res, 404, {
+            found: false,
+            barcode: result.barcode,
+            error: 'Re-enter the barcode'
+          });
+        }
+        return sendJson(res, 200, result);
+      }
+
+      // Admin Create Product in Supabase (supports base64 image upload to Supabase Storage with barcode in filename)
       if (pathname === '/api/admin/products' && method === 'POST') {
-        const body = await readJsonBody(req);
-        const title = sanitizeText(body.title || '', 140);
-        if (!title) return sendJson(res, 400, { error: 'Product title is required.' });
+        const body = await readJsonBody(req, 14 * 1024 * 1024);
+        const productName = sanitizeText(body.product_name || body.title || '', 160);
+        if (!productName) return sendJson(res, 400, { error: 'Product Name is required.' });
 
         try {
           const created = await adminCreateSupabaseProduct(body);
           logAdminAction(user.email, 'CREATE_SUPABASE_PRODUCT', 'Product lists', created.id, `Created ${created.title}`);
-          return sendJson(res, 201, { message: `Product "${created.title}" added to Supabase.`, product: created });
+          return sendJson(res, 201, { message: `Product "${created.title}" saved to Supabase.`, product: created });
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
         }

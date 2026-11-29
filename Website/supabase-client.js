@@ -801,42 +801,617 @@ const CATEGORY_SLUG_TO_LABEL = {
   'instant-foods': 'Instant Foods'
 };
 
-async function adminCreateSupabaseProduct(payload = {}) {
-  if (!SUPABASE_SERVICE_ROLE_KEY || !isSupabaseConfigured()) {
+/**
+ * Derive a likely country of origin from a GS1 EAN-13 prefix when a barcode database
+ * does not explicitly list an origin country.
+ */
+function inferCountryFromGs1Prefix(barcode) {
+  const digits = String(barcode || '').replace(/\D/g, '');
+  if (digits.length < 3) return '';
+  const p3 = Number(digits.slice(0, 3));
+  if (p3 === 890) return 'India';
+  if (p3 === 885) return 'Thailand';
+  if (p3 === 479) return 'Sri Lanka';
+  if (p3 === 480) return 'Philippines';
+  if (p3 === 729) return 'Israel';
+  if (p3 >= 450 && p3 <= 459) return 'Japan';
+  if (p3 >= 490 && p3 <= 499) return 'Japan';
+  if (p3 === 880) return 'South Korea';
+  if (p3 === 888) return 'Singapore';
+  if (p3 === 893) return 'Vietnam';
+  if (p3 === 899) return 'Indonesia';
+  if (p3 === 955) return 'Malaysia';
+  if (p3 >= 690 && p3 <= 699) return 'China';
+  if (p3 >= 500 && p3 <= 509) return 'United Kingdom';
+  if (p3 >= 300 && p3 <= 379) return 'France';
+  if (p3 >= 400 && p3 <= 440) return 'Germany';
+  if (p3 >= 800 && p3 <= 839) return 'Italy';
+  if (p3 >= 840 && p3 <= 849) return 'Spain';
+  if (p3 >= 0 && p3 <= 139) return 'United States';
+  return '';
+}
+
+const COUNTRY_ALIAS_MAP = {
+  usa: 'United States',
+  us: 'United States',
+  'united states of america': 'United States',
+  uk: 'United Kingdom',
+  'great britain': 'United Kingdom',
+  england: 'United Kingdom',
+  'republic of korea': 'South Korea',
+  korea: 'South Korea',
+  'viet nam': 'Vietnam',
+  uae: 'United Arab Emirates',
+  'czech republic': 'Czechia',
+  'russian federation': 'Russia',
+  holland: 'Netherlands',
+  'the netherlands': 'Netherlands',
+  'the philippines': 'Philippines',
+  'peoples republic of china': 'China',
+  prc: 'China'
+};
+
+function normalizeCountryNameFromLookup(rawValues, barcode) {
+  const candidates = Array.isArray(rawValues) ? rawValues : [rawValues];
+  for (const val of candidates) {
+    const raw = String(val || '').trim();
+    if (!raw) continue;
+    const segments = raw
+      .split(',')
+      .map((s) =>
+        s
+          .replace(/^[a-z]{2}:/i, '')
+          .replace(/-/g, ' ')
+          .trim()
+      )
+      .filter(Boolean);
+
+    // Prefer exact match to one of the 4 core regions if listed anywhere in origins/countries
+    for (const seg of segments) {
+      const mappedRegion = mapCountryToRegionSlug(seg);
+      if (mappedRegion && REGION_SLUG_TO_COUNTRY_LABEL[mappedRegion]) {
+        return REGION_SLUG_TO_COUNTRY_LABEL[mappedRegion];
+      }
+    }
+
+    if (segments.length > 0) {
+      const first = segments[0];
+      const alias = COUNTRY_ALIAS_MAP[first.toLowerCase()];
+      if (alias) return alias;
+      if (first.length >= 2) {
+        return first.replace(/\b\w/g, (c) => c.toUpperCase());
+      }
+    }
+  }
+  return inferCountryFromGs1Prefix(barcode);
+}
+
+/**
+ * Strictly classify a product from barcode lookup into one of the 7 Dinu Market categories:
+ * Sweets, Snacks, Pantry, Drinks, Canned & Jarred Goods, Sauce & Seasoning, Instant Foods.
+ */
+function normalizeCategoryFromLookup(rawCategories, productName = '', ingredients = '') {
+  const catParts = String(rawCategories || '')
+    .split(',')
+    .map((s) => s.replace(/^[a-z]{2}:/i, '').replace(/-/g, ' ').trim())
+    .filter(Boolean);
+
+  // Check product name & specific tags first so specific items (e.g. instant noodles, soy sauce, canned fruit) win over broad tags
+  const combined = `${productName} ${catParts.join(' ')} ${ingredients}`.toLowerCase();
+
+  if (/(instant noodle|cup noodle|ramen|pancit canton|lucky me|mama noodle|yum yum|maggi noodle|ready[- ]to[- ]eat|instant soup|instant meal|hot pot|kottu)/i.test(combined)) {
+    return 'Instant Foods';
+  }
+  if (/(soy sauce|fish sauce|oyster sauce|chili sauce|hot sauce|sriracha|sweet chili|ketchup|vinegar|curry paste|masala|spice|seasoning|condiment|sambol|bagoong|chutney|dipping sauce|dressing|marinade|teriyaki|hoisin|tamarind paste|garlic paste|ginger paste)/i.test(combined)) {
+    return 'Sauce & Seasoning';
+  }
+  if (/(canned|jarred|tinned|\btin\b|\bjar\b|sardine|tuna|corned beef|luncheon meat|pickle|achar|achcharu|macapuno|in syrup|gulab jamun|coconut milk|coconut cream|preserved fruit|bamboo shoot)/i.test(combined)) {
+    return 'Canned & Jarred Goods';
+  }
+  if (/(beverage|drink|\btea\b|chai|coffee|juice|nectar|soda|sparkling|energy drink|coconut water|soy milk|milk drink|milo|nestomalt|horlicks|sharbat|rooh afza|syrup drink|iced tea)/i.test(combined)) {
+    return 'Drinks';
+  }
+  if (/(sweet|dessert|candy|candies|chocolate|cookie|biscuit|wafer|cake|mithai|mochi|jelly|jellies|halwa|toffee|fudge|confectionery|marshmallow|pastry|pastries|barfi|laddu|soan papdi)/i.test(combined)) {
+    return 'Sweets';
+  }
+  if (/(snack|chip|crisp|puff|cracker|rusk|toast|cornick|seaweed|namkeen|bhujia|murukku|papad|popcorn|pretzel|roasted nut|peanuts|cashews|trail mix|savory|savoury)/i.test(combined)) {
+    return 'Snacks';
+  }
+  if (/(pantry|rice|basmati|jasmine|noodle|bihon|vermicelli|pasta|flour|atta|besan|suji|sooji|dal|dhal|lentil|legume|pulse|bean|sugar|jaggery|gur|treacle|ghee|butter|cheese|dairy|spread|cooking oil|vegetable oil|coconut oil|baking|grain|oat|cereal)/i.test(combined)) {
+    return 'Pantry';
+  }
+
+  // Secondary pass through individual category tokens via mapCategoryAndSubcategory
+  for (const part of catParts) {
+    const mapped = mapCategoryAndSubcategory(part, productName);
+    if (mapped.categorySlug && CATEGORY_SLUG_TO_LABEL[mapped.categorySlug]) {
+      return CATEGORY_SLUG_TO_LABEL[mapped.categorySlug];
+    }
+  }
+  const byName = mapCategoryAndSubcategory(productName, productName);
+  if (byName.categorySlug && CATEGORY_SLUG_TO_LABEL[byName.categorySlug]) {
+    return CATEGORY_SLUG_TO_LABEL[byName.categorySlug];
+  }
+
+  return 'Pantry';
+}
+
+let mockBarcodeLookupProviderForTests = null;
+
+function __setMockBarcodeLookupProviderForTests(fn) {
+  mockBarcodeLookupProviderForTests = typeof fn === 'function' ? fn : null;
+}
+
+const APPROVED_CATEGORIES = [
+  'Sweets',
+  'Snacks',
+  'Pantry',
+  'Drinks',
+  'Canned & Jarred Goods',
+  'Sauce & Seasoning',
+  'Instant Foods'
+];
+
+function extractJsonObjectFromText(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(raw.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * Use OpenAI (ChatGPT) with live web search (Responses API) or JSON Chat Completions
+ * to verify a barcode and extract Product Name, Brand/Producer, Country of Origin,
+ * Ingredients, and Category from the 7 approved Dinu Market categories.
+ */
+async function lookupBarcodeWithChatGPT(barcode, externalHint = null) {
+  const apiKey = (process.env.OPENAI_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const model = (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
+  const hintBlock = externalHint
+    ? `\nReference data retrieved from public barcode registries (verify and enrich if incomplete):\n${JSON.stringify(externalHint)}`
+    : '';
+
+  const prompt = `You are a grocery product barcode verification assistant for DINU MARKET.
+Verify whether barcode "${barcode}" belongs to a real retail grocery product.${hintBlock}
+
+If the barcode is invalid, fabricated, or cannot be verified as a real product, respond ONLY with:
+{"verified": false}
+
+If verified, respond ONLY with a single valid JSON object (no markdown fences) containing:
+{
+  "verified": true,
+  "product_name": "Full product name including size/weight if known",
+  "brand": "Producer or brand name",
+  "country_of_origin": "Official English country name (e.g. India, Thailand, Sri Lanka, Philippines, Japan, etc.)",
+  "ingredients": "Full ingredients list as a comma-separated string, or empty string if unavailable",
+  "category": "EXACTLY one of: Sweets | Snacks | Pantry | Drinks | Canned & Jarred Goods | Sauce & Seasoning | Instant Foods"
+}`;
+
+  // Attempt 1: OpenAI Responses API with live web_search_preview so ChatGPT can verify any barcode live
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    const resp = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        tools: [{ type: 'web_search_preview' }],
+        input: prompt
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+
+    if (resp.ok) {
+      const data = await resp.json();
+      let outputText = data.output_text || '';
+      if (!outputText && Array.isArray(data.output)) {
+        for (const item of data.output) {
+          if (item.type === 'message' && Array.isArray(item.content)) {
+            for (const c of item.content) {
+              if (c.text) outputText += c.text;
+            }
+          }
+        }
+      }
+      const parsed = extractJsonObjectFromText(outputText);
+      if (parsed && typeof parsed.verified === 'boolean') {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.warn('[ChatGPT Responses API Barcode Lookup]:', err.message);
+  }
+
+  // Attempt 2: Fallback to OpenAI Chat Completions API (structured json_object)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        response_format: { type: 'json_object' },
+        temperature: 0.1,
+        messages: [
+          {
+            role: 'system',
+            content: 'You verify grocery barcodes and return strict JSON only.'
+          },
+          { role: 'user', content: prompt }
+        ]
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+
+    if (resp.ok) {
+      const data = await resp.json();
+      const content = data?.choices?.[0]?.message?.content || '';
+      const parsed = extractJsonObjectFromText(content);
+      if (parsed && typeof parsed.verified === 'boolean') {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.warn('[ChatGPT Chat Completions Barcode Lookup]:', err.message);
+  }
+
+  return null;
+}
+
+/**
+ * Verify a barcode using ChatGPT (when OPENAI_API_KEY is configured) alongside Open Food Facts,
+ * UPCItemDB, and existing Supabase `"Product lists"` records, returning normalized Product Name,
+ * Brand/Producer, Country of Origin, Ingredients, and one of the 7 approved categories.
+ */
+async function lookupProductByBarcode(rawBarcode) {
+  const barcode = String(rawBarcode || '').replace(/[\s-]+/g, '').trim();
+  if (!/^\d{8,14}$/.test(barcode)) {
+    return { found: false, barcode, reason: 'Invalid barcode format' };
+  }
+
+  if (mockBarcodeLookupProviderForTests) {
+    return mockBarcodeLookupProviderForTests(barcode);
+  }
+
+  let registryProduct = null;
+  let registrySource = '';
+
+  // 1. Gather public barcode registry data (Open Food Facts v2)
+  try {
+    const offUrl = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=product_name,product_name_en,generic_name,generic_name_en,brands,brand_owner,manufacturer,categories,categories_tags,countries,countries_tags,origins,origins_tags,manufacturing_places,manufacturing_places_tags,ingredients_text,ingredients_text_en,ingredients,quantity`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    const resp = await fetch(offUrl, {
+      headers: { 'User-Agent': 'DinuMarketAdmin/1.0 (+https://dinumarket.co.il)' },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.status === 1 && data.product) {
+        const p = data.product;
+        const baseName = String(p.product_name_en || p.product_name || p.generic_name_en || p.generic_name || '').trim();
+        const qty = String(p.quantity || '').trim();
+        const fullName = baseName
+          ? qty && !baseName.toLowerCase().includes(qty.toLowerCase())
+            ? `${baseName} (${qty})`
+            : baseName
+          : '';
+        if (fullName) {
+          const originCandidates = [
+            p.origins,
+            Array.isArray(p.origins_tags) ? p.origins_tags.join(', ') : '',
+            p.manufacturing_places,
+            Array.isArray(p.manufacturing_places_tags) ? p.manufacturing_places_tags.join(', ') : '',
+            p.countries,
+            Array.isArray(p.countries_tags) ? p.countries_tags.join(', ') : ''
+          ];
+          const rawCats = [
+            p.categories || '',
+            Array.isArray(p.categories_tags) ? p.categories_tags.join(', ') : ''
+          ]
+            .filter(Boolean)
+            .join(', ');
+          const brand = String(p.brands || p.brand_owner || p.manufacturer || '')
+            .split(',')[0]
+            .trim();
+          let ingredients = String(p.ingredients_text_en || p.ingredients_text || '').trim();
+          if (!ingredients && Array.isArray(p.ingredients) && p.ingredients.length > 0) {
+            ingredients = p.ingredients
+              .map((ing) => String(ing?.text || '').trim())
+              .filter(Boolean)
+              .join(', ');
+          }
+
+          registrySource = 'openfoodfacts';
+          registryProduct = {
+            barcode,
+            product_name: fullName,
+            category: normalizeCategoryFromLookup(rawCats, fullName, ingredients),
+            country_of_origin: normalizeCountryNameFromLookup(originCandidates, barcode),
+            brand,
+            supplier: brand,
+            ingredients
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[Barcode Lookup - OpenFoodFacts]:', err.message);
+  }
+
+  // 2. Fallback / Enrichment: UPCItemDB public trial endpoint
+  if (!registryProduct || !registryProduct.brand) {
+    try {
+      const upcUrl = `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(barcode)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch(upcUrl, {
+        headers: { Accept: 'application/json', 'User-Agent': 'DinuMarketAdmin/1.0' },
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      if (resp.ok) {
+        const data = await resp.json();
+        const item = Array.isArray(data?.items) ? data.items[0] : null;
+        if (item && item.title) {
+          if (!registryProduct) {
+            const title = String(item.title).trim();
+            const desc = String(item.description || '').trim();
+            const brand = String(item.brand || '').trim();
+            registrySource = 'upcitemdb';
+            registryProduct = {
+              barcode,
+              product_name: title,
+              category: normalizeCategoryFromLookup(item.category || '', title, desc),
+              country_of_origin: normalizeCountryNameFromLookup('', barcode),
+              brand,
+              supplier: brand,
+              ingredients: desc
+            };
+          } else {
+            if (!registryProduct.brand && item.brand) {
+              registryProduct.brand = String(item.brand).trim();
+              registryProduct.supplier = registryProduct.brand;
+            }
+            if (!registryProduct.ingredients && item.description) {
+              registryProduct.ingredients = String(item.description).trim();
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[Barcode Lookup - UPCItemDB]:', err.message);
+    }
+  }
+
+  // 3. Primary ChatGPT Verification & Enrichment (when OPENAI_API_KEY is configured)
+  const chatGptResult = await lookupBarcodeWithChatGPT(barcode, registryProduct);
+  if (chatGptResult) {
+    if (!chatGptResult.verified || !chatGptResult.product_name) {
+      // If ChatGPT explicitly says unverified and no registry record exists, reject barcode
+      if (!registryProduct) {
+        return { found: false, barcode, source: 'chatgpt', reason: 'Barcode could not be verified by ChatGPT' };
+      }
+    } else {
+      const gptName = String(chatGptResult.product_name || registryProduct?.product_name || '').trim();
+      const gptBrand = String(chatGptResult.brand || chatGptResult.producer || registryProduct?.brand || '').trim();
+      const gptIngredients = String(chatGptResult.ingredients || registryProduct?.ingredients || '').trim();
+      const gptCountry = normalizeCountryNameFromLookup(
+        [chatGptResult.country_of_origin, registryProduct?.country_of_origin],
+        barcode
+      );
+      const rawGptCat = String(chatGptResult.category || '').trim();
+      const gptCategory = APPROVED_CATEGORIES.includes(rawGptCat)
+        ? rawGptCat
+        : normalizeCategoryFromLookup(rawGptCat, gptName, gptIngredients);
+
+      return {
+        found: true,
+        source: 'chatgpt',
+        barcode,
+        product: {
+          barcode,
+          product_name: gptName,
+          category: gptCategory,
+          country_of_origin: gptCountry,
+          brand: gptBrand,
+          supplier: gptBrand,
+          ingredients: gptIngredients
+        }
+      };
+    }
+  }
+
+  if (registryProduct) {
+    return {
+      found: true,
+      source: registrySource,
+      barcode,
+      product: registryProduct
+    };
+  }
+
+  // 4. Fallback: Existing Supabase `"Product lists"` catalogue match by `"Bar Code"`
+  try {
+    const cat = await fetchSupabaseCatalogue();
+    const existing = cat.products.find((p) => String(p.barcode_ean || '').replace(/[\s-]+/g, '') === barcode);
+    if (existing) {
+      return {
+        found: true,
+        source: 'supabase',
+        barcode,
+        product: {
+          barcode,
+          product_name: existing.title,
+          category: normalizeCategoryFromLookup(existing.raw_category || existing.category_slug, existing.title, existing.ingredients),
+          country_of_origin: normalizeCountryNameFromLookup(
+            existing.raw_country || REGION_SLUG_TO_COUNTRY_LABEL[existing.region_slug] || '',
+            barcode
+          ),
+          brand: existing.vendor_brand || '',
+          supplier: existing.vendor_brand || '',
+          ingredients: existing.ingredients || ''
+        }
+      };
+    }
+  } catch {
+    // Ignore local catalogue fallback errors
+  }
+
+  return { found: false, barcode, reason: 'Barcode not found in product databases' };
+}
+
+/**
+ * Upload a product image (from base64 data URL or raw Buffer) to Supabase Storage bucket `"Product Images"`
+ * using a filename that includes the product's barcode, and return its public URL.
+ */
+async function uploadProductImageToSupabase({ barcode, productName = '', originalFileName = '', dataUrl = '' }) {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const cleanBarcode = String(barcode || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanBarcode) {
+    throw new Error('Barcode is required for image upload filename.');
+  }
+
+  const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) {
+    throw new Error('Invalid image upload payload. Please upload a valid PNG, JPEG, or WebP image.');
+  }
+
+  const mimeType = match[1].toLowerCase();
+  const extMap = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif'
+  };
+  const ext = extMap[mimeType] || 'png';
+  const fileBuffer = Buffer.from(match[2], 'base64');
+  if (fileBuffer.length === 0 || fileBuffer.length > 10 * 1024 * 1024) {
+    throw new Error('Image size must be between 1 byte and 10 MB.');
+  }
+
+  // Build clean filename that ALWAYS includes the barcode
+  const rawBase = String(productName || path.parse(originalFileName || 'product').name || 'product')
+    .replace(/[^a-zA-Z0-9\s()-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+
+  const objectFileName = rawBase ? `${rawBase} - ${cleanBarcode}.${ext}` : `product-${cleanBarcode}.${ext}`;
+
+  const writeSb = getSupabaseClient({ useServiceRole: Boolean(SUPABASE_SERVICE_ROLE_KEY) });
+  const { error: uploadErr } = await writeSb.storage
+    .from(SUPABASE_STORAGE_BUCKET)
+    .upload(objectFileName, fileBuffer, {
+      contentType: mimeType,
+      upsert: true
+    });
+
+  if (uploadErr) {
     throw new Error(
-      'Direct catalogue writes from the website Admin Dashboard require SUPABASE_SERVICE_ROLE_KEY on the server. Manage products directly in the Supabase "Product lists" table or set SUPABASE_SERVICE_ROLE_KEY.'
+      `Supabase Storage upload failed: ${uploadErr.message}. Ensure SUPABASE_SERVICE_ROLE_KEY is configured in Website/.env or Storage upload policies are enabled for "${SUPABASE_STORAGE_BUCKET}".`
     );
   }
-  const adminSb = getSupabaseClient({ useServiceRole: true });
-  const titleWithSize =
-    payload.size_label && !String(payload.title || '').includes(payload.size_label)
-      ? `${payload.title} (${payload.size_label})`
-      : payload.title;
+
+  const { data: pubData } = writeSb.storage.from(SUPABASE_STORAGE_BUCKET).getPublicUrl(objectFileName);
+  return {
+    fileName: objectFileName,
+    publicUrl: pubData?.publicUrl || ''
+  };
+}
+
+async function adminCreateSupabaseProduct(payload = {}) {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const barcode = String(payload.barcode || payload.barcode_ean || '').replace(/[\s-]+/g, '').trim();
+  const productName = String(payload.product_name || payload.title || '').trim();
+  if (!productName) {
+    throw new Error('Product Name is required.');
+  }
+
+  let finalImageLink = String(payload.image_link || payload.primary_image_url || '').trim() || null;
+
+  // If an image file (dataUrl) was submitted with the form, upload it to Supabase Storage first
+  if (payload.image_data_url) {
+    const uploaded = await uploadProductImageToSupabase({
+      barcode: barcode || String(Date.now()),
+      productName,
+      originalFileName: payload.image_file_name || '',
+      dataUrl: payload.image_data_url
+    });
+    finalImageLink = uploaded.publicUrl;
+  }
+
+  const writeSb = getSupabaseClient({ useServiceRole: Boolean(SUPABASE_SERVICE_ROLE_KEY) });
+  const rawCategory = String(payload.category || payload.category_slug || '').trim();
+  const categoryLabel = CATEGORY_SLUG_TO_LABEL[rawCategory] || rawCategory || 'Pantry';
+  const rawCountry = String(payload.country_of_origin || payload.region_slug || '').trim();
+  const countryLabel = REGION_SLUG_TO_COUNTRY_LABEL[rawCountry] || rawCountry || 'India';
+  const priceVal = Number(payload.price ?? payload.price_ils ?? 0);
+  const costVal =
+    payload.cost !== undefined && payload.cost !== '' && payload.cost !== null ? Number(payload.cost) : null;
+  const stockVal = Math.max(0, parseInt(payload.items_in_stock ?? payload.stock_quantity ?? 0, 10));
 
   const insertRow = {
-    'Bar Code': payload.barcode_ean || null,
-    'Product Name': titleWithSize,
-    Category: CATEGORY_SLUG_TO_LABEL[payload.category_slug] || payload.category_slug || 'Snacks',
-    'Country of Origin': REGION_SLUG_TO_COUNTRY_LABEL[payload.region_slug] || payload.region_slug || 'India',
-    Supplier: payload.vendor_brand || 'Dinu Market',
-    Price: Number(payload.price_ils || 0),
-    'Items in Stock': Math.max(0, parseInt(payload.stock_quantity ?? 25, 10)),
+    'Bar Code': barcode || null,
+    'Product Name': productName,
+    Category: categoryLabel,
+    'Country of Origin': countryLabel,
+    Supplier: String(payload.brand || payload.supplier || payload.vendor_brand || 'Dinu Market').trim(),
+    Price: Number.isFinite(priceVal) ? Number(priceVal.toFixed(2)) : 0,
+    Cost: costVal !== null && Number.isFinite(costVal) ? Number(costVal.toFixed(2)) : null,
+    'Items in Stock': Number.isFinite(stockVal) ? stockVal : 0,
     'Items Sold': 0,
-    'Image Link': payload.primary_image_url || null,
-    Ingredients: payload.ingredients || payload.description || null
+    'Image Link': finalImageLink,
+    Ingredients: String(payload.ingredients || payload.description || '').trim() || null
   };
 
-  const { data, error } = await adminSb
+  const { data, error } = await writeSb
     .from(SUPABASE_PRODUCTS_TABLE)
     .insert(insertRow)
     .select(PUBLIC_PRODUCT_COLUMNS)
     .single();
 
   if (error) {
-    throw new Error(`Supabase insert failed: ${error.message}`);
+    throw new Error(
+      `Supabase insert failed: ${error.message}. If RLS is blocking inserts, add SUPABASE_SERVICE_ROLE_KEY in Website/.env.`
+    );
   }
   invalidateSupabaseCatalogueCache();
-  return mapSupabaseRowToProduct(data, null, adminSb);
+  return mapSupabaseRowToProduct(data, null, writeSb);
 }
 
 async function adminUpdateSupabaseProduct(id, payload = {}) {
@@ -868,16 +1443,16 @@ async function adminUpdateSupabaseProduct(id, payload = {}) {
 }
 
 async function adminDeleteSupabaseProduct(id) {
-  if (!SUPABASE_SERVICE_ROLE_KEY || !isSupabaseConfigured()) {
-    throw new Error(
-      'Deleting products from the website Admin Dashboard requires SUPABASE_SERVICE_ROLE_KEY on the server. Delete rows in Supabase "Product lists" or set SUPABASE_SERVICE_ROLE_KEY.'
-    );
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase is not configured.');
   }
-  const adminSb = getSupabaseClient({ useServiceRole: true });
+  const writeSb = getSupabaseClient({ useServiceRole: Boolean(SUPABASE_SERVICE_ROLE_KEY) });
   const idVal = /^\d+$/.test(String(id)) ? Number(id) : id;
-  const { error } = await adminSb.from(SUPABASE_PRODUCTS_TABLE).delete().eq('id', idVal);
+  const { error } = await writeSb.from(SUPABASE_PRODUCTS_TABLE).delete().eq('id', idVal);
   if (error) {
-    throw new Error(`Supabase delete failed: ${error.message}`);
+    throw new Error(
+      `Supabase delete failed: ${error.message}. If RLS is blocking deletes, add SUPABASE_SERVICE_ROLE_KEY in Website/.env.`
+    );
   }
   invalidateSupabaseCatalogueCache();
   return true;
@@ -901,8 +1476,11 @@ module.exports = {
   getSupabaseProductByIdOrSlug,
   deductSupabaseStockAfterOrder,
   invalidateSupabaseCatalogueCache,
+  lookupProductByBarcode,
+  uploadProductImageToSupabase,
   adminCreateSupabaseProduct,
   adminUpdateSupabaseProduct,
   adminDeleteSupabaseProduct,
-  __setMockRowsProviderForTests
+  __setMockRowsProviderForTests,
+  __setMockBarcodeLookupProviderForTests
 };

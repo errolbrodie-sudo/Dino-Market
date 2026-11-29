@@ -21,7 +21,8 @@ const {
   resolveSupabaseImageLink,
   mapCountryToRegionSlug,
   mapCategoryAndSubcategory,
-  __setMockRowsProviderForTests
+  __setMockRowsProviderForTests,
+  __setMockBarcodeLookupProviderForTests
 } = require('./supabase-client');
 
 let cookieJar = {};
@@ -345,6 +346,36 @@ async function runTests() {
   assert.strictEqual(diag.unrecognisedCountryProducts.length, 1, 'Must flag UnknownLand product #105');
   assert.strictEqual(diag.unrecognisedCategoryProducts.length, 1, 'Must flag Unmapped Mystery Dept product #105');
   assert.strictEqual(diag.missingImageProducts.length, 2, 'Must flag missing image products #103 & #105');
+
+  // Verify Admin Barcode Lookup (invalid & valid barcode verification)
+  __setMockBarcodeLookupProviderForTests(async (bc) => {
+    if (bc === '8850206221110') {
+      return {
+        found: true,
+        source: 'mock',
+        barcode: bc,
+        product: {
+          barcode: bc,
+          product_name: 'Healthy Boy Mushroom Soy Sauce (700 ml)',
+          category: 'Sauce & Seasoning',
+          country_of_origin: 'Thailand',
+          supplier: 'Healthy Boy',
+          ingredients: 'Water, Soybeans, Wheat, Salt, Mushroom Extract'
+        }
+      };
+    }
+    return { found: false, barcode: bc };
+  });
+
+  const badBarcodeRes = await invokeServer('/api/admin/barcode-lookup?barcode=0000000000000');
+  assert.strictEqual(badBarcodeRes.status, 404, 'Unknown barcode must return 404');
+  assert.strictEqual(badBarcodeRes.data.error, 'Re-enter the barcode');
+
+  const okBarcodeRes = await invokeServer('/api/admin/barcode-lookup?barcode=8850206221110');
+  assert.strictEqual(okBarcodeRes.status, 200, 'Valid barcode must return 200');
+  assert.strictEqual(okBarcodeRes.data.product.country_of_origin, 'Thailand');
+  assert.strictEqual(okBarcodeRes.data.product.supplier, 'Healthy Boy');
+  __setMockBarcodeLookupProviderForTests(null);
 
   // Simulate transient Supabase outage with cold cache
   __setMockRowsProviderForTests(async () => {

@@ -1398,6 +1398,124 @@ body[data-view="region"] .header-whatsapp-btn span {
   padding: 20px 0 6px;
 }
 
+/* Admin Add / Remove Product Workflow */
+.admin-catalogue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 18px;
+}
+
+.admin-add-product-panel {
+  background: var(--dm-cream);
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 20px;
+}
+
+.admin-barcode-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.admin-form-locked {
+  opacity: 0.52;
+  pointer-events: none;
+  filter: grayscale(0.35);
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.admin-country-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--dm-green);
+  background: #FFFFFF;
+  border: 1px solid var(--dm-line-strong);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-top: 6px;
+}
+
+.admin-world-country-box {
+  margin-top: 8px;
+  background: #FFFFFF;
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.admin-world-country-list {
+  max-height: 170px;
+  overflow-y: auto;
+  margin-top: 6px;
+  border: 1px solid var(--dm-line);
+  border-radius: 8px;
+  background: #FFFFFF;
+}
+
+.admin-world-country-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-bottom: 1px solid #F1ECE2;
+  background: transparent;
+  font-size: 0.88rem;
+  color: var(--dm-ink);
+  cursor: pointer;
+}
+
+.admin-world-country-option:hover,
+.admin-world-country-option.selected {
+  background: #EEF6F0;
+  color: var(--dm-green);
+  font-weight: 700;
+}
+
+.admin-image-dropzone {
+  border: 2px dashed var(--dm-line-strong);
+  border-radius: 14px;
+  background: #FFFFFF;
+  padding: 16px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-image-dropzone.drag-over {
+  border-color: var(--dm-green);
+  background: #F0F7F2;
+}
+
+.admin-image-preview {
+  max-width: 120px;
+  max-height: 120px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--dm-line);
+  background: var(--dm-well);
+  padding: 4px;
+  margin: 0 auto 8px;
+  display: block;
+}
+
+.admin-form-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dm-line);
+}
+
 .country-pill-badge {
   position: absolute;
   top: 10px;
