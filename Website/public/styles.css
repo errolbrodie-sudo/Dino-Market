@@ -1516,6 +1516,200 @@ body[data-view="region"] .header-whatsapp-btn span {
   border-top: 1px solid var(--dm-line);
 }
 
+.admin-product-row {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.admin-product-row:hover {
+  background-color: #F6FBF7;
+}
+
+.admin-product-row-selected {
+  background-color: #E7F4EC !important;
+  outline: 1.5px solid var(--dm-green);
+  outline-offset: -1.5px;
+}
+
+.admin-duplicate-modal {
+  padding: 6px 4px 4px;
+}
+
+.admin-duplicate-preview-card {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  background: var(--dm-cream);
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 18px;
+}
+
+.admin-duplicate-preview-img {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--dm-line);
+  background: #FFFFFF;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.admin-duplicate-preview-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  color: var(--dm-muted);
+  font-weight: 600;
+}
+
+.admin-duplicate-preview-meta {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--dm-ink);
+  min-width: 0;
+}
+
+.admin-duplicate-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Admin Dynamic Barcode Search */
+.admin-barcode-search-wrap {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: var(--dm-cream);
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 12px;
+}
+
+.admin-barcode-search-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-barcode-search-input-box {
+  position: relative;
+  flex: 1;
+  min-width: 240px;
+  max-width: 460px;
+}
+
+.admin-barcode-search-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 10px;
+  background: #FFFFFF;
+  font-size: 0.95rem;
+  color: var(--dm-ink);
+  box-sizing: border-box;
+}
+
+.admin-barcode-search-input:focus {
+  outline: 2px solid var(--dm-green);
+  outline-offset: 1px;
+  border-color: var(--dm-green);
+}
+
+.admin-barcode-search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background: #FFFFFF;
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(15, 77, 44, 0.14);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.admin-barcode-dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 1px solid #F1ECE2;
+  background: #FFFFFF;
+  cursor: pointer;
+  color: var(--dm-ink);
+  font-size: 0.88rem;
+}
+
+.admin-barcode-dropdown-item:last-child {
+  border-bottom: none;
+}
+
+.admin-barcode-dropdown-item:hover,
+.admin-barcode-dropdown-item.active {
+  background: #E7F4EC;
+  color: var(--dm-green);
+}
+
+.admin-barcode-dropdown-code {
+  font-weight: 700;
+  font-size: 0.86rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.admin-barcode-dropdown-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dm-text-2);
+  font-size: 0.84rem;
+}
+
+.admin-barcode-dropdown-status {
+  padding: 12px;
+  font-size: 0.88rem;
+  color: var(--dm-muted);
+  text-align: center;
+}
+
+.admin-barcode-dropdown-error {
+  color: var(--brand-red);
+  font-weight: 600;
+}
+
+.admin-barcode-dropdown-hint {
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  color: var(--dm-muted);
+  background: #FAF8F4;
+  border-top: 1px solid var(--dm-line);
+  text-align: center;
+}
+
+.admin-active-barcode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #E7F4EC;
+  border: 1px solid var(--dm-green);
+  color: var(--dm-green);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
 .country-pill-badge {
   position: absolute;
   top: 10px;

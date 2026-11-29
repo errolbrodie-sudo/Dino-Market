@@ -93,11 +93,31 @@ const state = {
     orders: JSON.parse(localStorage.getItem('dinu_orders_fallback') || '[]')
   },
   adminData: null,
+  adminRowDrafts: {}, // { [productId]: { price_ils, cost_ils, stock_quantity } }
+  adminRowSaving: {}, // { [productId]: boolean }
+  adminRowErrors: {}, // { [productId]: string }
+  adminBarcodeSearchOpen: false,
+  adminBarcodeSearchQuery: '',
+  adminBarcodeSearchResults: [],
+  adminBarcodeSearchLoading: false,
+  adminBarcodeSearchError: '',
+  adminBarcodeSearchHasMore: false,
+  adminBarcodeSearchDropdownOpen: false,
+  adminBarcodeSearchActiveIdx: -1,
+  adminBarcodeSearchSeq: 0,
+  adminBarcodeSearchTimer: null,
+  adminBarcodeFilter: null, // null | { id: string, barcode: string, product: object }
   adminAddProductOpen: false,
+  adminProductFormMode: null, // null | 'add' | 'edit'
+  adminSelectedProductId: null,
+  adminEditingProductId: null,
+  adminProductSnapshot: null,
+  adminEditReturnScrollY: 0,
   adminNewProduct: {
     barcode: '',
     barcodeVerified: false,
     verifying: false,
+    loading: false,
     product_name: '',
     category: '',
     country_of_origin: '',
@@ -109,9 +129,15 @@ const state = {
     cost: '0',
     items_in_stock: '0',
     image_link: '',
+    existing_image_url: '',
     image_data_url: '',
     image_file_name: '',
+    remove_image: false,
     ingredients: '',
+    sources: [],
+    unverified_fields: [],
+    ai_notice: '',
+    error_message: '',
     saving: false
   }
 };
@@ -1260,80 +1286,9 @@ async function apiFetch(url, options = {}) {
         orders: state.accountData.orders
       };
     }
-    if (url === '/api/admin/overview') {
-      const revenue = state.accountData.orders.reduce((sum, o) => sum + Number(o.total_ils || 0), 0);
-      return {
-        kpis: {
-          total_revenue_ils: revenue,
-          total_products: prods.length,
-          authentic_photo_products: prods.filter((p) => p.is_authentic_photo).length,
-          total_orders: state.accountData.orders.length,
-          total_customers: 2
-        },
-        products: prods,
-        orders: state.accountData.orders,
-        shipping_zones: state.shippingZones.length ? state.shippingZones : defaultZones,
-        audit_logs: [{ created_at: new Date().toISOString(), actor_email: 'admin@dinumarket.co.il', action: 'SUPABASE_SYNC', details: '24 Supabase PostgreSQL tables & RLS active' }]
-      };
-    }
-    if (url === '/api/admin/products' && options.method === 'POST') {
-      const body = JSON.parse(options.body || '{}');
-      const safeTitle = String(body.product_name || body.title || 'product');
-      const newProd = {
-        id: 'prod-' + Date.now(),
-        sku: 'DM-' + String(body.region_slug || body.country_of_origin || 'in').slice(0, 2).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900),
-        barcode_ean: body.barcode || body.barcode_ean || '',
-        title: safeTitle,
-        title_he: body.title_he || '',
-        slug: safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        vendor_brand: body.brand || body.supplier || body.vendor_brand || 'DINU MARKET',
-        category_slug: body.category || body.category_slug || 'sweets',
-        subcategory_slug: body.subcategory_slug || 'cookies',
-        region_slug: body.country_of_origin || body.region_slug || 'india',
-        size_label: body.size_label || '250g',
-        short_description: body.ingredients || body.description || safeTitle,
-        description: body.ingredients || body.description || safeTitle,
-        price_ils: Number(body.price ?? body.price_ils ?? 15),
-        compare_at_price_ils: body.compare_at_price_ils ? Number(body.compare_at_price_ils) : null,
-        discount_percent: body.compare_at_price_ils ? Math.round(((body.compare_at_price_ils - body.price_ils) / body.compare_at_price_ils) * 100) : 0,
-        price_per_100_ils: Number((Number(body.price_ils || 15) / 2.5).toFixed(2)),
-        net_weight_grams: 250,
-        unit_measure_type: '100g',
-        stock_quantity: Number(body.stock_quantity ?? 30),
-        low_stock_threshold: 8,
-        primary_image_url: body.primary_image_url || 'images/brand/dinu-logo.png',
-        secondary_image_url: '',
-        variants: [{ code: 'single', label: 'Single Pack (1x)', multiplier: 1.0 }],
-        status: 'active',
-        is_authentic_photo: 0,
-        is_featured: 1,
-        is_best_seller: 0,
-        is_new_arrival: 1,
-        rating_average: 0,
-        rating_count: 0,
-        sales_count: 1
-      };
-      prods.unshift(newProd);
-      saveLocalProducts(prods);
-      return { product: newProd, message: `Added ${newProd.title} to Supabase catalogue` };
-    }
-    if (url.startsWith('/api/admin/products/') && options.method === 'PATCH') {
-      const id = decodeURIComponent(url.replace('/api/admin/products/', ''));
-      const body = JSON.parse(options.body || '{}');
-      const p = prods.find((x) => x.id === id);
-      if (p) {
-        if (body.price_ils !== undefined) p.price_ils = Number(body.price_ils);
-        if (body.stock_quantity !== undefined) p.stock_quantity = Number(body.stock_quantity);
-        if (body.compare_at_price_ils !== undefined) {
-          p.compare_at_price_ils = body.compare_at_price_ils ? Number(body.compare_at_price_ils) : null;
-          p.discount_percent = p.compare_at_price_ils && p.compare_at_price_ils > p.price_ils
-            ? Math.round(((p.compare_at_price_ils - p.price_ils) / p.compare_at_price_ils) * 100)
-            : 0;
-        }
-        if (body.status) p.status = body.status;
-        saveLocalProducts(prods);
-      }
-      return { message: 'Product updated in Supabase catalogue' };
+    // Admin product endpoints must strictly use live Supabase data — never fall back to local mock products
+    if (url.startsWith('/api/admin/overview') || url.startsWith('/api/admin/products') || url.startsWith('/api/admin/barcode-lookup')) {
+      throw err;
     }
     if (url.startsWith('/api/admin/orders/') && url.endsWith('/status')) {
       const id = decodeURIComponent(url.replace('/api/admin/orders/', '').replace('/status', ''));
@@ -1398,7 +1353,7 @@ const app = {
       this.initSupabaseRealtime(boot.supabase_realtime);
 
       document.addEventListener('visibilitychange', () => {
-        if (state.currentView === 'admin' && state.adminAddProductOpen) {
+        if (state.currentView === 'admin' && (state.adminAddProductOpen || state.adminProductFormMode)) {
           return;
         }
         if (document.visibilityState === 'visible' && Date.now() - state.lastVisibilityRefreshAt > 15_000) {
@@ -1419,6 +1374,10 @@ const app = {
         if (lc && lm && !lc.contains(e.target)) {
           lm.style.display = 'none';
           if (lb) lb.setAttribute('aria-expanded', 'false');
+        }
+        const abs = document.getElementById('adminBarcodeSearchWrap');
+        if (abs && state.adminBarcodeSearchDropdownOpen && !abs.contains(e.target)) {
+          this.closeAdminBarcodeDropdown();
         }
       });
     } catch (err) {
@@ -1474,7 +1433,7 @@ const app = {
           await this.loadProducts({ refresh: true });
         } else if (state.currentView === 'region' && state.activeRegionPage) {
           await this.loadRegionalCatalogProducts({ refresh: true });
-        } else if (state.currentView === 'admin' && !state.adminAddProductOpen) {
+        } else if (state.currentView === 'admin' && !state.adminAddProductOpen && !state.adminProductFormMode) {
           await this.loadAndRenderAdminView();
         }
       } catch (e) {
@@ -4137,15 +4096,28 @@ const app = {
     const container = document.getElementById('view-admin');
     if (!container) return;
 
-    const shouldPreserve = preserveAddForm === null ? Boolean(state.adminAddProductOpen) : Boolean(preserveAddForm);
+    const formIsOpen = Boolean(state.adminProductFormMode || state.adminAddProductOpen);
+    const shouldPreserve = preserveAddForm === null ? formIsOpen : Boolean(preserveAddForm);
     if (!shouldPreserve) {
       state.adminAddProductOpen = false;
+      state.adminProductFormMode = null;
+      state.adminEditingProductId = null;
+      state.adminProductSnapshot = null;
       this.resetAdminNewProductState();
     }
 
     try {
       const data = await apiFetch('/api/admin/overview');
       state.adminData = data;
+      // Clear selection only if the selected product no longer exists in the catalogue
+      if (state.adminSelectedProductId) {
+        const stillExists = (data.products || []).some(
+          (p) => String(p.id) === String(state.adminSelectedProductId) && p.status !== 'archived'
+        );
+        if (!stillExists) {
+          state.adminSelectedProductId = null;
+        }
+      }
       this.renderAdminViewFromData(data);
     } catch (err) {
       showToast(err.message);
@@ -4157,6 +4129,7 @@ const app = {
       barcode: '',
       barcodeVerified: false,
       verifying: false,
+      loading: false,
       product_name: '',
       category: '',
       country_of_origin: '',
@@ -4168,14 +4141,56 @@ const app = {
       cost: '0',
       items_in_stock: '0',
       image_link: '',
+      existing_image_url: '',
       image_data_url: '',
       image_file_name: '',
+      remove_image: false,
       ingredients: '',
       sources: [],
       unverified_fields: [],
       ai_notice: '',
+      error_message: '',
       saving: false
     };
+  },
+
+  captureAdminProductSnapshot() {
+    const np = state.adminNewProduct;
+    return {
+      barcode: String(np.barcode || '').trim(),
+      product_name: String(np.product_name || '').trim(),
+      category: String(np.category || '').trim(),
+      country_of_origin: String(np.country_of_origin || '').trim(),
+      supplier: String(np.supplier || '').trim(),
+      price: String(np.price ?? '0'),
+      cost: String(np.cost ?? '0'),
+      items_in_stock: String(np.items_in_stock ?? '0'),
+      image_link: String(np.image_link || '').trim(),
+      image_data_url: String(np.image_data_url || ''),
+      remove_image: Boolean(np.remove_image),
+      ingredients: String(np.ingredients || '').trim()
+    };
+  },
+
+  hasUnsavedAdminProductChanges() {
+    const current = this.captureAdminProductSnapshot();
+    if (state.adminProductFormMode === 'edit' && state.adminProductSnapshot) {
+      const snap = state.adminProductSnapshot;
+      return Object.keys(snap).some((k) => snap[k] !== current[k]);
+    }
+    // In add mode, check whether any non-barcode product details were entered
+    return Boolean(
+      current.product_name ||
+        current.category ||
+        current.country_of_origin ||
+        current.supplier ||
+        current.ingredients ||
+        current.image_data_url ||
+        current.image_link ||
+        (current.price !== '0' && current.price !== '') ||
+        (current.cost !== '0' && current.cost !== '') ||
+        (current.items_in_stock !== '0' && current.items_in_stock !== '')
+    );
   },
 
   showAdminPopup(message, onOk = null) {
@@ -4205,9 +4220,499 @@ const app = {
     if (typeof cb === 'function') cb();
   },
 
+  showAdminConfirmDialog({ title = '', message = '', yesLabel = 'Yes', noLabel = 'No', onYes = null, onNo = null }) {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) {
+      if (window.confirm(message)) {
+        if (typeof onYes === 'function') onYes();
+      } else if (typeof onNo === 'function') {
+        onNo();
+      }
+      return;
+    }
+    this._adminConfirmYes = typeof onYes === 'function' ? onYes : null;
+    this._adminConfirmNo = typeof onNo === 'function' ? onNo : null;
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.handleAdminConfirmResponse(false)" aria-label="Close">×</button>
+      <div style="padding:14px 10px 8px;">
+        ${title ? `<h3 style="margin:0 0 10px;font-size:1.25rem;color:var(--dm-ink);">${escapeHtml(title)}</h3>` : ''}
+        <p style="margin:0 0 20px;color:var(--dm-ink);font-size:0.98rem;line-height:1.5;">${escapeHtml(message)}</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" id="adminConfirmNoBtn" class="btn-outline" style="min-width:96px;" onclick="app.handleAdminConfirmResponse(false)">${escapeHtml(noLabel)}</button>
+          <button type="button" id="adminConfirmYesBtn" class="btn-primary" style="min-width:96px;" onclick="app.handleAdminConfirmResponse(true)">${escapeHtml(yesLabel)}</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminConfirmNoBtn')?.focus(), 30);
+  },
+
+  handleAdminConfirmResponse(confirmed) {
+    this.closeGenericModal();
+    const yesCb = this._adminConfirmYes;
+    const noCb = this._adminConfirmNo;
+    this._adminConfirmYes = null;
+    this._adminConfirmNo = null;
+    if (confirmed && typeof yesCb === 'function') {
+      yesCb();
+    } else if (!confirmed && typeof noCb === 'function') {
+      noCb();
+    }
+  },
+
+  showDuplicateProductModal(existingProduct) {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content || !existingProduct) return;
+
+    this._pendingDuplicateProduct = existingProduct;
+    const imgSrc = existingProduct.has_placeholder_image ? '' : existingProduct.primary_image_url || '';
+    const displayName = existingProduct.product_name || existingProduct.title || 'Unnamed Product';
+    const displayBarcode = existingProduct.barcode || existingProduct.barcode_ean || '';
+    const displayBrand = existingProduct.brand || existingProduct.supplier || existingProduct.vendor_brand || '';
+    const displayCountry = existingProduct.country_of_origin || existingProduct.raw_country || '';
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.declineEditDuplicateProduct()" aria-label="Close">×</button>
+      <div class="admin-duplicate-modal">
+        <h3 style="margin:0 0 10px;font-size:1.3rem;color:var(--dm-ink);">Duplicate Product Detected</h3>
+        <p style="margin:0 0 16px;font-size:0.96rem;color:var(--dm-text-2);line-height:1.5;">
+          A product with this barcode already exists in the product database. Would you like to edit the existing product?
+        </p>
+
+        <div class="admin-duplicate-preview-card">
+          ${
+            imgSrc
+              ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(displayName)}" class="admin-duplicate-preview-img" />`
+              : `<div class="admin-duplicate-preview-img admin-duplicate-preview-placeholder">No Image</div>`
+          }
+          <div class="admin-duplicate-preview-meta">
+            <div style="font-weight:800;font-size:1rem;color:var(--dm-ink);margin-bottom:6px;">${escapeHtml(displayName)}</div>
+            ${displayBarcode ? `<div><strong>Barcode:</strong> <code dir="ltr">${escapeHtml(displayBarcode)}</code></div>` : ''}
+            ${displayBrand ? `<div><strong>Brand:</strong> ${escapeHtml(displayBrand)}</div>` : ''}
+            ${displayCountry ? `<div><strong>Country of Origin:</strong> ${escapeHtml(displayCountry)}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="admin-duplicate-modal-actions">
+          <button type="button" id="adminDuplicateNoBtn" class="btn-outline" style="min-width:104px;" onclick="app.declineEditDuplicateProduct()">No</button>
+          <button type="button" id="adminDuplicateYesBtn" class="btn-primary" style="min-width:104px;" onclick="app.confirmEditDuplicateProduct()">Yes</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminDuplicateYesBtn')?.focus(), 30);
+  },
+
+  confirmEditDuplicateProduct() {
+    const existing = this._pendingDuplicateProduct;
+    this._pendingDuplicateProduct = null;
+    this.closeGenericModal();
+    if (!existing || !existing.id) return;
+
+    const proceedToEdit = () => {
+      state.adminSelectedProductId = String(existing.id);
+      this.openEditProductSection(existing.id);
+    };
+
+    if (state.adminProductFormMode === 'add' && this.hasUnsavedAdminProductChanges()) {
+      this.showAdminConfirmDialog({
+        title: 'Discard Unsaved Data?',
+        message: 'You have unsaved changes in the Add Product form. Are you sure you want to discard them and edit the existing product?',
+        yesLabel: 'Yes',
+        noLabel: 'No',
+        onYes: proceedToEdit,
+        onNo: () => {
+          // Stay in Add Product mode and clear only the duplicate barcode
+          state.adminNewProduct.barcode = '';
+          state.adminNewProduct.barcodeVerified = false;
+          this.renderAdminViewFromData(state.adminData);
+          const el = document.getElementById('admNewBarcode');
+          if (el) el.focus();
+        }
+      });
+      return;
+    }
+
+    proceedToEdit();
+  },
+
+  declineEditDuplicateProduct() {
+    this._pendingDuplicateProduct = null;
+    this.closeGenericModal();
+    // Stay in Add Product mode, clear duplicate barcode only, preserve unrelated info, focus barcode input
+    state.adminNewProduct.barcode = '';
+    state.adminNewProduct.barcodeVerified = false;
+    state.adminNewProduct.verifying = false;
+    this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      const el = document.getElementById('admNewBarcode');
+      if (el) {
+        el.value = '';
+        el.focus();
+      }
+    }, 20);
+  },
+
+  selectAdminProductRow(productId) {
+    const nextId = String(productId || '').trim();
+    if (!nextId) return;
+    state.adminSelectedProductId = nextId;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  hasAnyUnsavedAdminProductEdits() {
+    const hasRowDrafts = Object.keys(state.adminRowDrafts || {}).length > 0;
+    const hasFormEdits =
+      state.adminProductFormMode === 'edit' && this.hasUnsavedAdminProductChanges();
+    return hasRowDrafts || hasFormEdits;
+  },
+
+  guardUnsavedAdminChanges(actionLabel, onProceed) {
+    if (!this.hasAnyUnsavedAdminProductEdits()) {
+      onProceed();
+      return;
+    }
+    this.showAdminConfirmDialog({
+      title: 'Unsaved Product Changes',
+      message: `You have unsaved product changes. Discard your unsaved changes and ${actionLabel}, or cancel to save them first?`,
+      yesLabel: 'Discard Changes',
+      noLabel: 'Cancel (Stay & Save)',
+      onYes: () => {
+        state.adminRowDrafts = {};
+        state.adminRowErrors = {};
+        if (state.adminProductFormMode === 'edit') {
+          state.adminProductFormMode = null;
+          state.adminAddProductOpen = false;
+          state.adminEditingProductId = null;
+          state.adminProductSnapshot = null;
+          this.resetAdminNewProductState();
+        }
+        onProceed();
+      },
+      onNo: () => {}
+    });
+  },
+
+  toggleAdminBarcodeSearch() {
+    if (!state.adminBarcodeSearchOpen) {
+      state.adminBarcodeSearchOpen = true;
+      this.renderAdminViewFromData(state.adminData);
+    }
+    setTimeout(() => {
+      const input = document.getElementById('adminBarcodeSearchInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 20);
+  },
+
+  closeAdminBarcodeDropdown() {
+    state.adminBarcodeSearchDropdownOpen = false;
+    state.adminBarcodeSearchActiveIdx = -1;
+    const dd = document.getElementById('adminBarcodeSearchDropdown');
+    if (dd) dd.style.display = 'none';
+  },
+
+  renderAdminBarcodeDropdownDom() {
+    const dd = document.getElementById('adminBarcodeSearchDropdown');
+    if (!dd) return;
+    if (!state.adminBarcodeSearchDropdownOpen || !state.adminBarcodeSearchQuery) {
+      dd.style.display = 'none';
+      dd.innerHTML = '';
+      return;
+    }
+    dd.style.display = 'block';
+
+    if (state.adminBarcodeSearchLoading) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status">Searching...</div>`;
+      return;
+    }
+    if (state.adminBarcodeSearchError) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status admin-barcode-dropdown-error">${escapeHtml(state.adminBarcodeSearchError)}</div>`;
+      return;
+    }
+    const items = state.adminBarcodeSearchResults || [];
+    if (items.length === 0) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status">No matching barcodes found.</div>`;
+      return;
+    }
+
+    const listHtml = items
+      .map((item, idx) => {
+        const isActive = idx === state.adminBarcodeSearchActiveIdx;
+        return `
+          <button
+            type="button"
+            role="option"
+            aria-selected="${isActive ? 'true' : 'false'}"
+            id="admBcOpt_${idx}"
+            class="admin-barcode-dropdown-item ${isActive ? 'active' : ''}"
+            onmouseenter="app.setAdminBarcodeActiveIdx(${idx})"
+            onmousedown="event.preventDefault(); app.selectAdminSearchedProduct('${escapeHtml(String(item.id))}')"
+          >
+            <code dir="ltr" class="admin-barcode-dropdown-code">${escapeHtml(item.barcode)}</code>
+            <span class="admin-barcode-dropdown-name">${escapeHtml(item.product_name)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    const moreHint = state.adminBarcodeSearchHasMore
+      ? `<div class="admin-barcode-dropdown-hint">More matching barcodes available — enter additional digits to narrow results.</div>`
+      : '';
+
+    dd.innerHTML = listHtml + moreHint;
+  },
+
+  setAdminBarcodeActiveIdx(idx) {
+    state.adminBarcodeSearchActiveIdx = idx;
+    const dd = document.getElementById('adminBarcodeSearchDropdown');
+    if (!dd) return;
+    dd.querySelectorAll('.admin-barcode-dropdown-item').forEach((el, i) => {
+      const active = i === idx;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  },
+
+  onAdminBarcodeSearchKeyDown(e) {
+    const key = e.key;
+
+    // Allow keyboard navigation & control keys
+    if (key === 'Escape') {
+      e.preventDefault();
+      this.closeAdminBarcodeDropdown();
+      return;
+    }
+    if (key === 'ArrowDown') {
+      e.preventDefault();
+      const len = (state.adminBarcodeSearchResults || []).length;
+      if (len > 0) {
+        state.adminBarcodeSearchDropdownOpen = true;
+        const nextIdx = (state.adminBarcodeSearchActiveIdx + 1) % len;
+        state.adminBarcodeSearchActiveIdx = nextIdx;
+        this.renderAdminBarcodeDropdownDom();
+        document.getElementById(`admBcOpt_${nextIdx}`)?.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+    if (key === 'ArrowUp') {
+      e.preventDefault();
+      const len = (state.adminBarcodeSearchResults || []).length;
+      if (len > 0) {
+        state.adminBarcodeSearchDropdownOpen = true;
+        const nextIdx =
+          state.adminBarcodeSearchActiveIdx <= 0 ? len - 1 : state.adminBarcodeSearchActiveIdx - 1;
+        state.adminBarcodeSearchActiveIdx = nextIdx;
+        this.renderAdminBarcodeDropdownDom();
+        document.getElementById(`admBcOpt_${nextIdx}`)?.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+    if (key === 'Enter') {
+      e.preventDefault();
+      const items = state.adminBarcodeSearchResults || [];
+      if (state.adminBarcodeSearchActiveIdx >= 0 && items[state.adminBarcodeSearchActiveIdx]) {
+        this.selectAdminSearchedProduct(items[state.adminBarcodeSearchActiveIdx].id);
+        return;
+      }
+      const q = String(state.adminBarcodeSearchQuery || '').trim();
+      if (!q) return;
+      const exact = items.find((it) => it.barcode === q);
+      if (exact) {
+        this.selectAdminSearchedProduct(exact.id);
+        return;
+      }
+      if (items.length === 1) {
+        this.selectAdminSearchedProduct(items[0].id);
+        return;
+      }
+      // Run immediate search (bypass debounce) and auto-select if an exact match exists
+      this.executeAdminBarcodePrefixSearch(q, { autoSelectExact: true });
+      return;
+    }
+
+    // Allow navigation, editing, and clipboard shortcuts (Ctrl/Cmd+A/C/V/X/Z)
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      ['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)
+    ) {
+      return;
+    }
+
+    // Block all non-numerical characters strictly
+    if (key.length === 1 && !/^\d$/.test(key)) {
+      e.preventDefault();
+    }
+  },
+
+  onAdminBarcodeSearchInput(inputEl) {
+    const rawVal = String(inputEl ? inputEl.value : '');
+    const digitsOnly = rawVal.replace(/\D/g, '');
+    if (inputEl && inputEl.value !== digitsOnly) {
+      inputEl.value = digitsOnly;
+    }
+
+    state.adminBarcodeSearchQuery = digitsOnly;
+    state.adminBarcodeSearchError = '';
+    state.adminBarcodeSearchActiveIdx = -1;
+
+    if (state.adminBarcodeSearchTimer) {
+      clearTimeout(state.adminBarcodeSearchTimer);
+      state.adminBarcodeSearchTimer = null;
+    }
+
+    if (!digitsOnly) {
+      state.adminBarcodeSearchSeq += 1;
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchResults = [];
+      state.adminBarcodeSearchHasMore = false;
+      this.closeAdminBarcodeDropdown();
+      return;
+    }
+
+    state.adminBarcodeSearchDropdownOpen = true;
+    state.adminBarcodeSearchLoading = true;
+    this.renderAdminBarcodeDropdownDom();
+
+    // Debounce 260ms to prevent excessive Supabase requests while typing
+    state.adminBarcodeSearchTimer = setTimeout(() => {
+      this.executeAdminBarcodePrefixSearch(digitsOnly);
+    }, 260);
+  },
+
+  async executeAdminBarcodePrefixSearch(prefix, { autoSelectExact = false } = {}) {
+    const cleanPrefix = String(prefix || '').replace(/\D/g, '');
+    if (!cleanPrefix) return;
+
+    const seq = ++state.adminBarcodeSearchSeq;
+    state.adminBarcodeSearchLoading = true;
+    state.adminBarcodeSearchError = '';
+    state.adminBarcodeSearchDropdownOpen = true;
+    this.renderAdminBarcodeDropdownDom();
+
+    try {
+      const res = await apiFetch(
+        `/api/admin/products/search-barcode?prefix=${encodeURIComponent(cleanPrefix)}&limit=20`
+      );
+      // Guard against out-of-order stale responses
+      if (seq !== state.adminBarcodeSearchSeq) return;
+
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchResults = Array.isArray(res?.results) ? res.results : [];
+      state.adminBarcodeSearchHasMore = Boolean(res?.has_more);
+      state.adminBarcodeSearchActiveIdx = state.adminBarcodeSearchResults.length > 0 ? 0 : -1;
+
+      if (autoSelectExact) {
+        const exact = state.adminBarcodeSearchResults.find((it) => it.barcode === cleanPrefix);
+        if (exact) {
+          this.selectAdminSearchedProduct(exact.id);
+          return;
+        }
+        if (state.adminBarcodeSearchResults.length === 0) {
+          showToast('No matching barcodes found.');
+        }
+      }
+
+      this.renderAdminBarcodeDropdownDom();
+    } catch (err) {
+      if (seq !== state.adminBarcodeSearchSeq) return;
+      console.error('[Admin Barcode Search Error]', err?.message);
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchResults = [];
+      state.adminBarcodeSearchHasMore = false;
+      state.adminBarcodeSearchError = 'Unable to search the product database. Please try again.';
+      this.renderAdminBarcodeDropdownDom();
+    }
+  },
+
+  selectAdminSearchedProduct(productId) {
+    const targetId = String(productId || '').trim();
+    if (!targetId) return;
+
+    this.guardUnsavedAdminChanges('switch to the selected product', async () => {
+      this.closeAdminBarcodeDropdown();
+      try {
+        const res = await apiFetch(`/api/admin/products/${encodeURIComponent(targetId)}`);
+        const product = res?.product;
+        if (!product) {
+          showToast('The selected product could not be found.');
+          return;
+        }
+
+        const displayBarcode = String(product.barcode || product.barcode_ean || '').trim();
+        state.adminBarcodeSearchQuery = displayBarcode;
+        state.adminBarcodeFilter = {
+          id: String(product.id),
+          barcode: displayBarcode,
+          product
+        };
+        state.adminSelectedProductId = String(product.id);
+
+        // Ensure fresh Supabase product is reflected in state.adminData.products
+        if (state.adminData && Array.isArray(state.adminData.products)) {
+          const idx = state.adminData.products.findIndex((p) => String(p.id) === String(product.id));
+          if (idx !== -1) {
+            state.adminData.products[idx] = product;
+          } else {
+            state.adminData.products.unshift(product);
+          }
+        }
+
+        this.renderAdminViewFromData(state.adminData);
+
+        // Scroll smoothly to the product table if outside viewport
+        setTimeout(() => {
+          const tableWrap = document.getElementById('adminCatalogueTableWrap');
+          if (tableWrap && typeof tableWrap.scrollIntoView === 'function') {
+            const rect = tableWrap.getBoundingClientRect();
+            if (rect.top < 0 || rect.bottom > window.innerHeight) {
+              tableWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        }, 30);
+      } catch (err) {
+        const msg =
+          err?.status === 404 || /could not be found|not found/i.test(err?.message || '')
+            ? 'The selected product could not be found.'
+            : 'Unable to search the product database. Please try again.';
+        showToast(msg);
+      }
+    });
+  },
+
+  clearAdminBarcodeSearch() {
+    this.guardUnsavedAdminChanges('clear the barcode search filter', () => {
+      if (state.adminBarcodeSearchTimer) {
+        clearTimeout(state.adminBarcodeSearchTimer);
+        state.adminBarcodeSearchTimer = null;
+      }
+      state.adminBarcodeSearchSeq += 1;
+      state.adminBarcodeSearchOpen = false;
+      state.adminBarcodeSearchQuery = '';
+      state.adminBarcodeSearchResults = [];
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchError = '';
+      state.adminBarcodeSearchHasMore = false;
+      state.adminBarcodeSearchDropdownOpen = false;
+      state.adminBarcodeSearchActiveIdx = -1;
+      state.adminBarcodeFilter = null;
+      this.renderAdminViewFromData(state.adminData);
+    });
+  },
+
   openAddNewProductSection() {
+    state.adminEditReturnScrollY = window.scrollY || 0;
     this.resetAdminNewProductState();
+    state.adminProductFormMode = 'add';
     state.adminAddProductOpen = true;
+    state.adminEditingProductId = null;
+    state.adminProductSnapshot = null;
     this.renderAdminViewFromData(state.adminData);
     this.showAdminPopup('Enter the barcode', () => {
       const el = document.getElementById('admNewBarcode');
@@ -4215,16 +4720,108 @@ const app = {
     });
   },
 
-  cancelAddNewProduct() {
+  async openEditProductSection(explicitProductId = null) {
+    const targetId = String(explicitProductId || state.adminSelectedProductId || '').trim();
+    if (!targetId) {
+      showToast('Please select a product to edit.');
+      return;
+    }
+
+    state.adminEditReturnScrollY = window.scrollY || 0;
+    state.adminSelectedProductId = targetId;
+    this.resetAdminNewProductState();
+    state.adminProductFormMode = 'edit';
+    state.adminAddProductOpen = true;
+    state.adminEditingProductId = targetId;
+    state.adminNewProduct.loading = true;
+    this.renderAdminViewFromData(state.adminData);
+
+    try {
+      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(targetId)}`);
+      const p = res?.product;
+      if (!p) {
+        throw new Error('Could not load product details from Supabase.');
+      }
+
+      const np = state.adminNewProduct;
+      np.loading = false;
+      np.barcode = String(p.barcode || p.barcode_ean || '').trim();
+      np.barcodeVerified = true;
+      np.product_name = String(p.product_name || p.title || '').trim();
+      np.category = String(p.category || p.raw_category || '').trim();
+      np.country_of_origin = String(p.country_of_origin || p.raw_country || '').trim();
+      np.barcode_country = np.country_of_origin;
+      if (FOUR_REGION_COUNTRIES.includes(np.country_of_origin)) {
+        np.countrySelectMode = np.country_of_origin;
+      } else if (np.country_of_origin) {
+        np.countrySelectMode = np.country_of_origin;
+      } else {
+        np.countrySelectMode = '';
+      }
+      np.worldCountryQuery = '';
+      np.supplier = String(p.brand || p.supplier || '').trim();
+      np.price = p.price_ils !== undefined && p.price_ils !== null ? String(p.price_ils) : '0';
+      np.cost = p.cost_ils !== undefined && p.cost_ils !== null ? String(p.cost_ils) : '0';
+      np.items_in_stock = p.stock_quantity !== undefined && p.stock_quantity !== null ? String(p.stock_quantity) : '0';
+      np.image_link = String(p.image_link || p.raw_image_link || '').trim();
+      np.existing_image_url = p.has_placeholder_image ? '' : String(p.primary_image_url || '').trim();
+      np.image_data_url = '';
+      np.image_file_name = '';
+      np.remove_image = false;
+      np.ingredients = String(p.ingredients || '').trim();
+      np.error_message = '';
+
+      state.adminProductSnapshot = this.captureAdminProductSnapshot();
+      this.renderAdminViewFromData(state.adminData);
+
+      const formEl = document.getElementById('adminAddProductForm');
+      if (formEl && typeof formEl.scrollIntoView === 'function') {
+        formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } catch (err) {
+      state.adminProductFormMode = null;
+      state.adminAddProductOpen = false;
+      state.adminEditingProductId = null;
+      state.adminProductSnapshot = null;
+      this.resetAdminNewProductState();
+      this.renderAdminViewFromData(state.adminData);
+      showToast(err.message || 'Failed to load product details for editing.');
+    }
+  },
+
+  closeAdminProductFormAndRestore() {
+    const returnScroll = state.adminEditReturnScrollY || 0;
     state.adminAddProductOpen = false;
+    state.adminProductFormMode = null;
+    state.adminEditingProductId = null;
+    state.adminProductSnapshot = null;
     this.resetAdminNewProductState();
     this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      if (returnScroll > 0) window.scrollTo({ top: returnScroll, behavior: 'auto' });
+    }, 10);
+  },
+
+  cancelAddNewProduct() {
+    if (state.adminProductFormMode === 'edit' && this.hasUnsavedAdminProductChanges()) {
+      this.showAdminConfirmDialog({
+        title: 'Unsaved Changes',
+        message: 'You have unsaved changes. Are you sure you want to cancel?',
+        yesLabel: 'Yes',
+        noLabel: 'No',
+        onYes: () => this.closeAdminProductFormAndRestore(),
+        onNo: () => {}
+      });
+      return;
+    }
+    this.closeAdminProductFormAndRestore();
   },
 
   onAdminBarcodeInput(val) {
     const np = state.adminNewProduct;
     np.barcode = val;
-    if (np.barcodeVerified) {
+    np.error_message = '';
+    if (state.adminProductFormMode !== 'edit' && np.barcodeVerified) {
       np.barcodeVerified = false;
       this.renderAdminViewFromData(state.adminData);
       const el = document.getElementById('admNewBarcode');
@@ -4235,11 +4832,34 @@ const app = {
     }
   },
 
+  removeAdminProductImage(e) {
+    if (e) e.stopPropagation();
+    const np = state.adminNewProduct;
+    np.image_data_url = '';
+    np.image_file_name = '';
+    np.image_link = '';
+    np.remove_image = true;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  restoreAdminProductImage(e) {
+    if (e) e.stopPropagation();
+    const np = state.adminNewProduct;
+    np.image_data_url = '';
+    np.image_file_name = '';
+    np.remove_image = false;
+    if (state.adminProductSnapshot && state.adminProductSnapshot.image_link) {
+      np.image_link = state.adminProductSnapshot.image_link;
+    }
+    this.renderAdminViewFromData(state.adminData);
+  },
+
   async verifyAdminBarcode() {
     const inputEl = document.getElementById('admNewBarcode');
     const rawBarcode = (inputEl ? inputEl.value : state.adminNewProduct.barcode || '').trim();
     const np = state.adminNewProduct;
     np.barcode = rawBarcode;
+    np.error_message = '';
 
     if (!rawBarcode) {
       np.barcodeVerified = false;
@@ -4259,6 +4879,16 @@ const app = {
 
     try {
       const res = await apiFetch(`/api/admin/barcode-lookup?barcode=${encodeURIComponent(rawBarcode)}`);
+
+      // Server-side duplicate barcode check (executed BEFORE any external lookup/AI/web search)
+      if (res && res.duplicate && res.existing_product) {
+        np.verifying = false;
+        np.barcodeVerified = false;
+        this.renderAdminViewFromData(state.adminData);
+        this.showDuplicateProductModal(res.existing_product);
+        return;
+      }
+
       if (!res || !res.found) {
         throw new Error('Re-enter the barcode');
       }
@@ -4394,12 +5024,14 @@ const app = {
           const outMime = file.type === 'image/png' || file.type === 'image/webp' ? file.type : 'image/jpeg';
           state.adminNewProduct.image_data_url = canvas.toDataURL(outMime, 0.88);
           state.adminNewProduct.image_file_name = file.name;
+          state.adminNewProduct.remove_image = false;
           this.renderAdminViewFromData(state.adminData);
         };
         img.src = dataUrl;
       } else {
         state.adminNewProduct.image_data_url = dataUrl;
         state.adminNewProduct.image_file_name = file.name;
+        state.adminNewProduct.remove_image = false;
         this.renderAdminViewFromData(state.adminData);
       }
     };
@@ -4411,49 +5043,63 @@ const app = {
     const content = document.getElementById('genericModalContent');
     if (!bd || !content) return;
     const isHe = state.lang === 'he';
-    const prods = [...(state.adminData?.products || [])].sort((a, b) =>
-      String(a.title || '').localeCompare(String(b.title || ''))
-    );
+    const selectedId = String(state.adminSelectedProductId || '').trim();
+    if (!selectedId) {
+      showToast(isHe ? 'בחרו מוצר מהרשימה לפני ההסרה.' : 'Please select a product to remove.');
+      return;
+    }
+
+    const selectedProd = (state.adminData?.products || []).find((p) => String(p.id) === selectedId);
+    if (!selectedProd) {
+      showToast(isHe ? 'המוצר הנבחר לא נמצא.' : 'The selected product could not be found.');
+      return;
+    }
+
+    const prodName = String(selectedProd.product_name || selectedProd.title || '');
+    const prodBarcode = String(selectedProd.barcode || selectedProd.barcode_ean || selectedProd.id);
 
     content.innerHTML = `
       <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close">×</button>
       <div style="padding-right:36px;" dir="${isHe ? 'rtl' : 'ltr'}">
-        <h3 style="margin:0 0 10px;">${isHe ? 'הסרת מוצר מהקטלוג' : 'Remove a product'}</h3>
-        ${
-          prods.length === 0
-            ? `<p style="color:var(--dm-text-2);">${isHe ? 'אין מוצרים להסרה.' : 'No products available to remove.'}</p>`
-            : `
-              <div class="form-field">
-                <label for="admRemoveProdSelect">${isHe ? 'בחירת מוצר להסרה' : 'Select product to remove'}</label>
-                <select id="admRemoveProdSelect" style="width:100%;">
-                  ${prods
-                    .map(
-                      (p) =>
-                        `<option value="${escapeHtml(String(p.id))}">${escapeHtml(p.title)} (${escapeHtml(p.barcode_ean || p.sku || p.id)})</option>`
-                    )
-                    .join('')}
-                </select>
-              </div>
-              <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
-                <button type="button" class="btn-outline" onclick="app.closeGenericModal()">${isHe ? 'ביטול' : 'Cancel'}</button>
-                <button type="button" class="btn-red" onclick="app.confirmRemoveProduct()">${isHe ? 'הסר מוצר' : 'Remove product'}</button>
-              </div>
-            `
-        }
+        <h3 style="margin:0 0 10px;color:var(--brand-red);">${isHe ? 'אישור מחיקת מוצר' : 'Confirm Product Deletion'}</h3>
+        <p style="margin:0 0 12px;color:var(--dm-ink);line-height:1.5;">
+          ${
+            isHe
+              ? `האם אתם בטוחים שברצונכם למחוק לצמיתות את המוצר <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) ממסד הנתונים? פעולה זו אינה ניתנת לביטול.`
+              : `Are you sure you want to permanently delete <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) from Supabase? This action cannot be undone.`
+          }
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+          <button type="button" id="adminDeleteCancelBtn" class="btn-outline" onclick="app.closeGenericModal()">${isHe ? 'ביטול' : 'Cancel'}</button>
+          <button type="button" id="adminDeleteConfirmBtn" class="btn-red" onclick="app.confirmRemoveProduct('${escapeHtml(selectedId)}')">${isHe ? 'כן, מחק מוצר' : 'Yes, Delete Product'}</button>
+        </div>
       </div>
     `;
     bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminDeleteCancelBtn')?.focus(), 30);
   },
 
-  async confirmRemoveProduct() {
-    const sel = document.getElementById('admRemoveProdSelect');
-    const prodId = sel ? sel.value : '';
+  async confirmRemoveProduct(explicitId = null) {
+    const prodId = String(explicitId || state.adminSelectedProductId || '').trim();
     if (!prodId) return;
+    const confirmBtn = document.getElementById('adminDeleteConfirmBtn');
+    if (confirmBtn) {
+      if (confirmBtn.disabled) return;
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = state.lang === 'he' ? 'מוחק...' : 'Deleting...';
+    }
     try {
       const res = await apiFetch(`/api/admin/products/${encodeURIComponent(prodId)}`, {
         method: 'DELETE'
       });
       this.closeGenericModal();
+      if (String(state.adminSelectedProductId || '') === prodId) {
+        state.adminSelectedProductId = null;
+      }
+      if (state.adminBarcodeFilter && String(state.adminBarcodeFilter.id) === prodId) {
+        state.adminBarcodeFilter = null;
+        state.adminBarcodeSearchQuery = '';
+      }
       showToast(res.message || 'Product removed from Supabase.');
       const allData = await apiFetch('/api/products?limit=0&refresh=1');
       state.allProducts = allData.products || [];
@@ -4461,6 +5107,10 @@ const app = {
       await this.loadAndRenderAdminView({ preserveAddForm: false });
       this.loadProducts({ refresh: true });
     } catch (err) {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = state.lang === 'he' ? 'כן, מחק מוצר' : 'Yes, Delete Product';
+      }
       showToast(err.message);
     }
   },
@@ -4474,15 +5124,24 @@ const app = {
     container.setAttribute('lang', isHe ? 'he' : 'en');
 
     const k = data.kpis;
-    const sortedAdminProducts = [...(data.products || [])]
+    const allAdminProducts = [...(data.products || [])]
       .filter((p) => p.status !== 'archived')
       .sort((a, b) => {
-        const titleA = isHe && a.title_he ? a.title_he : a.title || '';
-        const titleB = isHe && b.title_he ? b.title_he : b.title || '';
-        const labelA = `${titleA} (${a.size_label || a.net_weight_grams + 'g'})`;
-        const labelB = `${titleB} (${b.size_label || b.net_weight_grams + 'g'})`;
-        return labelA.localeCompare(labelB, isHe ? 'he' : 'en', { sensitivity: 'base', numeric: true });
+        const titleA = String(a.product_name || a.title || '');
+        const titleB = String(b.product_name || b.title || '');
+        return titleA.localeCompare(titleB, isHe ? 'he' : 'en', { sensitivity: 'base', numeric: true });
       });
+
+    // When a barcode search filter is active, display ONLY the selected Supabase product
+    let sortedAdminProducts = allAdminProducts;
+    if (state.adminBarcodeFilter && state.adminBarcodeFilter.id) {
+      const filteredMatch = allAdminProducts.find((p) => String(p.id) === String(state.adminBarcodeFilter.id));
+      sortedAdminProducts = filteredMatch
+        ? [filteredMatch]
+        : state.adminBarcodeFilter.product
+          ? [state.adminBarcodeFilter.product]
+          : [];
+    }
 
     const orderStatusOptions = [
       { val: 'Pending Payment', label: isHe ? 'ממתין לתשלום' : 'Pending Payment' },
@@ -4571,16 +5230,99 @@ const app = {
           <button type="button" class="btn-primary" onclick="app.openAddNewProductSection()">
             ${isHe ? 'הוספת מוצר חדש' : 'Add a new product'}
           </button>
-          <button type="button" class="btn-outline" style="color:var(--brand-red);border-color:var(--brand-red);" onclick="app.openRemoveProductModal()">
+          <button
+            type="button"
+            id="adminEditProductBtn"
+            class="btn-outline"
+            ${state.adminSelectedProductId ? '' : 'disabled'}
+            title="${state.adminSelectedProductId ? (isHe ? 'עריכת המוצר הנבחר' : 'Edit selected product') : (isHe ? 'בחרו מוצר מהרשימה כדי לערוך' : 'Select a product from the list to edit')}"
+            onclick="app.openEditProductSection()"
+          >
+            ${isHe ? 'עריכת מוצר' : 'Edit a product'}
+          </button>
+          <button
+            type="button"
+            id="adminRemoveProductBtn"
+            class="btn-outline"
+            style="color:var(--brand-red);border-color:var(--brand-red);"
+            ${state.adminSelectedProductId ? '' : 'disabled'}
+            title="${state.adminSelectedProductId ? (isHe ? 'הסרת המוצר הנבחר' : 'Remove selected product') : (isHe ? 'בחרו מוצר מהרשימה כדי להסיר' : 'Select a product from the list to remove')}"
+            onclick="app.openRemoveProductModal()"
+          >
             ${isHe ? 'הסרת מוצר' : 'Remove a product'}
+          </button>
+          <button
+            type="button"
+            id="adminSearchProductBtn"
+            class="btn-outline"
+            style="display:inline-flex;align-items:center;gap:6px;"
+            onclick="app.toggleAdminBarcodeSearch()"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="20" y1="20" x2="16.35" y2="16.35"></line>
+            </svg>
+            <span>${isHe ? 'חיפוש מוצר' : 'Search a product'}</span>
           </button>
         </div>
 
         ${
-          state.adminAddProductOpen
+          state.adminBarcodeSearchOpen || state.adminBarcodeFilter
+            ? `
+              <div id="adminBarcodeSearchWrap" class="admin-barcode-search-wrap">
+                <div class="admin-barcode-search-row">
+                  <div class="admin-barcode-search-input-box">
+                    <input
+                      type="text"
+                      id="adminBarcodeSearchInput"
+                      class="admin-barcode-search-input"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      dir="ltr"
+                      aria-label="Search product by barcode"
+                      aria-autocomplete="list"
+                      aria-controls="adminBarcodeSearchDropdown"
+                      placeholder="Enter product barcode..."
+                      value="${escapeHtml(state.adminBarcodeSearchQuery)}"
+                      onkeydown="app.onAdminBarcodeSearchKeyDown(event)"
+                      oninput="app.onAdminBarcodeSearchInput(this)"
+                    />
+                    <div
+                      id="adminBarcodeSearchDropdown"
+                      class="admin-barcode-search-dropdown"
+                      role="listbox"
+                      style="display:${state.adminBarcodeSearchDropdownOpen && state.adminBarcodeSearchQuery ? 'block' : 'none'};"
+                    ></div>
+                  </div>
+                  <button
+                    type="button"
+                    id="adminClearBarcodeSearchBtn"
+                    class="btn-outline"
+                    style="min-height:42px;white-space:nowrap;"
+                    onclick="app.clearAdminBarcodeSearch()"
+                  >✕ ${isHe ? 'נקה חיפוש' : 'Clear Search'}</button>
+                </div>
+                ${
+                  state.adminBarcodeFilter
+                    ? `
+                      <div id="adminActiveBarcodeFilterPill" class="admin-active-barcode-pill">
+                        <span>${isHe ? 'מציג מוצר לפי ברקוד:' : 'Filtered by barcode:'}</span>
+                        <code dir="ltr">${escapeHtml(state.adminBarcodeFilter.barcode || state.adminBarcodeFilter.id)}</code>
+                      </div>
+                    `
+                    : ''
+                }
+              </div>
+            `
+            : ''
+        }
+
+        ${
+          state.adminAddProductOpen || state.adminProductFormMode
             ? (() => {
                 const np = state.adminNewProduct;
-                const locked = !np.barcodeVerified;
+                const isEditMode = state.adminProductFormMode === 'edit';
+                const locked = isEditMode ? Boolean(np.loading) : !np.barcodeVerified;
                 const disabledAttr = locked ? 'disabled' : '';
                 const barcodeCountryCustom =
                   np.barcode_country && !FOUR_REGION_COUNTRIES.includes(np.barcode_country)
@@ -4593,9 +5335,30 @@ const app = {
 
                 return `
                   <form id="adminAddProductForm" onsubmit="app.adminCreateProduct(event)" class="admin-add-product-panel">
-                    <h4 style="margin:0 0 14px;font-size:1.15rem;">${isHe ? 'הוספת מוצר חדש' : 'Add New Product'}</h4>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+                      <h4 id="adminProductFormHeading" style="margin:0;font-size:1.15rem;">
+                        ${isEditMode ? (isHe ? 'עריכת מוצר' : 'Edit Product') : (isHe ? 'הוספת מוצר חדש' : 'Add New Product')}
+                      </h4>
+                      ${
+                        isEditMode && state.adminEditingProductId
+                          ? `<span class="badge-authentic" dir="ltr">ID #${escapeHtml(String(state.adminEditingProductId))}</span>`
+                          : ''
+                      }
+                    </div>
 
-                    <!-- Compulsory Barcode Input & Verification -->
+                    ${
+                      np.loading
+                        ? `<div style="padding:18px;text-align:center;color:var(--dm-muted);font-weight:600;">${isHe ? 'טוען פרטי מוצר מ-Supabase...' : 'Loading product details from Supabase...'}</div>`
+                        : ''
+                    }
+
+                    ${
+                      np.error_message
+                        ? `<div id="adminProductFormError" role="alert" style="background:#FFF1F0;border:1px solid #FFCCC7;color:#A8071A;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.88rem;font-weight:600;">${escapeHtml(np.error_message)}</div>`
+                        : ''
+                    }
+
+                    <!-- Compulsory Barcode Input & Verification (in Add Mode) / Editable Barcode (in Edit Mode) -->
                     <div class="admin-barcode-row">
                       <div class="form-field" style="flex:1;min-width:220px;margin-bottom:0;">
                         <label for="admNewBarcode">${isHe ? 'ברקוד *' : 'Barcode *'}</label>
@@ -4604,25 +5367,32 @@ const app = {
                           id="admNewBarcode"
                           dir="ltr"
                           required
+                          ${np.loading ? 'disabled' : ''}
                           value="${escapeHtml(np.barcode)}"
                           placeholder="e.g., 8850206221110"
                           oninput="app.onAdminBarcodeInput(this.value)"
-                          onkeydown="if(event.key==='Enter'){event.preventDefault();app.verifyAdminBarcode();}"
+                          onkeydown="${isEditMode ? '' : "if(event.key==='Enter'){event.preventDefault();app.verifyAdminBarcode();}"}"
                         />
                       </div>
-                      <button
-                        type="button"
-                        class="btn-primary"
-                        style="min-height:44px;"
-                        ${np.verifying ? 'disabled' : ''}
-                        onclick="app.verifyAdminBarcode()"
-                      >
-                        ${np.verifying ? (isHe ? 'מאמת ברקוד...' : 'Verifying...') : isHe ? 'אימות ברקוד' : 'Verify Barcode'}
-                      </button>
                       ${
-                        np.barcodeVerified
-                          ? `<span class="badge-authentic" style="align-self:center;">${isHe ? 'ברקוד מאומת' : 'BARCODE VERIFIED'}</span>`
-                          : ''
+                        isEditMode
+                          ? ''
+                          : `
+                            <button
+                              type="button"
+                              class="btn-primary"
+                              style="min-height:44px;"
+                              ${np.verifying ? 'disabled' : ''}
+                              onclick="app.verifyAdminBarcode()"
+                            >
+                              ${np.verifying ? (isHe ? 'מאמת ברקוד...' : 'Verifying...') : isHe ? 'אימות ברקוד' : 'Verify Barcode'}
+                            </button>
+                            ${
+                              np.barcodeVerified
+                                ? `<span class="badge-authentic" style="align-self:center;">${isHe ? 'ברקוד מאומת' : 'BARCODE VERIFIED'}</span>`
+                                : ''
+                            }
+                          `
                       }
                     </div>
 
@@ -4836,13 +5606,45 @@ const app = {
                                 <div style="font-size:0.78rem;color:var(--dm-muted);margin-top:2px;">
                                   Will upload to Supabase Bucket "Product Images" with barcode ${escapeHtml(cleanBcPreview)} in the filename.
                                 </div>
+                                ${
+                                  isEditMode && np.existing_image_url
+                                    ? `<div style="margin-top:8px;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'חזור לתמונה הקיימת' : 'Keep Current Image'}</button></div>`
+                                    : ''
+                                }
                               `
-                              : `
-                                <div style="font-weight:700;color:var(--dm-ink);margin-bottom:4px;">
-                                  ${isHe ? 'גררו תמונה לכאן או לחצו להעלאה ממחשב / טלפון נייד' : 'Drag & drop a product image here, or click to upload from computer or cell phone'}
-                                </div>
-                                <div style="font-size:0.8rem;color:var(--dm-muted);">PNG, JPG, WebP · Transparent backgrounds supported</div>
-                              `
+                              : isEditMode && np.existing_image_url && !np.remove_image
+                                ? `
+                                  <img src="${escapeHtml(np.existing_image_url)}" alt="Current product image" class="admin-image-preview" />
+                                  <div style="font-size:0.84rem;font-weight:700;color:var(--dm-ink);">
+                                    ${isHe ? 'תמונת מוצר נוכחית (תישמר ללא שינוי אלא אם תחליפו או תסירו אותה)' : 'Current product image (kept unchanged unless replaced or removed)'}
+                                  </div>
+                                  <div style="font-size:0.78rem;color:var(--dm-muted);margin-top:2px;">
+                                    ${isHe ? 'גררו תמונה חדשה לכאן או לחצו כדי להחליף' : 'Drag & drop or click here to upload a replacement image'}
+                                  </div>
+                                  <div style="margin-top:8px;">
+                                    <button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;color:var(--brand-red);border-color:var(--brand-red);" onclick="app.removeAdminProductImage(event)">${isHe ? 'הסר תמונה' : 'Remove Image'}</button>
+                                  </div>
+                                `
+                                : isEditMode && np.remove_image
+                                  ? `
+                                    <div style="font-weight:700;color:var(--brand-red);margin-bottom:4px;">
+                                      ${isHe ? 'התמונה תוסר בעת השמירה' : 'Existing product image will be removed on Save'}
+                                    </div>
+                                    <div style="font-size:0.8rem;color:var(--dm-muted);margin-bottom:8px;">
+                                      ${isHe ? 'לחצו או גררו כדי להעלות תמונה חלופית' : 'Click or drag & drop to upload a replacement image'}
+                                    </div>
+                                    ${
+                                      np.existing_image_url
+                                        ? `<button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'בטל הסרה ושמור תמונה קיימת' : 'Keep Existing Image'}</button>`
+                                        : ''
+                                    }
+                                  `
+                                  : `
+                                    <div style="font-weight:700;color:var(--dm-ink);margin-bottom:4px;">
+                                      ${isHe ? 'גררו תמונה לכאן או לחצו להעלאה ממחשב / טלפון נייד' : 'Drag & drop a product image here, or click to upload from computer or cell phone'}
+                                    </div>
+                                    <div style="font-size:0.8rem;color:var(--dm-muted);">PNG, JPG, WebP · Transparent backgrounds supported</div>
+                                  `
                           }
                         </div>
                       </div>
@@ -4873,46 +5675,114 @@ const app = {
             : ''
         }
 
-        <div style="max-height:420px;overflow-y:auto;">
+        <div id="adminCatalogueTableWrap" style="max-height:420px;overflow-y:auto;">
           <table class="data-table">
             <thead>
               <tr>
-                <th>${isHe ? 'מק״ט' : 'SKU'}</th>
-                <th>${isHe ? 'שם המוצר וגודל' : 'Product Title &amp; Size'}</th>
-                <th>${isHe ? 'ארץ מקור' : 'Origin'}</th>
+                <th style="width:42px;text-align:center;">${isHe ? 'בחירה' : 'Select'}</th>
+                <th>${isHe ? 'ברקוד' : 'Barcode'}</th>
+                <th>${isHe ? 'שם המוצר' : 'Product Name'}</th>
+                <th>${isHe ? 'ארץ מקור' : 'Country of Origin'}</th>
                 <th>${isHe ? 'מחיר (₪)' : 'Price (₪)'}</th>
-                <th>${isHe ? 'מחיר לפני הנחה (₪)' : 'Compare-At Promo (₪)'}</th>
-                <th>${isHe ? 'מלאי' : 'Stock Qty'}</th>
+                <th>${isHe ? 'עלות (₪)' : 'Cost (₪)'}</th>
+                <th>${isHe ? 'מלאי' : 'Items in Stock'}</th>
                 <th>${isHe ? 'פעולות' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody>
               ${sortedAdminProducts
                 .map((p) => {
-                  const dispTitle = isHe && p.title_he ? p.title_he : p.title;
-                  const regObj = state.regions.find((r) => r.slug === p.region_slug);
-                  const dispOrigin = isHe && regObj?.name_he ? regObj.name_he : (p.region_slug || 'india').toUpperCase();
+                  const dispTitle = String(p.product_name || p.title || '');
+                  const dispBarcode = String(p.barcode || p.barcode_ean || '');
+                  const dispOrigin = String(p.country_of_origin || p.raw_country || '—');
+                  const dispBrand = String(p.brand || p.supplier || '');
+                  const dispCategory = String(p.category || p.raw_category || '');
+                  const baseCost = p.cost_ils !== undefined && p.cost_ils !== null ? p.cost_ils : (p.cost ?? 0);
+                  const rowId = String(p.id);
+                  const draft = state.adminRowDrafts[rowId] || null;
+                  const priceVal = draft && draft.price_ils !== undefined ? draft.price_ils : String(p.price_ils ?? 0);
+                  const costVal = draft && draft.cost_ils !== undefined ? draft.cost_ils : String(baseCost);
+                  const stockVal = draft && draft.stock_quantity !== undefined ? draft.stock_quantity : String(p.stock_quantity ?? 0);
+                  const rowEval = this.evaluateAdminRowState(p, { price_ils: priceVal, cost_ils: costVal, stock_quantity: stockVal });
+                  const isSavingRow = Boolean(state.adminRowSaving[rowId]);
+                  const rowErr = state.adminRowErrors[rowId] || rowEval.error || '';
+                  const saveDisabled = isSavingRow || !rowEval.isDirty || !rowEval.isValid;
+                  const isSelected = String(state.adminSelectedProductId || '') === rowId;
                   return `
-                  <tr>
-                    <td dir="ltr"><code>${escapeHtml(p.sku)}</code></td>
+                  <tr
+                    class="admin-product-row ${isSelected ? 'admin-product-row-selected' : ''}"
+                    data-product-id="${escapeHtml(rowId)}"
+                    onclick="app.selectAdminProductRow('${escapeHtml(rowId)}')"
+                  >
+                    <td style="text-align:center;" onclick="event.stopPropagation()">
+                      <input
+                        type="radio"
+                        name="adminSelectedProduct"
+                        aria-label="Select ${escapeHtml(dispTitle)}"
+                        ${isSelected ? 'checked' : ''}
+                        onchange="app.selectAdminProductRow('${escapeHtml(rowId)}')"
+                      />
+                    </td>
+                    <td dir="ltr"><code>${escapeHtml(dispBarcode || rowId)}</code></td>
                     <td>
                       <strong>${escapeHtml(dispTitle)}</strong>
-                      <span style="font-size:0.75rem;color:var(--text-secondary);" dir="ltr">(${escapeHtml(p.size_label || p.net_weight_grams + 'g')})</span>
-                      ${p.is_authentic_photo ? `<span class="badge-authentic" style="margin-inline-start:6px;">${isHe ? 'תמונה' : 'PHOTO'}</span>` : ''}
+                      ${
+                        dispBrand || dispCategory
+                          ? `<div style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml([dispBrand, dispCategory].filter(Boolean).join(' · '))}</div>`
+                          : ''
+                      }
+                      ${p.is_authentic_photo ? `<span class="badge-authentic" style="margin-top:3px;display:inline-block;">${isHe ? 'תמונה' : 'PHOTO'}</span>` : ''}
+                      <div id="admRowErr_${escapeHtml(rowId)}" style="font-size:0.74rem;color:var(--brand-red);margin-top:3px;${rowErr ? '' : 'display:none;'}">${escapeHtml(rowErr)}</div>
                     </td>
                     <td>${escapeHtml(dispOrigin)}</td>
-                    <td>
-                      <input type="number" step="0.1" id="admPrice_${escapeHtml(p.id)}" dir="ltr" value="${p.price_ils}" style="width:74px;padding:4px;" />
+                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="admPrice_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        value="${escapeHtml(priceVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'price_ils', this.value)"
+                        style="width:74px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                      />
                     </td>
-                    <td>
-                      <input type="number" step="0.1" id="admPromo_${escapeHtml(p.id)}" dir="ltr" value="${p.compare_at_price_ils || ''}" placeholder="${isHe ? 'ללא' : 'None'}" style="width:78px;padding:4px;" />
+                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="admCost_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        value="${escapeHtml(costVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'cost_ils', this.value)"
+                        style="width:74px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                      />
                     </td>
-                    <td>
-                      <input type="number" id="admStock_${escapeHtml(p.id)}" dir="ltr" value="${p.stock_quantity}" style="width:64px;padding:4px;" />
+                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        id="admStock_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        value="${escapeHtml(stockVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'stock_quantity', this.value)"
+                        style="width:64px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                      />
                     </td>
-                    <td style="display:flex;gap:6px;">
-                      <button type="button" class="btn-primary" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminUpdateProduct('${escapeHtml(p.id)}')">${isHe ? 'שמירה' : 'Save'}</button>
-                      <button type="button" class="btn-outline" style="padding:5px 8px;font-size:0.75rem;color:var(--brand-red);border-color:var(--brand-red);" onclick="app.adminArchiveProduct('${escapeHtml(p.id)}')">${isHe ? 'ארכיון' : 'Archive'}</button>
+                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                      <button
+                        type="button"
+                        id="admRowSaveBtn_${escapeHtml(rowId)}"
+                        class="btn-primary"
+                        style="height:32px;padding:0 12px;font-size:0.78rem;min-width:68px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;"
+                        ${saveDisabled ? 'disabled' : ''}
+                        onclick="app.adminUpdateProduct('${escapeHtml(rowId)}')"
+                      >${isSavingRow ? (isHe ? 'שומר...' : 'Saving...') : (isHe ? 'שמירה' : 'Save')}</button>
                     </td>
                   </tr>
                 `;
@@ -5009,40 +5879,81 @@ const app = {
   async adminCreateProduct(e) {
     e.preventDefault();
     const np = state.adminNewProduct;
-    if (!np.barcodeVerified || !np.barcode) {
+    if (np.saving) return;
+
+    const isEditMode = state.adminProductFormMode === 'edit' && Boolean(state.adminEditingProductId);
+    const trimmedBarcode = String(np.barcode || '').trim();
+    const trimmedName = String(np.product_name || '').trim();
+    const trimmedCategory = String(np.category || '').trim();
+
+    if (!isEditMode && (!np.barcodeVerified || !trimmedBarcode)) {
       this.showAdminPopup('Re-enter the barcode', () => document.getElementById('admNewBarcode')?.focus());
       return;
     }
+    if (!trimmedBarcode) {
+      np.error_message = 'Barcode is required.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
+    if (!trimmedName) {
+      np.error_message = 'Product Name is required.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
+    if (!trimmedCategory) {
+      np.error_message = 'Category is required.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
     if (!np.country_of_origin) {
-      showToast('Please select a Country of Origin from the drop-down.');
+      np.error_message = 'Please select a Country of Origin from the drop-down.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
       return;
     }
 
+    np.error_message = '';
     np.saving = true;
     this.renderAdminViewFromData(state.adminData);
 
+    const payload = {
+      barcode: trimmedBarcode,
+      product_name: trimmedName,
+      category: trimmedCategory,
+      country_of_origin: np.country_of_origin,
+      brand: np.supplier,
+      supplier: np.supplier,
+      price: Number(np.price),
+      cost: np.cost !== '' ? Number(np.cost) : null,
+      items_in_stock: parseInt(np.items_in_stock || 0, 10),
+      image_data_url: np.image_data_url || '',
+      image_file_name: np.image_file_name || '',
+      image_link: np.image_link || '',
+      remove_image: Boolean(np.remove_image),
+      ingredients: np.ingredients || ''
+    };
+
     try {
-      const res = await apiFetch('/api/admin/products', {
-        method: 'POST',
-        body: JSON.stringify({
-          barcode: np.barcode,
-          product_name: np.product_name,
-          category: np.category,
-          country_of_origin: np.country_of_origin,
-          brand: np.supplier,
-          supplier: np.supplier,
-          price: Number(np.price),
-          cost: np.cost !== '' ? Number(np.cost) : null,
-          items_in_stock: parseInt(np.items_in_stock || 0, 10),
-          image_data_url: np.image_data_url || '',
-          image_file_name: np.image_file_name || '',
-          image_link: np.image_link || '',
-          ingredients: np.ingredients || ''
-        })
+      const endpoint = isEditMode
+        ? `/api/admin/products/${encodeURIComponent(state.adminEditingProductId)}`
+        : '/api/admin/products';
+      const method = isEditMode ? 'PATCH' : 'POST';
+
+      const res = await apiFetch(endpoint, {
+        method,
+        body: JSON.stringify(payload)
       });
-      showToast(res.message || 'Product saved to Supabase!');
+
+      showToast(isEditMode ? 'Product updated successfully.' : (res.message || 'Product saved to Supabase!'));
       state.adminAddProductOpen = false;
+      state.adminProductFormMode = null;
+      state.adminEditingProductId = null;
+      state.adminProductSnapshot = null;
       this.resetAdminNewProductState();
+
       const allData = await apiFetch('/api/products?limit=0&refresh=1');
       state.allProducts = allData.products || [];
       this.renderHomepageSections();
@@ -5050,59 +5961,229 @@ const app = {
       this.loadProducts({ refresh: true });
     } catch (err) {
       np.saving = false;
+      np.error_message = err.message || 'Failed to save product changes. Please try again.';
       this.renderAdminViewFromData(state.adminData);
-      showToast(err.message);
+      showToast(np.error_message);
+    }
+  },
+
+  evaluateAdminRowState(product, draftValues) {
+    const basePrice = Number(product?.price_ils ?? 0);
+    const baseCostRaw = product?.cost_ils !== undefined && product?.cost_ils !== null ? product.cost_ils : (product?.cost ?? 0);
+    const baseCost = baseCostRaw === '' || baseCostRaw === null ? null : Number(baseCostRaw);
+    const baseStock = Number(product?.stock_quantity ?? 0);
+
+    const priceStr = String(draftValues.price_ils ?? '').trim();
+    const costStr = String(draftValues.cost_ils ?? '').trim();
+    const stockStr = String(draftValues.stock_quantity ?? '').trim();
+
+    const patch = {};
+    let error = '';
+
+    // Validate Selling Price
+    const parsedPrice = priceStr === '' ? NaN : Number(priceStr);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      error = 'Price must be a valid non-negative number.';
+    } else if (Number(parsedPrice.toFixed(2)) !== Number(basePrice.toFixed(2))) {
+      patch.price_ils = Number(parsedPrice.toFixed(2));
+    }
+
+    // Validate Cost Price
+    if (!error) {
+      if (costStr === '') {
+        if (baseCost !== null) patch.cost = null;
+      } else {
+        const parsedCost = Number(costStr);
+        if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+          error = 'Cost must be a valid non-negative number.';
+        } else if (baseCost === null || Number(parsedCost.toFixed(2)) !== Number(baseCost.toFixed(2))) {
+          patch.cost = Number(parsedCost.toFixed(2));
+        }
+      }
+    }
+
+    // Validate Inventory Quantity (must be non-negative integer)
+    if (!error) {
+      const parsedStock = stockStr === '' ? NaN : Number(stockStr);
+      if (!Number.isFinite(parsedStock) || !Number.isInteger(parsedStock) || parsedStock < 0) {
+        error = 'Items in stock must be a valid non-negative integer.';
+      } else if (parsedStock !== baseStock) {
+        patch.stock_quantity = parsedStock;
+      }
+    }
+
+    return {
+      isDirty: Object.keys(patch).length > 0,
+      isValid: !error,
+      error,
+      patch
+    };
+  },
+
+  onAdminRowFieldInput(id, field, value) {
+    const rowId = String(id || '').trim();
+    if (!rowId) return;
+    const product = (state.adminData?.products || []).find((p) => String(p.id) === rowId);
+    if (!product) return;
+
+    const baseCost = product.cost_ils !== undefined && product.cost_ils !== null ? product.cost_ils : (product.cost ?? 0);
+    if (!state.adminRowDrafts[rowId]) {
+      state.adminRowDrafts[rowId] = {
+        price_ils: String(product.price_ils ?? 0),
+        cost_ils: String(baseCost),
+        stock_quantity: String(product.stock_quantity ?? 0)
+      };
+    }
+    state.adminRowDrafts[rowId][field] = value;
+    delete state.adminRowErrors[rowId];
+
+    const evalState = this.evaluateAdminRowState(product, state.adminRowDrafts[rowId]);
+    if (!evalState.isDirty && evalState.isValid) {
+      delete state.adminRowDrafts[rowId];
+    }
+
+    const btn = document.getElementById(`admRowSaveBtn_${rowId}`);
+    if (btn) {
+      btn.disabled = Boolean(state.adminRowSaving[rowId]) || !evalState.isDirty || !evalState.isValid;
+    }
+    const errEl = document.getElementById(`admRowErr_${rowId}`);
+    if (errEl) {
+      if (evalState.error) {
+        errEl.textContent = evalState.error;
+        errEl.style.display = 'block';
+      } else {
+        errEl.textContent = '';
+        errEl.style.display = 'none';
+      }
     }
   },
 
   async adminUpdateProduct(id) {
+    const rowId = String(id || '').trim();
+    if (!rowId || state.adminRowSaving[rowId]) return;
+
+    const product = (state.adminData?.products || []).find((p) => String(p.id) === rowId);
+    if (!product) return;
+
+    const priceInput = document.getElementById(`admPrice_${rowId}`);
+    const costInput = document.getElementById(`admCost_${rowId}`);
+    const stockInput = document.getElementById(`admStock_${rowId}`);
+    const draftValues = {
+      price_ils: priceInput ? priceInput.value : state.adminRowDrafts[rowId]?.price_ils ?? String(product.price_ils ?? 0),
+      cost_ils: costInput ? costInput.value : state.adminRowDrafts[rowId]?.cost_ils ?? String(product.cost_ils ?? 0),
+      stock_quantity: stockInput ? stockInput.value : state.adminRowDrafts[rowId]?.stock_quantity ?? String(product.stock_quantity ?? 0)
+    };
+
+    const evalState = this.evaluateAdminRowState(product, draftValues);
+    if (!evalState.isValid) {
+      state.adminRowErrors[rowId] = evalState.error;
+      this.renderAdminViewFromData(state.adminData);
+      showToast(evalState.error);
+      return;
+    }
+    if (!evalState.isDirty) {
+      return;
+    }
+
+    state.adminRowDrafts[rowId] = draftValues;
+    state.adminRowSaving[rowId] = true;
+    delete state.adminRowErrors[rowId];
+    this.renderAdminViewFromData(state.adminData);
+
     try {
-      const price_ils = Number(document.getElementById(`admPrice_${id}`).value);
-      const promoRaw = document.getElementById(`admPromo_${id}`)?.value;
-      const compare_at_price_ils = promoRaw ? Number(promoRaw) : null;
-      const stock_quantity = Number(document.getElementById(`admStock_${id}`).value);
-      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(id)}`, {
+      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(rowId)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ price_ils, compare_at_price_ils, stock_quantity })
+        body: JSON.stringify(evalState.patch)
       });
-      showToast(res.message);
-      const allData = await apiFetch('/api/products?maxPrice=9999');
-      state.allProducts = allData.products || getLocalProducts();
+
+      const confirmed = res?.product;
+      delete state.adminRowDrafts[rowId];
+      delete state.adminRowSaving[rowId];
+      delete state.adminRowErrors[rowId];
+
+      // Update local admin row immediately with confirmed Supabase record
+      if (confirmed && state.adminData && Array.isArray(state.adminData.products)) {
+        const idx = state.adminData.products.findIndex((p) => String(p.id) === rowId);
+        if (idx !== -1) {
+          state.adminData.products[idx] = confirmed;
+        }
+      }
+      if (confirmed && state.adminBarcodeFilter && String(state.adminBarcodeFilter.id) === rowId) {
+        state.adminBarcodeFilter.product = confirmed;
+        state.adminBarcodeFilter.barcode = String(confirmed.barcode || confirmed.barcode_ean || state.adminBarcodeFilter.barcode || '');
+      }
+
+      showToast('Product updated successfully.');
+
+      // Synchronise customer-facing catalogue, country/category/search views, cart & checkout pricing
+      await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => {});
+      const [allData, cartData] = await Promise.all([
+        apiFetch('/api/products?limit=0&refresh=1'),
+        apiFetch('/api/cart').catch(() => null)
+      ]);
+      state.allProducts = allData.products || [];
+      if (cartData?.cart) {
+        state.cart = cartData.cart;
+        this.updateHeaderState();
+        this.renderCartDrawer();
+      }
       this.renderHomepageSections();
-      this.loadAndRenderAdminView();
-      this.loadProducts();
+      await this.loadAndRenderAdminView({ preserveAddForm: Boolean(state.adminProductFormMode) });
+      this.loadProducts({ refresh: true });
     } catch (err) {
-      showToast(err.message);
+      console.error('[Admin Row Update Failed]', { productId: rowId, message: err?.message });
+      delete state.adminRowSaving[rowId];
+      const detail = err?.message ? String(err.message) : '';
+      const displayErr = detail.startsWith('Failed to update product.')
+        ? detail
+        : detail
+          ? `Failed to update product. Please try again. (${detail})`
+          : 'Failed to update product. Please try again.';
+      state.adminRowErrors[rowId] = displayErr;
+      this.renderAdminViewFromData(state.adminData);
+      showToast(displayErr);
     }
   },
 
   async adminArchiveProduct(id) {
     try {
-      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(id)}`, {
+      await apiFetch(`/api/admin/products/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: 'archived' })
       });
       showToast('Product archived from active storefront.');
-      const allData = await apiFetch('/api/products?maxPrice=9999');
-      state.allProducts = allData.products || getLocalProducts();
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
       this.renderHomepageSections();
-      this.loadAndRenderAdminView();
-      this.loadProducts();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
     } catch (err) {
       showToast(err.message);
     }
   },
 
   exportProductsCsv() {
-    const prods = [...(state.allProducts.length > 0 ? state.allProducts : getLocalProducts())].sort((a, b) => {
-      const labelA = `${a.title || ''} (${a.size_label || a.net_weight_grams + 'g'})`;
-      const labelB = `${b.title || ''} (${b.size_label || b.net_weight_grams + 'g'})`;
-      return labelA.localeCompare(labelB, undefined, { sensitivity: 'base', numeric: true });
-    });
-    const header = ['sku', 'title', 'vendor_brand', 'region_slug', 'category_slug', 'size_label', 'price_ils', 'stock_quantity'];
-    const rows = prods.map((p) =>
-      header.map((k) => `"${String(p[k] ?? '').replace(/"/g, '""')}"`).join(',')
+    const sourceProducts = state.adminData?.products?.length ? state.adminData.products : state.allProducts;
+    const prods = [...sourceProducts].sort((a, b) =>
+      String(a.product_name || a.title || '').localeCompare(String(b.product_name || b.title || ''), undefined, {
+        sensitivity: 'base',
+        numeric: true
+      })
     );
+    const header = ['barcode', 'product_name', 'brand', 'country_of_origin', 'category', 'price_ils', 'cost_ils', 'stock_quantity'];
+    const rows = prods.map((p) => {
+      const record = {
+        barcode: p.barcode || p.barcode_ean || '',
+        product_name: p.product_name || p.title || '',
+        brand: p.brand || p.supplier || '',
+        country_of_origin: p.country_of_origin || p.raw_country || '',
+        category: p.category || p.raw_category || '',
+        price_ils: p.price_ils ?? 0,
+        cost_ils: p.cost_ils ?? p.cost ?? '',
+        stock_quantity: p.stock_quantity ?? 0
+      };
+      return header.map((k) => `"${String(record[k] ?? '').replace(/"/g, '""')}"`).join(',');
+    });
     const csv = [header.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -5113,7 +6194,7 @@ const app = {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast('Exported DINU MARKET product catalogue to CSV.');
+    showToast('Exported DINU MARKET product catalogue from Supabase to CSV.');
   },
 
   importProductsCsv(e) {
@@ -5147,11 +6228,11 @@ const app = {
           imported++;
         }
       }
-      const allData = await apiFetch('/api/products?maxPrice=9999');
-      state.allProducts = allData.products || getLocalProducts();
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
       this.renderHomepageSections();
-      this.loadAndRenderAdminView();
-      this.loadProducts();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
       showToast(`Imported ${imported} product(s) from CSV into catalogue.`);
     };
     reader.readAsText(file);

@@ -40,6 +40,11 @@ const {
   deductSupabaseStockAfterOrder,
   invalidateSupabaseCatalogueCache,
   lookupProductByBarcode,
+  normalizeBarcodeString,
+  findDuplicateSupabaseProductByBarcode,
+  searchAdminSupabaseBarcodesByPrefix,
+  fetchAdminSupabaseProducts,
+  adminGetSupabaseProductById,
   uploadProductImageToSupabase,
   adminCreateSupabaseProduct,
   adminUpdateSupabaseProduct,
@@ -1300,8 +1305,11 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/admin/overview' && method === 'GET') {
-        const cat = await fetchSupabaseCatalogue({ forceRefresh: true });
-        const products = cat.products;
+        const [cat, adminProducts] = await Promise.all([
+          fetchSupabaseCatalogue({ forceRefresh: true }),
+          fetchAdminSupabaseProducts().catch(() => null)
+        ]);
+        const products = Array.isArray(adminProducts) && adminProducts.length > 0 ? adminProducts : cat.products;
         const orders = db.prepare('SELECT * FROM orders ORDER BY created_at DESC').all().map((o) => ({
           ...o,
           shipping_address: JSON.parse(o.shipping_address_json || '{}'),
@@ -1353,6 +1361,27 @@ const server = http.createServer(async (req, res) => {
         }
         const barcode = sanitizeText(parsedUrl.searchParams.get('barcode') || '', 40);
 
+        // STEP 1 (MANDATORY): Check Supabase `"Product lists"` for an existing duplicate barcode
+        // BEFORE performing ANY external barcode lookup, AI request, or web search.
+        try {
+          const existingDuplicate = await findDuplicateSupabaseProductByBarcode(barcode);
+          if (existingDuplicate) {
+            return sendJson(res, 200, {
+              duplicate: true,
+              found: true,
+              barcode: existingDuplicate.barcode_ean || normalizeBarcodeString(barcode),
+              existing_product: existingDuplicate,
+              external_lookup_skipped: true
+            });
+          }
+        } catch (dupErr) {
+          return sendJson(res, 500, {
+            found: false,
+            error: dupErr.message || 'Failed to verify barcode against product database.'
+          });
+        }
+
+        // STEP 2: No duplicate in database — proceed with existing live barcode lookup pipeline.
         // Prefer zero-cost Gemini 2.5 Flash + Open Food Facts + Serper/Brave pipeline when GEMINI_API_KEY is configured
         if (process.env.GEMINI_API_KEY && !global.__USE_MOCK_BARCODE_IN_TESTS) {
           try {
@@ -1413,6 +1442,41 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       }
 
+      // Admin Dynamic Prefix Barcode Search against Supabase `"Product lists"` (RBAC Protected)
+      if (pathname === '/api/admin/products/search-barcode' && method === 'GET') {
+        const rl = checkRateLimit(`${clientIp}:admin-barcode-search`, 120, 60000);
+        if (!rl.allowed) {
+          return sendJson(res, 429, {
+            error: 'Too many search requests. Please pause briefly and try again.'
+          });
+        }
+        const rawPrefix = sanitizeText(parsedUrl.searchParams.get('prefix') || '', 40);
+        const digitsOnly = rawPrefix.replace(/\D/g, '');
+        const limit = parseInt(parsedUrl.searchParams.get('limit') || '20', 10);
+        try {
+          const searchResult = await searchAdminSupabaseBarcodesByPrefix(digitsOnly, { limit });
+          return sendJson(res, 200, searchResult);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 502, {
+            error: 'Unable to search the product database. Please try again.'
+          });
+        }
+      }
+
+      // Admin Get Single Product Details from Supabase (includes internal Cost for Edit Product form)
+      if (pathname.startsWith('/api/admin/products/') && method === 'GET') {
+        const prodId = decodeURIComponent(pathname.replace('/api/admin/products/', '').trim());
+        try {
+          const product = await adminGetSupabaseProductById(prodId);
+          if (!product) {
+            return sendJson(res, 404, { error: 'The selected product could not be found.' });
+          }
+          return sendJson(res, 200, { product });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 500, { error: err.message });
+        }
+      }
+
       // Admin Create Product in Supabase (supports base64 image upload to Supabase Storage with barcode in filename)
       if (pathname === '/api/admin/products' && method === 'POST') {
         const body = await readJsonBody(req, 14 * 1024 * 1024);
@@ -1424,20 +1488,30 @@ const server = http.createServer(async (req, res) => {
           logAdminAction(user.email, 'CREATE_SUPABASE_PRODUCT', 'Product lists', created.id, `Created ${created.title}`);
           return sendJson(res, 201, { message: `Product "${created.title}" saved to Supabase.`, product: created });
         } catch (err) {
-          return sendJson(res, 400, { error: err.message });
+          const errPayload = { error: err.message };
+          if (err.code) errPayload.code = err.code;
+          if (err.existing_product) errPayload.existing_product = err.existing_product;
+          return sendJson(res, err.statusCode || 400, errPayload);
         }
       }
 
-      // Admin Update Product in Supabase
+      // Admin Update Product in Supabase (supports full Edit Product updates + optional replacement image upload)
       if (pathname.startsWith('/api/admin/products/') && method === 'PATCH') {
-        const prodId = pathname.replace('/api/admin/products/', '');
-        const body = await readJsonBody(req);
+        const prodId = decodeURIComponent(pathname.replace('/api/admin/products/', '').trim());
+        const body = await readJsonBody(req, 14 * 1024 * 1024);
         try {
           const updated = await adminUpdateSupabaseProduct(prodId, body);
-          logAdminAction(user.email, 'UPDATE_SUPABASE_PRODUCT', 'Product lists', prodId, JSON.stringify(body));
-          return sendJson(res, 200, { message: `Updated product #${prodId} in Supabase.`, product: updated });
+          const auditSummary = {
+            ...body,
+            image_data_url: body.image_data_url ? '[uploaded-image-data-url]' : undefined
+          };
+          logAdminAction(user.email, 'UPDATE_SUPABASE_PRODUCT', 'Product lists', prodId, JSON.stringify(auditSummary));
+          return sendJson(res, 200, { message: 'Product updated successfully.', product: updated });
         } catch (err) {
-          return sendJson(res, 400, { error: err.message });
+          const errPayload = { error: err.message };
+          if (err.code) errPayload.code = err.code;
+          if (err.existing_product) errPayload.existing_product = err.existing_product;
+          return sendJson(res, err.statusCode || 400, errPayload);
         }
       }
 

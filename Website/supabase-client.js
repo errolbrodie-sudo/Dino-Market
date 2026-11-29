@@ -87,6 +87,114 @@ const PUBLIC_PRODUCT_COLUMNS = [
   '"Ingredients"'
 ].join(',');
 
+/**
+ * Full admin columns (includes internal `"Cost"`).
+ * Strictly restricted to RBAC-protected `/api/admin/*` endpoints.
+ */
+const ADMIN_PRODUCT_COLUMNS = [
+  'id',
+  '"Bar Code"',
+  '"Product Name"',
+  '"Category"',
+  '"Country of Origin"',
+  '"Supplier"',
+  '"Price"',
+  '"Cost"',
+  '"Items in Stock"',
+  '"Items Sold"',
+  '"Image Link"',
+  '"Ingredients"'
+].join(',');
+
+/**
+ * In-flight barcode write mutex to prevent simultaneous duplicate product submissions.
+ */
+const inFlightBarcodes = new Set();
+let mockAdminProductStoreForTests = null;
+
+/**
+ * Normalise a barcode strictly as a string, preserving all leading zeros.
+ * Strips surrounding whitespace and internal spaces/hyphens only.
+ */
+function normalizeBarcodeString(rawBarcode) {
+  if (rawBarcode === null || rawBarcode === undefined) return '';
+  return String(rawBarcode).trim().replace(/[\s-]+/g, '');
+}
+
+/**
+ * Compute canonical equivalence keys for a barcode string without merging unrelated barcodes:
+ * - Exact normalised string (preserves leading zeros)
+ * - UPC-A (12 digits) <-> EAN-13 (13 digits with leading '0')
+ * - Numeric-column leading-zero equivalence (handles legacy bigint rows in Supabase that stripped leading zeros)
+ */
+function getEquivalentBarcodeCandidates(rawBarcode) {
+  const norm = normalizeBarcodeString(rawBarcode);
+  if (!norm) return [];
+  const candidates = new Set([norm]);
+  if (/^\d+$/.test(norm)) {
+    if (norm.length === 12) {
+      candidates.add(`0${norm}`);
+    } else if (norm.length === 13 && norm.startsWith('0')) {
+      candidates.add(norm.slice(1));
+    }
+    const stripped = norm.replace(/^0+/, '');
+    if (stripped && stripped !== norm && norm.length <= 14) {
+      candidates.add(stripped);
+    }
+  }
+  return Array.from(candidates);
+}
+
+/**
+ * Determine whether two barcodes represent the exact same product barcode
+ * (exact string match, UPC-A/EAN-13 leading-zero equivalence, or bigint-stripped leading-zero equivalence).
+ */
+function areBarcodesEquivalent(rawA, rawB) {
+  const a = normalizeBarcodeString(rawA);
+  const b = normalizeBarcodeString(rawB);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
+    if ((a.length === 12 && b === `0${a}`) || (b.length === 12 && a === `0${b}`)) {
+      return true;
+    }
+    if (a.length <= 14 && b.length <= 14) {
+      const sa = a.replace(/^0+/, '');
+      const sb = b.replace(/^0+/, '');
+      if (sa && sa === sb) return true;
+    }
+  }
+  return false;
+}
+
+function acquireBarcodeLock(rawBarcode) {
+  const keys = getEquivalentBarcodeCandidates(rawBarcode);
+  if (keys.length === 0) return [];
+  for (const key of keys) {
+    if (inFlightBarcodes.has(key)) {
+      const err = new Error('A product with this barcode is already being saved. Please wait and try again.');
+      err.statusCode = 409;
+      err.code = 'CONCURRENT_DUPLICATE_BARCODE';
+      throw err;
+    }
+  }
+  for (const key of keys) {
+    inFlightBarcodes.add(key);
+  }
+  return keys;
+}
+
+function releaseBarcodeLock(keys = []) {
+  for (const key of keys) {
+    inFlightBarcodes.delete(key);
+  }
+}
+
+function __setMockAdminProductStoreForTests(store) {
+  mockAdminProductStoreForTests = store && typeof store === 'object' ? store : null;
+  invalidateSupabaseCatalogueCache();
+}
+
 let publicSupabaseClient = null;
 let serviceSupabaseClient = null;
 
@@ -1591,100 +1699,633 @@ async function uploadProductImageToSupabase({ barcode, productName = '', origina
   };
 }
 
-async function adminCreateSupabaseProduct(payload = {}) {
+async function mapSupabaseAdminRowToEditProduct(row, client = null) {
+  const mapped = await mapSupabaseRowToProduct(row, null, client);
+  const costRaw = parseNumericPrice(row?.['Cost']);
+  return {
+    ...mapped,
+    barcode: mapped.barcode_ean,
+    product_name: String(row?.['Product Name'] ?? mapped.title ?? '').trim(),
+    brand: String(row?.['Supplier'] ?? '').trim(),
+    supplier: String(row?.['Supplier'] ?? '').trim(),
+    category: String(row?.['Category'] ?? '').trim(),
+    country_of_origin: String(row?.['Country of Origin'] ?? '').trim(),
+    price: mapped.price_ils,
+    cost_ils: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
+    cost: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
+    items_in_stock: mapped.stock_quantity,
+    image_link: row?.['Image Link'] !== null && row?.['Image Link'] !== undefined ? String(row['Image Link']).trim() : ''
+  };
+}
+
+/**
+ * Fetch all raw admin rows from Supabase `"Product lists"` (or active test store)
+ * for authoritative server-side duplicate barcode verification.
+ */
+async function fetchAllAdminProductRows() {
+  if (mockAdminProductStoreForTests && Array.isArray(mockAdminProductStoreForTests.rows)) {
+    return { rows: mockAdminProductStoreForTests.rows, client: null };
+  }
+  if (mockRowsProviderForTests) {
+    const rows = await mockRowsProviderForTests();
+    return { rows: Array.isArray(rows) ? rows : [], client: null };
+  }
+  if (!isSupabaseConfigured()) {
+    return { rows: [], client: null };
+  }
+
+  const client = SUPABASE_SERVICE_ROLE_KEY
+    ? getSupabaseClient({ useServiceRole: true })
+    : getSupabaseClient();
+  const cols = SUPABASE_SERVICE_ROLE_KEY ? ADMIN_PRODUCT_COLUMNS : PUBLIC_PRODUCT_COLUMNS;
+
+  const pageSize = 1000;
+  let from = 0;
+  let allRows = [];
+  while (true) {
+    const { data, error } = await client
+      .from(SUPABASE_PRODUCTS_TABLE)
+      .select(cols)
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      throw new Error(`Supabase barcode verification query failed: ${error.message}`);
+    }
+    if (!data || data.length === 0) break;
+    allRows = allRows.concat(data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+  return { rows: allRows, client };
+}
+
+/**
+ * Prefix-based barcode search against Supabase `"Product lists"` for the Admin Dashboard.
+ * Retrieves ONLY `id`, `"Bar Code"`, and `"Product Name"` (never full rows or images),
+ * preserves leading zeros as strings, sorts ascending, and supports bounded result sets.
+ */
+async function searchAdminSupabaseBarcodesByPrefix(rawPrefix, { limit = 20 } = {}) {
+  const prefix = String(rawPrefix ?? '').replace(/\D/g, '').trim();
+  const safeLimit = Math.min(Math.max(1, parseInt(limit, 10) || 20), 50);
+
+  if (!prefix) {
+    return { prefix: '', results: [], total_matches: 0, has_more: false };
+  }
+
+  const matchesPrefix = (rowBarcode) => {
+    const rawStr = normalizeBarcodeString(rowBarcode);
+    if (!rawStr) return false;
+    if (rawStr.startsWith(prefix)) return true;
+    // Handle legacy numeric/bigint Supabase rows where leading zeros were stripped (e.g. 16229924263 vs 016229924263)
+    if (prefix.startsWith('0') && /^\d+$/.test(rawStr) && rawStr.length < 13) {
+      const pad12 = rawStr.padStart(12, '0');
+      const pad13 = rawStr.padStart(13, '0');
+      if (pad12.startsWith(prefix) || pad13.startsWith(prefix)) return true;
+    }
+    return false;
+  };
+
+  const formatAndSlice = (rows) => {
+    const matched = [];
+    for (const row of rows) {
+      if (!matchesPrefix(row?.['Bar Code'])) continue;
+      const bcStr = normalizeBarcodeString(row['Bar Code']);
+      const displayBarcode =
+        prefix.startsWith('0') && !bcStr.startsWith(prefix) && /^\d+$/.test(bcStr) && bcStr.length < 13
+          ? (bcStr.padStart(12, '0').startsWith(prefix) ? bcStr.padStart(12, '0') : bcStr.padStart(13, '0'))
+          : bcStr;
+      matched.push({
+        id: String(row?.id ?? row?.Id ?? '').trim(),
+        barcode: displayBarcode,
+        product_name: String(row?.['Product Name'] ?? '').trim() || `Product #${row?.id ?? ''}`
+      });
+    }
+    matched.sort((a, b) => a.barcode.localeCompare(b.barcode, 'en', { numeric: false }));
+    const totalMatches = matched.length;
+    return {
+      prefix,
+      results: matched.slice(0, safeLimit),
+      total_matches: totalMatches,
+      has_more: totalMatches > safeLimit
+    };
+  };
+
+  if (mockAdminProductStoreForTests && Array.isArray(mockAdminProductStoreForTests.rows)) {
+    if (mockAdminProductStoreForTests.failNextSearch) {
+      mockAdminProductStoreForTests.failNextSearch = false;
+      const err = new Error('Unable to search the product database. Please try again.');
+      err.statusCode = 502;
+      throw err;
+    }
+    return formatAndSlice(mockAdminProductStoreForTests.rows);
+  }
+
+  if (mockRowsProviderForTests) {
+    const rows = await mockRowsProviderForTests();
+    return formatAndSlice(Array.isArray(rows) ? rows : []);
+  }
+
+  if (!isSupabaseConfigured()) {
+    const err = new Error('Unable to search the product database. Please try again.');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const client = SUPABASE_SERVICE_ROLE_KEY
+    ? getSupabaseClient({ useServiceRole: true })
+    : getSupabaseClient();
+
+  const SEARCH_COLS = 'id, "Bar Code", "Product Name"';
+
+  // Primary path: direct PostgreSQL prefix query (uses index when "Bar Code" is TEXT)
+  const { data: directData, error: directErr } = await client
+    .from(SUPABASE_PRODUCTS_TABLE)
+    .select(SEARCH_COLS)
+    .ilike('"Bar Code"', `${prefix}%`)
+    .order('"Bar Code"', { ascending: true })
+    .limit(safeLimit + 1);
+
+  if (!directErr && Array.isArray(directData)) {
+    const hasMore = directData.length > safeLimit;
+    const sliced = directData.slice(0, safeLimit).map((row) => ({
+      id: String(row?.id ?? '').trim(),
+      barcode: normalizeBarcodeString(row?.['Bar Code']),
+      product_name: String(row?.['Product Name'] ?? '').trim() || `Product #${row?.id ?? ''}`
+    }));
+    sliced.sort((a, b) => a.barcode.localeCompare(b.barcode, 'en', { numeric: false }));
+    return {
+      prefix,
+      results: sliced,
+      total_matches: hasMore ? safeLimit + 1 : sliced.length,
+      has_more: hasMore
+    };
+  }
+
+  // Fallback path when `"Bar Code"` is stored as numeric/bigint in PostgreSQL (PostgREST rejects ILIKE on bigint)
+  const isTypeOpError =
+    directErr &&
+    (directErr.code === '42883' || /operator does not exist|bigint|numeric/i.test(directErr.message || ''));
+
+  if (!isTypeOpError) {
+    console.error(`[Supabase Barcode Search Error] code=${directErr?.code || 'ERR'} message=${directErr?.message}`);
+    const err = new Error('Unable to search the product database. Please try again.');
+    err.statusCode = 502;
+    throw err;
+  }
+
+  // Fetch ONLY the 3 lightweight columns in pages and filter prefix matches
+  const pageSize = 1000;
+  let from = 0;
+  let lightweightRows = [];
+  while (true) {
+    const { data, error } = await client
+      .from(SUPABASE_PRODUCTS_TABLE)
+      .select(SEARCH_COLS)
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      console.error(`[Supabase Barcode Search Fallback Error] code=${error.code || 'ERR'} message=${error.message}`);
+      const err = new Error('Unable to search the product database. Please try again.');
+      err.statusCode = 502;
+      throw err;
+    }
+    if (!data || data.length === 0) break;
+    lightweightRows = lightweightRows.concat(data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return formatAndSlice(lightweightRows);
+}
+
+/**
+ * Fetch all products directly from Supabase `"Product lists"` for the Admin Dashboard
+ * (bypasses short-lived public catalogue cache and includes internal `"Cost"`).
+ */
+async function fetchAdminSupabaseProducts() {
+  const { rows, client } = await fetchAllAdminProductRows();
+  const products = [];
+  for (const row of rows) {
+    products.push(await mapSupabaseAdminRowToEditProduct(row, client));
+  }
+  return products;
+}
+
+/**
+ * Server-side duplicate barcode check against Supabase `"Product lists"`.
+ * Preserves leading zeros as strings and supports UPC-A (12) <-> EAN-13 (13) equivalence.
+ * Optionally excludes `excludeProductId` when editing an existing product.
+ */
+async function findDuplicateSupabaseProductByBarcode(rawBarcode, { excludeProductId = null } = {}) {
+  const normalized = normalizeBarcodeString(rawBarcode);
+  if (!normalized) return null;
+
+  const { rows, client } = await fetchAllAdminProductRows();
+  const excludeStr = excludeProductId !== null && excludeProductId !== undefined ? String(excludeProductId).trim() : null;
+
+  for (const row of rows) {
+    const rowId = row?.id ?? row?.Id;
+    if (excludeStr !== null && rowId !== undefined && rowId !== null && String(rowId).trim() === excludeStr) {
+      continue;
+    }
+    const rowBarcode = row?.['Bar Code'];
+    if (areBarcodesEquivalent(normalized, rowBarcode)) {
+      return mapSupabaseAdminRowToEditProduct(row, client);
+    }
+  }
+  return null;
+}
+
+/**
+ * Retrieve a single product's full admin details (including internal `"Cost"`) from Supabase by ID.
+ */
+async function adminGetSupabaseProductById(id) {
+  const idStr = String(id ?? '').trim();
+  if (!idStr) return null;
+
+  if (mockAdminProductStoreForTests && Array.isArray(mockAdminProductStoreForTests.rows)) {
+    const found = mockAdminProductStoreForTests.rows.find((r) => String(r?.id ?? r?.Id) === idStr);
+    return found ? mapSupabaseAdminRowToEditProduct(found, null) : null;
+  }
+  if (mockRowsProviderForTests) {
+    const rows = await mockRowsProviderForTests();
+    const found = (Array.isArray(rows) ? rows : []).find((r) => String(r?.id ?? r?.Id) === idStr);
+    return found ? mapSupabaseAdminRowToEditProduct(found, null) : null;
+  }
+
   if (!isSupabaseConfigured()) {
     throw new Error('Supabase is not configured.');
   }
 
-  const barcode = String(payload.barcode || payload.barcode_ean || '').replace(/[\s-]+/g, '').trim();
-  const productName = String(payload.product_name || payload.title || '').trim();
-  if (!productName) {
-    throw new Error('Product Name is required.');
-  }
+  const client = SUPABASE_SERVICE_ROLE_KEY
+    ? getSupabaseClient({ useServiceRole: true })
+    : getSupabaseClient();
+  const cols = SUPABASE_SERVICE_ROLE_KEY ? ADMIN_PRODUCT_COLUMNS : PUBLIC_PRODUCT_COLUMNS;
+  const idVal = /^\d+$/.test(idStr) ? Number(idStr) : idStr;
 
-  let finalImageLink = String(payload.image_link || payload.primary_image_url || '').trim() || null;
-
-  // If an image file (dataUrl) was submitted with the form, upload it to Supabase Storage first
-  if (payload.image_data_url) {
-    const uploaded = await uploadProductImageToSupabase({
-      barcode: barcode || String(Date.now()),
-      productName,
-      originalFileName: payload.image_file_name || '',
-      dataUrl: payload.image_data_url
-    });
-    finalImageLink = uploaded.publicUrl;
-  }
-
-  if (!SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error(
-      'SUPABASE_SERVICE_ROLE_KEY is not loaded on the server. Set SUPABASE_SERVICE_ROLE_KEY in Website/.env (without duplicate empty lines) and restart the server.'
-    );
-  }
-  const writeSb = getSupabaseClient({ useServiceRole: true });
-  const rawCategory = String(payload.category || payload.category_slug || '').trim();
-  const categoryLabel = CATEGORY_SLUG_TO_LABEL[rawCategory] || rawCategory || 'Pantry';
-  const rawCountry = String(payload.country_of_origin || payload.region_slug || '').trim();
-  const countryLabel = REGION_SLUG_TO_COUNTRY_LABEL[rawCountry] || rawCountry || 'India';
-  const priceVal = Number(payload.price ?? payload.price_ils ?? 0);
-  const costVal =
-    payload.cost !== undefined && payload.cost !== '' && payload.cost !== null ? Number(payload.cost) : null;
-  const stockVal = Math.max(0, parseInt(payload.items_in_stock ?? payload.stock_quantity ?? 0, 10));
-
-  const insertRow = {
-    'Bar Code': barcode || null,
-    'Product Name': productName,
-    Category: categoryLabel,
-    'Country of Origin': countryLabel,
-    Supplier: String(payload.brand || payload.supplier || payload.vendor_brand || 'Dinu Market').trim(),
-    Price: Number.isFinite(priceVal) ? Number(priceVal.toFixed(2)) : 0,
-    Cost: costVal !== null && Number.isFinite(costVal) ? Number(costVal.toFixed(2)) : null,
-    'Items in Stock': Number.isFinite(stockVal) ? stockVal : 0,
-    'Items Sold': 0,
-    'Image Link': finalImageLink,
-    Ingredients: String(payload.ingredients || payload.description || '').trim() || null
-  };
-
-  const { data, error } = await writeSb
+  const { data, error } = await client
     .from(SUPABASE_PRODUCTS_TABLE)
-    .insert(insertRow)
-    .select(PUBLIC_PRODUCT_COLUMNS)
-    .single();
-
-  if (error) {
-    throw new Error(
-      `Supabase insert failed: ${error.message}. If RLS is blocking inserts, add SUPABASE_SERVICE_ROLE_KEY in Website/.env.`
-    );
-  }
-  invalidateSupabaseCatalogueCache();
-  return mapSupabaseRowToProduct(data, null, writeSb);
-}
-
-async function adminUpdateSupabaseProduct(id, payload = {}) {
-  if (!SUPABASE_SERVICE_ROLE_KEY || !isSupabaseConfigured()) {
-    throw new Error(
-      'Direct catalogue updates from the website Admin Dashboard require SUPABASE_SERVICE_ROLE_KEY on the server. Edit rows directly in Supabase "Product lists" or set SUPABASE_SERVICE_ROLE_KEY.'
-    );
-  }
-  const adminSb = getSupabaseClient({ useServiceRole: true });
-  const idVal = /^\d+$/.test(String(id)) ? Number(id) : id;
-  const patch = {};
-  if (payload.title !== undefined) patch['Product Name'] = payload.title;
-  if (payload.price_ils !== undefined) patch['Price'] = Math.max(0, Number(payload.price_ils));
-  if (payload.stock_quantity !== undefined) patch['Items in Stock'] = Math.max(0, parseInt(payload.stock_quantity, 10));
-  if (payload.status === 'archived') patch['Items in Stock'] = 0;
-
-  const { data, error } = await adminSb
-    .from(SUPABASE_PRODUCTS_TABLE)
-    .update(patch)
+    .select(cols)
     .eq('id', idVal)
-    .select(PUBLIC_PRODUCT_COLUMNS)
     .maybeSingle();
 
   if (error) {
-    throw new Error(`Supabase update failed: ${error.message}`);
+    throw new Error(`Supabase product lookup failed: ${error.message}`);
   }
-  invalidateSupabaseCatalogueCache();
-  return data ? mapSupabaseRowToProduct(data, null, adminSb) : null;
+  if (!data) return null;
+  return mapSupabaseAdminRowToEditProduct(data, client);
+}
+
+async function adminCreateSupabaseProduct(payload = {}) {
+  const barcode = normalizeBarcodeString(payload.barcode || payload.barcode_ean || '');
+  const productName = String(payload.product_name || payload.title || '').trim();
+  if (!productName) {
+    const err = new Error('Product Name is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const lockKeys = acquireBarcodeLock(barcode);
+  try {
+    // Authoritative server-side duplicate check immediately before upload/insert
+    if (barcode) {
+      const existing = await findDuplicateSupabaseProductByBarcode(barcode);
+      if (existing) {
+        const err = new Error('A product with this barcode already exists in the product database.');
+        err.statusCode = 409;
+        err.code = 'DUPLICATE_BARCODE';
+        err.existing_product = existing;
+        throw err;
+      }
+    }
+
+    const rawCategory = String(payload.category || payload.category_slug || '').trim();
+    const categoryLabel = CATEGORY_SLUG_TO_LABEL[rawCategory] || rawCategory || 'Pantry';
+    const rawCountry = String(payload.country_of_origin || payload.region_slug || '').trim();
+    const countryLabel = REGION_SLUG_TO_COUNTRY_LABEL[rawCountry] || rawCountry || 'India';
+    const priceVal = Number(payload.price ?? payload.price_ils ?? 0);
+    const costVal =
+      payload.cost !== undefined && payload.cost !== '' && payload.cost !== null ? Number(payload.cost) : null;
+    const stockVal = Math.max(0, parseInt(payload.items_in_stock ?? payload.stock_quantity ?? 0, 10));
+
+    let finalImageLink = String(payload.image_link || payload.primary_image_url || '').trim() || null;
+
+    if (mockAdminProductStoreForTests && Array.isArray(mockAdminProductStoreForTests.rows)) {
+      if (typeof mockAdminProductStoreForTests.delayMs === 'number' && mockAdminProductStoreForTests.delayMs > 0) {
+        await new Promise((r) => setTimeout(r, mockAdminProductStoreForTests.delayMs));
+      }
+      if (payload.image_data_url) {
+        finalImageLink = `https://mock-storage.local/Product%20Images/${encodeURIComponent(productName)}-${encodeURIComponent(barcode || 'img')}.png`;
+        if (typeof mockAdminProductStoreForTests.onImageUpload === 'function') {
+          mockAdminProductStoreForTests.onImageUpload({ barcode, productName, image_data_url: payload.image_data_url });
+        }
+      }
+      const nextId =
+        mockAdminProductStoreForTests.rows.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0) + 1;
+      const newRow = {
+        id: nextId,
+        'Bar Code': barcode || null,
+        'Product Name': productName,
+        Category: categoryLabel,
+        'Country of Origin': countryLabel,
+        Supplier: String(payload.brand || payload.supplier || payload.vendor_brand || 'Dinu Market').trim(),
+        Price: Number.isFinite(priceVal) ? Number(priceVal.toFixed(2)) : 0,
+        Cost: costVal !== null && Number.isFinite(costVal) ? Number(costVal.toFixed(2)) : null,
+        'Items in Stock': Number.isFinite(stockVal) ? stockVal : 0,
+        'Items Sold': 0,
+        'Image Link': finalImageLink,
+        Ingredients: String(payload.ingredients || payload.description || '').trim() || null
+      };
+      mockAdminProductStoreForTests.rows.push(newRow);
+      invalidateSupabaseCatalogueCache();
+      return mapSupabaseAdminRowToEditProduct(newRow, null);
+    }
+
+    if (!isSupabaseConfigured()) {
+      throw new Error('Supabase is not configured.');
+    }
+
+    // If an image file (dataUrl) was submitted with the form, upload it to Supabase Storage first
+    if (payload.image_data_url) {
+      const uploaded = await uploadProductImageToSupabase({
+        barcode: barcode || String(Date.now()),
+        productName,
+        originalFileName: payload.image_file_name || '',
+        dataUrl: payload.image_data_url
+      });
+      finalImageLink = uploaded.publicUrl;
+    }
+
+    if (!SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error(
+        'SUPABASE_SERVICE_ROLE_KEY is not loaded on the server. Set SUPABASE_SERVICE_ROLE_KEY in Website/.env (without duplicate empty lines) and restart the server.'
+      );
+    }
+    const writeSb = getSupabaseClient({ useServiceRole: true });
+
+    const insertRow = {
+      'Bar Code': barcode || null,
+      'Product Name': productName,
+      Category: categoryLabel,
+      'Country of Origin': countryLabel,
+      Supplier: String(payload.brand || payload.supplier || payload.vendor_brand || 'Dinu Market').trim(),
+      Price: Number.isFinite(priceVal) ? Number(priceVal.toFixed(2)) : 0,
+      Cost: costVal !== null && Number.isFinite(costVal) ? Number(costVal.toFixed(2)) : null,
+      'Items in Stock': Number.isFinite(stockVal) ? stockVal : 0,
+      'Items Sold': 0,
+      'Image Link': finalImageLink,
+      Ingredients: String(payload.ingredients || payload.description || '').trim() || null
+    };
+
+    const { data, error } = await writeSb
+      .from(SUPABASE_PRODUCTS_TABLE)
+      .insert(insertRow)
+      .select(ADMIN_PRODUCT_COLUMNS)
+      .single();
+
+    if (error) {
+      if (error.code === '23505' || /duplicate key/i.test(error.message || '')) {
+        const dupErr = new Error('A product with this barcode already exists in the product database.');
+        dupErr.statusCode = 409;
+        dupErr.code = 'DUPLICATE_BARCODE';
+        throw dupErr;
+      }
+      throw new Error(
+        `Supabase insert failed: ${error.message}. If RLS is blocking inserts, add SUPABASE_SERVICE_ROLE_KEY in Website/.env.`
+      );
+    }
+    invalidateSupabaseCatalogueCache();
+    return mapSupabaseAdminRowToEditProduct(data, writeSb);
+  } finally {
+    releaseBarcodeLock(lockKeys);
+  }
+}
+
+async function adminUpdateSupabaseProduct(id, payload = {}) {
+  const idStr = String(id ?? '').trim();
+  if (!idStr) {
+    const err = new Error('Product ID is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const hasBarcodeUpdate = payload.barcode !== undefined || payload.barcode_ean !== undefined;
+  const nextBarcode = hasBarcodeUpdate ? normalizeBarcodeString(payload.barcode ?? payload.barcode_ean ?? '') : '';
+
+  const lockKeys = hasBarcodeUpdate && nextBarcode ? acquireBarcodeLock(nextBarcode) : [];
+  try {
+    // Load existing record first so we never create a new row and can preserve untouched image/fields
+    const existingRecord = await adminGetSupabaseProductById(idStr);
+    if (!existingRecord) {
+      const err = new Error('Product not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    // Validate barcode uniqueness against all OTHER products (excluding the product being edited)
+    if (hasBarcodeUpdate && nextBarcode) {
+      const conflict = await findDuplicateSupabaseProductByBarcode(nextBarcode, { excludeProductId: idStr });
+      if (conflict) {
+        const err = new Error('This barcode is already assigned to another product. Please enter a unique barcode.');
+        err.statusCode = 409;
+        err.code = 'DUPLICATE_BARCODE';
+        err.existing_product = conflict;
+        throw err;
+      }
+    }
+
+    const patch = {};
+    if (hasBarcodeUpdate) {
+      if (!nextBarcode) {
+        const err = new Error('Barcode is required.');
+        err.statusCode = 400;
+        throw err;
+      }
+      patch['Bar Code'] = nextBarcode;
+    }
+
+    if (payload.product_name !== undefined || payload.title !== undefined) {
+      const nextName = String(payload.product_name ?? payload.title ?? '').trim();
+      if (!nextName) {
+        const err = new Error('Product Name is required.');
+        err.statusCode = 400;
+        throw err;
+      }
+      patch['Product Name'] = nextName;
+    }
+
+    if (payload.category !== undefined || payload.category_slug !== undefined) {
+      const rawCat = String(payload.category ?? payload.category_slug ?? '').trim();
+      if (rawCat) {
+        patch.Category = CATEGORY_SLUG_TO_LABEL[rawCat] || rawCat;
+      }
+    }
+
+    if (payload.country_of_origin !== undefined || payload.region_slug !== undefined) {
+      const rawCountry = String(payload.country_of_origin ?? payload.region_slug ?? '').trim();
+      if (rawCountry) {
+        patch['Country of Origin'] = REGION_SLUG_TO_COUNTRY_LABEL[rawCountry] || rawCountry;
+      }
+    }
+
+    if (payload.brand !== undefined || payload.supplier !== undefined || payload.vendor_brand !== undefined) {
+      patch.Supplier = String(payload.brand ?? payload.supplier ?? payload.vendor_brand ?? '').trim();
+    }
+
+    if (payload.price !== undefined || payload.price_ils !== undefined) {
+      const rawPrice = payload.price ?? payload.price_ils;
+      const priceVal = rawPrice === '' || rawPrice === null ? NaN : Number(rawPrice);
+      if (!Number.isFinite(priceVal) || priceVal < 0) {
+        const err = new Error('Price must be a valid non-negative number.');
+        err.statusCode = 400;
+        throw err;
+      }
+      patch.Price = Number(priceVal.toFixed(2));
+    }
+
+    if (payload.cost !== undefined || payload.cost_ils !== undefined) {
+      const rawCost = payload.cost !== undefined ? payload.cost : payload.cost_ils;
+      if (rawCost === '' || rawCost === null) {
+        patch.Cost = null;
+      } else {
+        const costVal = Number(rawCost);
+        if (!Number.isFinite(costVal) || costVal < 0) {
+          const err = new Error('Cost must be a valid non-negative number.');
+          err.statusCode = 400;
+          throw err;
+        }
+        patch.Cost = Number(costVal.toFixed(2));
+      }
+    }
+
+    if (payload.items_in_stock !== undefined || payload.stock_quantity !== undefined) {
+      const rawStock = payload.items_in_stock ?? payload.stock_quantity;
+      const stockNum = rawStock === '' || rawStock === null ? NaN : Number(rawStock);
+      if (!Number.isFinite(stockNum) || !Number.isInteger(stockNum) || stockNum < 0) {
+        const err = new Error('Items in stock must be a valid non-negative integer.');
+        err.statusCode = 400;
+        throw err;
+      }
+      patch['Items in Stock'] = stockNum;
+    }
+
+    if (payload.status === 'archived') {
+      patch['Items in Stock'] = 0;
+    }
+
+    if (payload.ingredients !== undefined) {
+      patch.Ingredients = String(payload.ingredients || '').trim() || null;
+    }
+
+    // Image handling: replace only when a new file is uploaded, clear only if explicitly removed, otherwise preserve
+    const effectiveBarcode = nextBarcode || existingRecord.barcode_ean || idStr;
+    const effectiveName = patch['Product Name'] || existingRecord.product_name || existingRecord.title;
+
+    if (mockAdminProductStoreForTests && Array.isArray(mockAdminProductStoreForTests.rows)) {
+      if (typeof mockAdminProductStoreForTests.delayMs === 'number' && mockAdminProductStoreForTests.delayMs > 0) {
+        await new Promise((r) => setTimeout(r, mockAdminProductStoreForTests.delayMs));
+      }
+      if (mockAdminProductStoreForTests.failNextUpdate) {
+        mockAdminProductStoreForTests.failNextUpdate = false;
+        const dbErr = new Error('Simulated Supabase connection failure.');
+        dbErr.statusCode = 502;
+        throw dbErr;
+      }
+      if (payload.image_data_url) {
+        patch['Image Link'] = `https://mock-storage.local/Product%20Images/${encodeURIComponent(effectiveName)}-${encodeURIComponent(effectiveBarcode)}.png`;
+        if (typeof mockAdminProductStoreForTests.onImageUpload === 'function') {
+          mockAdminProductStoreForTests.onImageUpload({
+            barcode: effectiveBarcode,
+            productName: effectiveName,
+            image_data_url: payload.image_data_url
+          });
+        }
+      } else if (payload.remove_image === true) {
+        patch['Image Link'] = null;
+      } else if (payload.image_link !== undefined && String(payload.image_link).trim() !== existingRecord.image_link) {
+        patch['Image Link'] = String(payload.image_link).trim() || null;
+      }
+
+      if (Object.keys(patch).length === 0) {
+        const err = new Error('No modified fields provided to update.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const idx = mockAdminProductStoreForTests.rows.findIndex((r) => String(r?.id ?? r?.Id) === idStr);
+      if (idx === -1) {
+        const err = new Error('Product not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (typeof mockAdminProductStoreForTests.onUpdatePatch === 'function') {
+        mockAdminProductStoreForTests.onUpdatePatch({ id: idStr, patch: { ...patch } });
+      }
+      mockAdminProductStoreForTests.rows[idx] = {
+        ...mockAdminProductStoreForTests.rows[idx],
+        ...patch
+      };
+      invalidateSupabaseCatalogueCache();
+      return mapSupabaseAdminRowToEditProduct(mockAdminProductStoreForTests.rows[idx], null);
+    }
+
+    if (!SUPABASE_SERVICE_ROLE_KEY || !isSupabaseConfigured()) {
+      const err = new Error(
+        'Direct catalogue updates from the website Admin Dashboard require SUPABASE_SERVICE_ROLE_KEY on the server.'
+      );
+      err.statusCode = 503;
+      throw err;
+    }
+
+    if (payload.image_data_url) {
+      const uploaded = await uploadProductImageToSupabase({
+        barcode: effectiveBarcode,
+        productName: effectiveName,
+        originalFileName: payload.image_file_name || '',
+        dataUrl: payload.image_data_url
+      });
+      patch['Image Link'] = uploaded.publicUrl;
+    } else if (payload.remove_image === true) {
+      patch['Image Link'] = null;
+    } else if (payload.image_link !== undefined && String(payload.image_link).trim() !== existingRecord.image_link) {
+      patch['Image Link'] = String(payload.image_link).trim() || null;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      const err = new Error('No modified fields provided to update.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const adminSb = getSupabaseClient({ useServiceRole: true });
+    const idVal = /^\d+$/.test(idStr) ? Number(idStr) : idStr;
+
+    const { data, error } = await adminSb
+      .from(SUPABASE_PRODUCTS_TABLE)
+      .update(patch)
+      .eq('id', idVal)
+      .select(ADMIN_PRODUCT_COLUMNS)
+      .maybeSingle();
+
+    if (error) {
+      if (error.code === '23505' || /duplicate key/i.test(error.message || '')) {
+        const dupErr = new Error('This barcode is already assigned to another product. Please enter a unique barcode.');
+        dupErr.statusCode = 409;
+        dupErr.code = 'DUPLICATE_BARCODE';
+        throw dupErr;
+      }
+      console.error(`[Supabase Update Error] productId=${idStr} code=${error.code || 'ERR'} message=${error.message}`);
+      const dbErr = new Error(`Failed to update product. Please try again. (${error.message})`);
+      dbErr.statusCode = 502;
+      throw dbErr;
+    }
+    invalidateSupabaseCatalogueCache();
+    return data ? mapSupabaseAdminRowToEditProduct(data, adminSb) : null;
+  } finally {
+    releaseBarcodeLock(lockKeys);
+  }
 }
 
 async function adminDeleteSupabaseProduct(id) {
@@ -1727,10 +2368,18 @@ module.exports = {
   deductSupabaseStockAfterOrder,
   invalidateSupabaseCatalogueCache,
   lookupProductByBarcode,
+  normalizeBarcodeString,
+  getEquivalentBarcodeCandidates,
+  areBarcodesEquivalent,
+  findDuplicateSupabaseProductByBarcode,
+  searchAdminSupabaseBarcodesByPrefix,
+  fetchAdminSupabaseProducts,
+  adminGetSupabaseProductById,
   uploadProductImageToSupabase,
   adminCreateSupabaseProduct,
   adminUpdateSupabaseProduct,
   adminDeleteSupabaseProduct,
   __setMockRowsProviderForTests,
-  __setMockBarcodeLookupProviderForTests
+  __setMockBarcodeLookupProviderForTests,
+  __setMockAdminProductStoreForTests
 };

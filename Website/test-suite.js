@@ -350,7 +350,7 @@ async function runTests() {
   // Verify Admin Barcode Lookup (invalid & valid barcode verification)
   global.__USE_MOCK_BARCODE_IN_TESTS = true;
   __setMockBarcodeLookupProviderForTests(async (bc) => {
-    if (bc === '8850206221110') {
+    if (bc === '8850206999999') {
       return {
         found: true,
         source: 'mock',
@@ -372,8 +372,12 @@ async function runTests() {
   assert.strictEqual(badBarcodeRes.status, 404, 'Unknown barcode must return 404');
   assert.strictEqual(badBarcodeRes.data.error, 'Re-enter the barcode');
 
-  const okBarcodeRes = await invokeServer('/api/admin/barcode-lookup?barcode=8850206221110');
-  assert.strictEqual(okBarcodeRes.status, 200, 'Valid barcode must return 200');
+  const dupBarcodeRes = await invokeServer('/api/admin/barcode-lookup?barcode=8850206221110');
+  assert.strictEqual(dupBarcodeRes.status, 200, 'Existing barcode must return 200 duplicate payload');
+  assert.strictEqual(dupBarcodeRes.data.duplicate, true, 'Existing barcode must be flagged as duplicate before external lookup');
+
+  const okBarcodeRes = await invokeServer('/api/admin/barcode-lookup?barcode=8850206999999');
+  assert.strictEqual(okBarcodeRes.status, 200, 'Valid new barcode must return 200');
   assert.strictEqual(okBarcodeRes.data.product.country_of_origin, 'Thailand');
   assert.strictEqual(okBarcodeRes.data.product.supplier, 'Healthy Boy');
   __setMockBarcodeLookupProviderForTests(null);
