@@ -4358,7 +4358,11 @@ const app = {
   selectAdminProductRow(productId) {
     const nextId = String(productId || '').trim();
     if (!nextId) return;
-    state.adminSelectedProductId = nextId;
+    if (String(state.adminSelectedProductId || '') === nextId) {
+      state.adminSelectedProductId = null;
+    } else {
+      state.adminSelectedProductId = nextId;
+    }
     this.renderAdminViewFromData(state.adminData);
   },
 
@@ -5720,7 +5724,7 @@ const app = {
                         name="adminSelectedProduct"
                         aria-label="Select ${escapeHtml(dispTitle)}"
                         ${isSelected ? 'checked' : ''}
-                        onchange="app.selectAdminProductRow('${escapeHtml(rowId)}')"
+                        onclick="event.stopPropagation(); app.selectAdminProductRow('${escapeHtml(rowId)}')"
                       />
                     </td>
                     <td dir="ltr"><code>${escapeHtml(dispBarcode || rowId)}</code></td>
