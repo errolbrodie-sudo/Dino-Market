@@ -5476,7 +5476,7 @@ const app = {
         <!-- Area 1 (Stationary): Section Heading -->
         <div class="admin-catalogue-stationary-top">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-            <h3 style="margin:0;">${isHe ? `ניהול קטלוג, מחירים, מבצעים ומלאי (${data.products.length} מוצרים)` : `Catalogue, Pricing, Promotions &amp; Inventory Management (${data.products.length} Products)`}</h3>
+            <h3 style="margin:0;">${isHe ? 'ניהול קטלוג, מחירים, מבצעים ומלאי' : 'Catalog, Pricing, Promotions &amp; Inventory Management'}</h3>
             <div style="display:flex;gap:8px;align-items:center;">
               <label class="btn-outline" style="padding:6px 12px;font-size:0.8rem;cursor:pointer;">
                 ${isHe ? 'ייבוא CSV מרוכז' : 'Bulk CSV Import'}
@@ -5953,10 +5953,10 @@ const app = {
                 <th>${isHe ? 'ברקוד' : 'Barcode'}</th>
                 <th>${isHe ? 'שם המוצר' : 'Product Name'}</th>
                 <th>${isHe ? 'ארץ מקור' : 'Country of Origin'}</th>
-                <th>${isHe ? 'מחיר (₪)' : 'Price (₪)'}</th>
-                <th>${isHe ? 'מחיר מיוחד' : 'Special Price'}</th>
-                <th>${isHe ? 'עלות (₪)' : 'Cost (₪)'}</th>
-                <th>${isHe ? 'מלאי' : 'Items in Stock'}</th>
+                <th style="text-align:center;">${isHe ? 'מחיר (₪)' : 'Price (₪)'}</th>
+                <th style="text-align:center;">${isHe ? 'מחיר מיוחד (₪)' : 'Special Price (₪)'}</th>
+                <th style="text-align:center;">${isHe ? 'עלות (₪)' : 'Cost (₪)'}</th>
+                <th style="text-align:center;">${isHe ? 'מלאי' : 'Items in Stock'}</th>
                 <th>${isHe ? 'פעולות' : 'Actions'}</th>
               </tr>
             </thead>
@@ -6016,7 +6016,7 @@ const app = {
                       <div id="admRowErr_${escapeHtml(rowId)}" style="font-size:0.74rem;color:var(--brand-red);margin-top:3px;${rowErr ? '' : 'display:none;'}">${escapeHtml(rowErr)}</div>
                     </td>
                     <td>${escapeHtml(dispOrigin)}</td>
-                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
                       <input
                         type="number"
                         step="0.01"
@@ -6027,10 +6027,10 @@ const app = {
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'price_ils', this.value)"
                         onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'price_ils', this)"
-                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;"
                       />
                     </td>
-                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
                       <input
                         type="number"
                         step="0.01"
@@ -6043,10 +6043,10 @@ const app = {
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'special_price_ils', this.value)"
                         onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'special_price_ils', this)"
-                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;${specialPriceVal ? 'border-color:var(--dm-chili);color:var(--dm-chili);font-weight:700;' : ''}"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;${specialPriceVal ? 'border-color:var(--dm-chili);color:var(--dm-chili);font-weight:700;' : ''}"
                       />
                     </td>
-                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
                       <input
                         type="number"
                         step="0.01"
@@ -6057,10 +6057,10 @@ const app = {
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'cost_ils', this.value)"
                         onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'cost_ils', this)"
-                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;"
                       />
                     </td>
-                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
                       <input
                         type="number"
                         step="1"
@@ -6071,7 +6071,7 @@ const app = {
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'stock_quantity', this.value)"
                         onblur="app.formatAdminRowFieldInteger('${escapeHtml(rowId)}', 'stock_quantity', this)"
-                        style="width:68px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                        style="width:68px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;"
                       />
                     </td>
                     <td style="vertical-align:middle;" onclick="event.stopPropagation()">

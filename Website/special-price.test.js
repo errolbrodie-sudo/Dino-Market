@@ -153,7 +153,7 @@ test('2. Admin UI has exact 9 columns in order with Special Price immediately af
     'Product Name',
     'Country of Origin',
     'Price (₪)',
-    'Special Price',
+    'Special Price (₪)',
     'Cost (₪)',
     'Items in Stock',
     'Actions'
