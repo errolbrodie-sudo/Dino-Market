@@ -81,6 +81,7 @@ const PUBLIC_PRODUCT_COLUMNS = [
   '"Country of Origin"',
   '"Supplier"',
   '"Price"',
+  '"Special Price"',
   '"Items in Stock"',
   '"Items Sold"',
   '"Image Link"',
@@ -99,6 +100,7 @@ const ADMIN_PRODUCT_COLUMNS = [
   '"Country of Origin"',
   '"Supplier"',
   '"Price"',
+  '"Special Price"',
   '"Cost"',
   '"Items in Stock"',
   '"Items Sold"',
@@ -520,8 +522,42 @@ function parseNumericPrice(rawPrice) {
   if (typeof rawPrice === 'number' && Number.isFinite(rawPrice)) return Number(rawPrice.toFixed(2));
   if (rawPrice === null || rawPrice === undefined) return NaN;
   const cleaned = String(rawPrice).replace(/[^0-9.-]/g, '');
+  if (!cleaned) return NaN;
   const parsed = parseFloat(cleaned);
   return Number.isFinite(parsed) ? Number(parsed.toFixed(2)) : NaN;
+}
+
+/**
+ * Single centralized reusable pricing function (Rules 1 & 2):
+ * - If Special Price is a valid positive numerical value (> 0), it overrides regular Price
+ *   as the effective selling price.
+ * - If Special Price is NULL, empty, zero, negative, or invalid, regular Price is used.
+ * - Strikethrough / savings indicators (`compareAtPrice`, `discountPercent`) are ONLY set
+ *   when Special Price is strictly lower than regular Price (never misleading when >= regular).
+ */
+function resolveEffectivePricing(rawRegularPrice, rawSpecialPrice) {
+  const parsedReg = parseNumericPrice(rawRegularPrice);
+  const regularPrice = Number.isFinite(parsedReg) && parsedReg >= 0 ? Number(parsedReg.toFixed(2)) : 0;
+
+  const parsedSpecial = parseNumericPrice(rawSpecialPrice);
+  const hasValidSpecial = Number.isFinite(parsedSpecial) && parsedSpecial > 0;
+  const specialPrice = hasValidSpecial ? Number(parsedSpecial.toFixed(2)) : null;
+
+  const effectivePrice = hasValidSpecial ? specialPrice : regularPrice;
+  const hasGenuineDiscount = hasValidSpecial && regularPrice > 0 && specialPrice < regularPrice;
+  const compareAtPrice = hasGenuineDiscount ? regularPrice : null;
+  const discountPercent = hasGenuineDiscount
+    ? Math.max(1, Math.round(((regularPrice - specialPrice) / regularPrice) * 100))
+    : 0;
+
+  return {
+    regularPrice,
+    specialPrice,
+    hasSpecialPrice: hasValidSpecial,
+    effectivePrice,
+    compareAtPrice,
+    discountPercent
+  };
 }
 
 function slugifyProduct(title, id) {
@@ -548,9 +584,11 @@ async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
   const rawImageLink = row?.['Image Link'];
 
   const priceIls = parseNumericPrice(row?.['Price']);
-  const stockQtyRaw = row?.['Items in Stock'];
-  const stockQuantity = stockQtyRaw !== null && stockQtyRaw !== undefined && !Number.isNaN(Number(stockQtyRaw))
-    ? Math.max(0, Math.floor(Number(stockQtyRaw)))
+  const rawSpecialPrice = row?.['Special Price'] !== undefined ? row['Special Price'] : row?.['Special Price (₪)'];
+  const pricing = resolveEffectivePricing(row?.['Price'], rawSpecialPrice);
+  const stockQtyRaw = parseNumericPrice(row?.['Items in Stock']);
+  const stockQuantity = Number.isFinite(stockQtyRaw) && stockQtyRaw >= 0
+    ? Math.round(stockQtyRaw)
     : 0;
   const soldRaw = row?.['Items Sold'];
   const salesCount = soldRaw !== null && soldRaw !== undefined && !Number.isNaN(Number(soldRaw))
@@ -603,7 +641,7 @@ async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
     }
   }
 
-  const safePrice = Number.isFinite(priceIls) && priceIls >= 0 ? priceIls : 0;
+  const safePrice = pricing.effectivePrice;
   const weightRatio = netWeightGrams > 0 ? 100 / netWeightGrams : 1;
   const pricePer100 = Number((safePrice * weightRatio).toFixed(2));
   const title = rawTitle || `Product #${id}`;
@@ -641,10 +679,13 @@ async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
     },
     storage_instructions: 'Store in a cool, dry place away from direct sunlight.',
     importer_israel: rawSupplier || 'Dinu Market Imports, Israel',
-    price_ils: safePrice,
+    price_ils: pricing.effectivePrice,
+    regular_price_ils: pricing.regularPrice,
+    special_price_ils: pricing.specialPrice,
+    has_special_price: pricing.hasSpecialPrice,
     price_per_100_ils: pricePer100,
-    compare_at_price_ils: null,
-    discount_percent: 0,
+    compare_at_price_ils: pricing.compareAtPrice,
+    discount_percent: pricing.discountPercent,
     size_label: sizeLabel || `${netWeightGrams}${unitMeasureType === '100ml' ? ' ml' : 'g'}`,
     net_weight_grams: netWeightGrams,
     unit_measure_type: unitMeasureType,
@@ -1710,7 +1751,10 @@ async function mapSupabaseAdminRowToEditProduct(row, client = null) {
     supplier: String(row?.['Supplier'] ?? '').trim(),
     category: String(row?.['Category'] ?? '').trim(),
     country_of_origin: String(row?.['Country of Origin'] ?? '').trim(),
-    price: mapped.price_ils,
+    price: mapped.regular_price_ils,
+    regular_price_ils: mapped.regular_price_ils,
+    special_price_ils: mapped.special_price_ils,
+    has_special_price: mapped.has_special_price,
     cost_ils: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
     cost: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
     items_in_stock: mapped.stock_quantity,
@@ -2007,8 +2051,11 @@ async function adminCreateSupabaseProduct(payload = {}) {
     const countryLabel = REGION_SLUG_TO_COUNTRY_LABEL[rawCountry] || rawCountry || 'India';
     const priceVal = Number(payload.price ?? payload.price_ils ?? 0);
     const costVal =
-      payload.cost !== undefined && payload.cost !== '' && payload.cost !== null ? Number(payload.cost) : null;
-    const stockVal = Math.max(0, parseInt(payload.items_in_stock ?? payload.stock_quantity ?? 0, 10));
+      payload.cost !== undefined && payload.cost !== '' && payload.cost !== null ? Number(payload.cost) : 0;
+    const stockVal = Number(payload.items_in_stock ?? payload.stock_quantity ?? 0);
+    const priceFixed = Number.isFinite(priceVal) && priceVal >= 0 ? priceVal.toFixed(2) : '0.00';
+    const costFixed = Number.isFinite(costVal) && costVal >= 0 ? costVal.toFixed(2) : '0.00';
+    const stockInt = Number.isFinite(stockVal) && stockVal >= 0 ? Math.round(stockVal) : 0;
 
     let finalImageLink = String(payload.image_link || payload.primary_image_url || '').trim() || null;
 
@@ -2031,9 +2078,9 @@ async function adminCreateSupabaseProduct(payload = {}) {
         Category: categoryLabel,
         'Country of Origin': countryLabel,
         Supplier: String(payload.brand || payload.supplier || payload.vendor_brand || 'Dinu Market').trim(),
-        Price: Number.isFinite(priceVal) ? Number(priceVal.toFixed(2)) : 0,
-        Cost: costVal !== null && Number.isFinite(costVal) ? Number(costVal.toFixed(2)) : null,
-        'Items in Stock': Number.isFinite(stockVal) ? stockVal : 0,
+        Price: priceFixed,
+        Cost: costFixed,
+        'Items in Stock': stockInt,
         'Items Sold': 0,
         'Image Link': finalImageLink,
         Ingredients: String(payload.ingredients || payload.description || '').trim() || null
@@ -2071,19 +2118,34 @@ async function adminCreateSupabaseProduct(payload = {}) {
       Category: categoryLabel,
       'Country of Origin': countryLabel,
       Supplier: String(payload.brand || payload.supplier || payload.vendor_brand || 'Dinu Market').trim(),
-      Price: Number.isFinite(priceVal) ? Number(priceVal.toFixed(2)) : 0,
-      Cost: costVal !== null && Number.isFinite(costVal) ? Number(costVal.toFixed(2)) : null,
-      'Items in Stock': Number.isFinite(stockVal) ? stockVal : 0,
+      Price: priceFixed,
+      Cost: costFixed,
+      'Items in Stock': stockInt,
       'Items Sold': 0,
       'Image Link': finalImageLink,
       Ingredients: String(payload.ingredients || payload.description || '').trim() || null
     };
 
-    const { data, error } = await writeSb
+    let { data, error } = await writeSb
       .from(SUPABASE_PRODUCTS_TABLE)
       .insert(insertRow)
       .select(ADMIN_PRODUCT_COLUMNS)
       .single();
+
+    // Compatibility fallback if `"Items in Stock"` is still integer/bigint in Supabase before running migration 004
+    if (error && (error.code === '22P02' || /invalid input syntax for type (integer|bigint)/i.test(error.message || ''))) {
+      const retryRow = {
+        ...insertRow,
+        'Items in Stock': stockInt
+      };
+      const retry = await writeSb
+        .from(SUPABASE_PRODUCTS_TABLE)
+        .insert(retryRow)
+        .select(ADMIN_PRODUCT_COLUMNS)
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       if (error.code === '23505' || /duplicate key/i.test(error.message || '')) {
@@ -2182,13 +2244,28 @@ async function adminUpdateSupabaseProduct(id, payload = {}) {
         err.statusCode = 400;
         throw err;
       }
-      patch.Price = Number(priceVal.toFixed(2));
+      patch.Price = priceVal.toFixed(2);
+    }
+
+    if (payload.special_price !== undefined || payload.special_price_ils !== undefined) {
+      const rawSp = payload.special_price !== undefined ? payload.special_price : payload.special_price_ils;
+      if (rawSp === '' || rawSp === null) {
+        patch['Special Price'] = null;
+      } else {
+        const spVal = Number(rawSp);
+        if (!Number.isFinite(spVal) || spVal < 0) {
+          const err = new Error('Special Price must be a valid non-negative number.');
+          err.statusCode = 400;
+          throw err;
+        }
+        patch['Special Price'] = spVal === 0 ? null : spVal.toFixed(2);
+      }
     }
 
     if (payload.cost !== undefined || payload.cost_ils !== undefined) {
       const rawCost = payload.cost !== undefined ? payload.cost : payload.cost_ils;
       if (rawCost === '' || rawCost === null) {
-        patch.Cost = null;
+        patch.Cost = '0.00';
       } else {
         const costVal = Number(rawCost);
         if (!Number.isFinite(costVal) || costVal < 0) {
@@ -2196,7 +2273,7 @@ async function adminUpdateSupabaseProduct(id, payload = {}) {
           err.statusCode = 400;
           throw err;
         }
-        patch.Cost = Number(costVal.toFixed(2));
+        patch.Cost = costVal.toFixed(2);
       }
     }
 
@@ -2302,12 +2379,32 @@ async function adminUpdateSupabaseProduct(id, payload = {}) {
     const adminSb = getSupabaseClient({ useServiceRole: true });
     const idVal = /^\d+$/.test(idStr) ? Number(idStr) : idStr;
 
-    const { data, error } = await adminSb
+    let { data, error } = await adminSb
       .from(SUPABASE_PRODUCTS_TABLE)
       .update(patch)
       .eq('id', idVal)
       .select(ADMIN_PRODUCT_COLUMNS)
       .maybeSingle();
+
+    // Compatibility fallback if `"Items in Stock"` is still integer/bigint in Supabase before running migration 004
+    if (
+      error &&
+      patch['Items in Stock'] !== undefined &&
+      (error.code === '22P02' || /invalid input syntax for type (integer|bigint)/i.test(error.message || ''))
+    ) {
+      const retryPatch = {
+        ...patch,
+        'Items in Stock': Math.round(Number(patch['Items in Stock']))
+      };
+      const retry = await adminSb
+        .from(SUPABASE_PRODUCTS_TABLE)
+        .update(retryPatch)
+        .eq('id', idVal)
+        .select(ADMIN_PRODUCT_COLUMNS)
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       if (error.code === '23505' || /duplicate key/i.test(error.message || '')) {
@@ -2362,6 +2459,7 @@ module.exports = {
   mapCountryToRegionSlug,
   mapCategoryAndSubcategory,
   extractSizeAndWeight,
+  resolveEffectivePricing,
   mapSupabaseRowToProduct,
   fetchSupabaseCatalogue,
   getSupabaseProductByIdOrSlug,

@@ -1143,6 +1143,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Your shopping basket is empty.' });
       }
 
+      const priceChanges = [];
       for (const ci of rawCartItems) {
         const liveProd = await getSupabaseProductByIdOrSlug(ci.product_id, { live: true });
         if (!liveProd) {
@@ -1158,6 +1159,22 @@ const server = http.createServer(async (req, res) => {
                 : `Insufficient stock for "${liveProd.title}" (only ${liveProd.stock_quantity} left in stock).`
           });
         }
+        const prevUnit = Number(Number(ci.unit_price_ils || 0).toFixed(2));
+        const liveUnit = Number(Number(liveProd.price_ils || 0).toFixed(2));
+        if (prevUnit > 0 && prevUnit !== liveUnit) {
+          priceChanges.push({
+            product_id: String(liveProd.id),
+            title: liveProd.title,
+            previous_price_ils: prevUnit,
+            current_price_ils: liveUnit
+          });
+          // Persist updated live unit price in basket so customer reviews the new price
+          db.prepare('UPDATE cart_items SET unit_price_ils = ?, updated_at = ? WHERE id = ?').run(
+            liveUnit,
+            new Date().toISOString(),
+            ci.id
+          );
+        }
         liveProductMap.set(String(liveProd.id), liveProd);
       }
 
@@ -1172,6 +1189,21 @@ const server = http.createServer(async (req, res) => {
 
       if (!verifiedCart.items || verifiedCart.items.length === 0) {
         return sendJson(res, 400, { error: 'Your shopping basket is empty.' });
+      }
+
+      // If the customer's checkout screen showed an outdated total/price (e.g., Special Price changed while in basket),
+      // halt payment, return the updated cart, and require the customer to review before proceeding.
+      const hasExpectedTotal = body.expected_total_ils !== undefined && body.expected_total_ils !== null;
+      const expectedTotal = hasExpectedTotal ? Number(Number(body.expected_total_ils).toFixed(2)) : null;
+      const totalChanged = hasExpectedTotal && Number.isFinite(expectedTotal) && expectedTotal !== verifiedCart.total_ils;
+      if ((priceChanges.length > 0 || totalChanged) && hasExpectedTotal && body.confirm_price_change !== true) {
+        return sendJson(res, 409, {
+          code: 'PRICE_CHANGED',
+          error:
+            'Product pricing in your basket was updated from our live catalogue. Please review the updated total before completing payment.',
+          price_changes: priceChanges,
+          cart: verifiedCart
+        });
       }
 
       const now = new Date().toISOString();

@@ -204,8 +204,8 @@ test('6, 7, 8 & 14. PATCH /api/admin/products/:id updates existing row in place,
   assert.equal(res1.json.message, 'Product updated successfully.');
   assert.equal(store.rows.length, 2, 'Must NOT create a duplicate row');
   assert.equal(store.rows[0]['Product Name'], 'Chaokoh Coconut Cream 250 ml');
-  assert.equal(store.rows[0].Price, 14.9);
-  assert.equal(store.rows[0].Cost, 7.0);
+  assert.equal(store.rows[0].Price, '14.90');
+  assert.equal(store.rows[0].Cost, '7.00');
   assert.equal(store.rows[0]['Items in Stock'], 55);
   assert.equal(store.rows[0]['Image Link'], 'https://cdn.example.com/coconut-cream-016229924263.png', 'Existing image must remain unchanged');
   assert.equal(store.uploadedImages.length, 0, 'No image upload should run when image is unchanged');
@@ -370,25 +370,25 @@ test('Inline Row Save: updates ONLY modified fields, validates invalid inputs, h
   });
   assert.equal(singleRes.status, 200);
   assert.equal(singleRes.json.message, 'Product updated successfully.');
-  assert.deepEqual(capturedPatches[0], { id: '101', patch: { Price: 15.75 } });
-  assert.equal(store.rows[0].Price, 15.75);
+  assert.deepEqual(capturedPatches[0], { id: '101', patch: { Price: '15.75' } });
+  assert.equal(store.rows[0].Price, '15.75');
   assert.equal(store.rows[0].Cost, 6.2, 'Unmodified Cost must remain unchanged');
   assert.equal(store.rows[0]['Items in Stock'], 40, 'Unmodified Stock must remain unchanged');
   assert.equal(store.rows[1].Price, 28.0, 'Other product records must remain unchanged');
   assert.equal(store.rows.length, 2, 'No duplicate product rows may be created');
 
-  // 3) Multi-field update (Cost + Stock)
+  // 3) Multi-field update (Cost formatted to 2 decimals + Stock as integer)
   const multiRes = await httpReq('/api/admin/products/101', {
     method: 'PATCH',
     cookie: adminCookie,
-    body: { cost: 7.45, stock_quantity: 62 }
+    body: { cost: 7.45, stock_quantity: 10 }
   });
   assert.equal(multiRes.status, 200);
-  assert.deepEqual(capturedPatches[1], { id: '101', patch: { Cost: 7.45, 'Items in Stock': 62 } });
-  assert.equal(store.rows[0].Cost, 7.45);
-  assert.equal(store.rows[0]['Items in Stock'], 62);
+  assert.deepEqual(capturedPatches[1], { id: '101', patch: { Cost: '7.45', 'Items in Stock': 10 } });
+  assert.equal(store.rows[0].Cost, '7.45');
+  assert.equal(store.rows[0]['Items in Stock'], 10);
 
-  // 4) Invalid inputs rejected (negative price, decimal stock, empty patch)
+  // 4) Invalid inputs rejected (negative price, decimal/negative stock, empty patch)
   const negPrice = await httpReq('/api/admin/products/101', {
     method: 'PATCH',
     cookie: adminCookie,
@@ -418,7 +418,7 @@ test('Inline Row Save: updates ONLY modified fields, validates invalid inputs, h
     body: { price_ils: 19.9 }
   });
   assert.equal(failRes.status, 502);
-  assert.equal(store.rows[0].Price, 15.75, 'Failed DB update must leave record unchanged');
+  assert.equal(store.rows[0].Price, '15.75', 'Failed DB update must leave record unchanged');
 
   // 6) Verify Admin frontend includes dirty-state Save button, Saving... label, and failure message
   const appJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');

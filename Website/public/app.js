@@ -111,6 +111,8 @@ const state = {
   adminBarcodeSearchSeq: 0,
   adminBarcodeSearchTimer: null,
   adminBarcodeFilter: null, // null | { id: string, barcode: string, product: object }
+  adminCatalogueScrollTop: 0,
+  adminResetCatalogueScroll: false,
   adminAddProductOpen: false,
   adminProductFormMode: null, // null | 'add' | 'edit'
   adminSelectedProductId: null,
@@ -129,8 +131,8 @@ const state = {
     countrySelectMode: '',
     worldCountryQuery: '',
     supplier: '',
-    price: '0',
-    cost: '0',
+    price: '0.00',
+    cost: '0.00',
     items_in_stock: '0',
     image_link: '',
     existing_image_url: '',
@@ -1108,6 +1110,7 @@ async function apiFetch(url, options = {}) {
       const httpErr = new Error(data.error || `Request failed (${res.status})`);
       httpErr.isHttpError = true;
       httpErr.status = res.status;
+      httpErr.data = data;
       throw httpErr;
     }
     return data;
@@ -1406,7 +1409,12 @@ const app = {
       if (headerEl && typeof ResizeObserver !== 'undefined') {
         new ResizeObserver(() => this.syncHeaderHeight()).observe(headerEl);
       }
-      window.addEventListener('resize', () => this.syncHeaderHeight());
+      window.addEventListener('resize', () => {
+        this.syncHeaderHeight();
+        if (state.currentView === 'admin') {
+          this.syncAdminCatalogueScrollContainer();
+        }
+      });
       await this.loadProducts();
 
       this.applyLocationRoute(window.location.pathname, false);
@@ -4000,13 +4008,14 @@ const app = {
         method: 'POST',
         body: JSON.stringify({
           ...state.checkout,
+          expected_total_ils: state.cart?.total_ils,
           idempotency_key: `chk-${Date.now()}`
         })
       });
       state.cart = res.cart;
       state.checkout.last_confirmed_order = res.order;
-      const allData = await apiFetch('/api/products?maxPrice=9999');
-      state.allProducts = allData.products || getLocalProducts();
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
       this.updateHeaderState();
       this.renderCartDrawer();
       this.renderHomepageSections();
@@ -4014,6 +4023,21 @@ const app = {
       this.renderCheckoutView();
       showToast(res.message);
     } catch (err) {
+      if (err && err.status === 409 && err.data && err.data.code === 'PRICE_CHANGED' && err.data.cart) {
+        state.cart = err.data.cart;
+        this.updateHeaderState();
+        this.renderCartDrawer();
+        this.renderCheckoutView();
+        const changes = Array.isArray(err.data.price_changes) ? err.data.price_changes : [];
+        const details = changes
+          .map((c) => `${c.title}: ₪${Number(c.previous_price_ils).toFixed(2)} → ₪${Number(c.current_price_ils).toFixed(2)}`)
+          .join(' | ');
+        const notice = details
+          ? `Price updated in your basket (${details}). New total: ₪${Number(state.cart.total_ils).toFixed(2)}. Please review and submit again to confirm payment.`
+          : err.message;
+        showToast(notice);
+        return;
+      }
       showToast(err.message);
     }
   },
@@ -4244,6 +4268,77 @@ const app = {
     }
   },
 
+  formatDecimal2(val, fallback = '0.00') {
+    if (val === '' || val === null || val === undefined) return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return num.toFixed(2);
+  },
+
+  formatAdminFormDecimal(field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : state.adminNewProduct[field] ?? '').trim();
+    if (raw === '') {
+      state.adminNewProduct[field] = '0.00';
+      if (inputEl) inputEl.value = '0.00';
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = num.toFixed(2);
+      state.adminNewProduct[field] = formatted;
+      if (inputEl) inputEl.value = formatted;
+    }
+  },
+
+  formatAdminRowFieldDecimal(id, field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : '').trim();
+    if (raw === '') {
+      if (field === 'special_price_ils') {
+        this.onAdminRowFieldInput(id, field, '');
+      }
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = field === 'special_price_ils' && num === 0 ? '' : num.toFixed(2);
+      if (inputEl) inputEl.value = formatted;
+      this.onAdminRowFieldInput(id, field, formatted);
+    }
+  },
+
+  formatInteger(val, fallback = '0') {
+    if (val === '' || val === null || val === undefined) return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return String(Math.round(num));
+  },
+
+  formatAdminFormInteger(field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : state.adminNewProduct[field] ?? '').trim();
+    if (raw === '') {
+      state.adminNewProduct[field] = '0';
+      if (inputEl) inputEl.value = '0';
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = String(Math.round(num));
+      state.adminNewProduct[field] = formatted;
+      if (inputEl) inputEl.value = formatted;
+    }
+  },
+
+  formatAdminRowFieldInteger(id, field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : '').trim();
+    if (raw === '') return;
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = String(Math.round(num));
+      if (inputEl) inputEl.value = formatted;
+      this.onAdminRowFieldInput(id, field, formatted);
+    }
+  },
+
   resetAdminNewProductState() {
     state.adminNewProduct = {
       barcode: '',
@@ -4257,8 +4352,8 @@ const app = {
       countrySelectMode: '',
       worldCountryQuery: '',
       supplier: '',
-      price: '0',
-      cost: '0',
+      price: '0.00',
+      cost: '0.00',
       items_in_stock: '0',
       image_link: '',
       existing_image_url: '',
@@ -4777,6 +4872,7 @@ const app = {
           product
         };
         state.adminSelectedProductId = String(product.id);
+        state.adminResetCatalogueScroll = true;
 
         // Ensure fresh Supabase product is reflected in state.adminData.products
         if (state.adminData && Array.isArray(state.adminData.products)) {
@@ -4826,6 +4922,7 @@ const app = {
       state.adminBarcodeSearchDropdownOpen = false;
       state.adminBarcodeSearchActiveIdx = -1;
       state.adminBarcodeFilter = null;
+      state.adminResetCatalogueScroll = true;
       this.renderAdminViewFromData(state.adminData);
     });
   },
@@ -4884,9 +4981,9 @@ const app = {
       }
       np.worldCountryQuery = '';
       np.supplier = String(p.brand || p.supplier || '').trim();
-      np.price = p.price_ils !== undefined && p.price_ils !== null ? String(p.price_ils) : '0';
-      np.cost = p.cost_ils !== undefined && p.cost_ils !== null ? String(p.cost_ils) : '0';
-      np.items_in_stock = p.stock_quantity !== undefined && p.stock_quantity !== null ? String(p.stock_quantity) : '0';
+      np.price = this.formatDecimal2(p.regular_price_ils !== undefined ? p.regular_price_ils : p.price_ils, '0.00');
+      np.cost = this.formatDecimal2(p.cost_ils, '0.00');
+      np.items_in_stock = this.formatInteger(p.stock_quantity, '0');
       np.image_link = String(p.image_link || p.raw_image_link || '').trim();
       np.existing_image_url = p.has_placeholder_image ? '' : String(p.primary_image_url || '').trim();
       np.image_data_url = '';
@@ -5239,9 +5336,50 @@ const app = {
     }
   },
 
+  syncAdminCatalogueScrollContainer() {
+    const wrap = document.getElementById('adminCatalogueTableWrap');
+    if (!wrap) return;
+    const table = wrap.querySelector('table.admin-catalogue-table');
+    if (!table) return;
+    const thead = table.querySelector('thead');
+    const rows = table.querySelectorAll('tbody tr');
+    const maxVisibleRows = 10;
+
+    if (rows.length <= maxVisibleRows) {
+      wrap.classList.add('no-vscroll');
+      wrap.style.maxHeight = 'none';
+      wrap.style.overflowY = 'visible';
+      wrap.scrollTop = 0;
+      state.adminCatalogueScrollTop = 0;
+      return;
+    }
+
+    wrap.classList.remove('no-vscroll');
+    wrap.style.overflowY = 'auto';
+
+    const headerHeight = thead ? Math.ceil(thead.getBoundingClientRect().height) : 44;
+    let tenRowsHeight = 0;
+    for (let i = 0; i < maxVisibleRows; i++) {
+      const h = rows[i] ? rows[i].getBoundingClientRect().height : 58;
+      tenRowsHeight += h > 0 ? h : 58;
+    }
+    const targetHeight = Math.ceil(headerHeight + tenRowsHeight + 2);
+    const isSmallViewport = window.innerWidth <= 1024;
+    const viewportCap = isSmallViewport
+      ? Math.max(320, Math.floor(window.innerHeight * 0.58))
+      : targetHeight;
+
+    wrap.style.maxHeight = `${Math.min(targetHeight, viewportCap)}px`;
+  },
+
   renderAdminViewFromData(data) {
     const container = document.getElementById('view-admin');
     if (!container || !data) return;
+
+    const existingWrap = document.getElementById('adminCatalogueTableWrap');
+    if (existingWrap && !state.adminResetCatalogueScroll) {
+      state.adminCatalogueScrollTop = existingWrap.scrollTop || 0;
+    }
 
     const isHe = state.lang === 'he';
     container.setAttribute('dir', isHe ? 'rtl' : 'ltr');
@@ -5334,19 +5472,22 @@ const app = {
       </div>
 
       <!-- Module 1: Add New Product + Bulk CSV Import + Live Product Price, Promo & Inventory Manager -->
-      <div class="card-panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-          <h3 style="margin:0;">${isHe ? `ניהול קטלוג, מחירים, מבצעים ומלאי (${data.products.length} מוצרים)` : `Catalogue, Pricing, Promotions &amp; Inventory Management (${data.products.length} Products)`}</h3>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <label class="btn-outline" style="padding:6px 12px;font-size:0.8rem;cursor:pointer;">
-              ${isHe ? 'ייבוא CSV מרוכז' : 'Bulk CSV Import'}
-              <input type="file" accept=".csv" style="display:none;" onchange="app.importProductsCsv(event)" />
-            </label>
-            <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;" onclick="app.exportProductsCsv()">${isHe ? 'ייצוא CSV' : 'Export CSV'}</button>
+      <div class="card-panel admin-catalogue-panel">
+        <!-- Area 1 (Stationary): Section Heading -->
+        <div class="admin-catalogue-stationary-top">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3 style="margin:0;">${isHe ? `ניהול קטלוג, מחירים, מבצעים ומלאי (${data.products.length} מוצרים)` : `Catalogue, Pricing, Promotions &amp; Inventory Management (${data.products.length} Products)`}</h3>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <label class="btn-outline" style="padding:6px 12px;font-size:0.8rem;cursor:pointer;">
+                ${isHe ? 'ייבוא CSV מרוכז' : 'Bulk CSV Import'}
+                <input type="file" accept=".csv" style="display:none;" onchange="app.importProductsCsv(event)" />
+              </label>
+              <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;" onclick="app.exportProductsCsv()">${isHe ? 'ייצוא CSV' : 'Export CSV'}</button>
+            </div>
           </div>
-        </div>
 
-        <div class="admin-catalogue-actions">
+          <!-- Area 2 (Stationary): Four Product Management Action Buttons -->
+          <div class="admin-catalogue-actions">
           <button type="button" class="btn-primary" onclick="app.openAddNewProductSection()">
             ${isHe ? 'הוספת מוצר חדש' : 'Add a new product'}
           </button>
@@ -5384,6 +5525,7 @@ const app = {
             </svg>
             <span>${isHe ? 'חיפוש מוצר' : 'Search a product'}</span>
           </button>
+          </div>
         </div>
 
         ${
@@ -5668,6 +5810,7 @@ const app = {
                             ${disabledAttr}
                             value="${escapeHtml(np.price)}"
                             oninput="state.adminNewProduct.price=this.value"
+                            onblur="app.formatAdminFormDecimal('price', this)"
                           />
                         </div>
                         <div class="form-field">
@@ -5682,6 +5825,7 @@ const app = {
                             ${disabledAttr}
                             value="${escapeHtml(np.cost)}"
                             oninput="state.adminNewProduct.cost=this.value"
+                            onblur="app.formatAdminFormDecimal('cost', this)"
                           />
                         </div>
                         <div class="form-field">
@@ -5696,6 +5840,7 @@ const app = {
                             ${disabledAttr}
                             value="${escapeHtml(np.items_in_stock)}"
                             oninput="state.adminNewProduct.items_in_stock=this.value"
+                            onblur="app.formatAdminFormInteger('items_in_stock', this)"
                           />
                         </div>
                       </div>
@@ -5795,8 +5940,13 @@ const app = {
             : ''
         }
 
-        <div id="adminCatalogueTableWrap" style="max-height:420px;overflow-y:auto;">
-          <table class="data-table">
+        <!-- Area 3 (Stationary Column Headings) & Area 4 (Scrollable Product Data Rows, max 10 visible) -->
+        <div
+          id="adminCatalogueTableWrap"
+          class="admin-catalogue-scroll-wrap ${sortedAdminProducts.length <= 10 ? 'no-vscroll' : ''}"
+          onscroll="state.adminCatalogueScrollTop = this.scrollTop"
+        >
+          <table class="data-table admin-catalogue-table">
             <thead>
               <tr>
                 <th style="width:42px;text-align:center;">${isHe ? 'בחירה' : 'Select'}</th>
@@ -5804,6 +5954,7 @@ const app = {
                 <th>${isHe ? 'שם המוצר' : 'Product Name'}</th>
                 <th>${isHe ? 'ארץ מקור' : 'Country of Origin'}</th>
                 <th>${isHe ? 'מחיר (₪)' : 'Price (₪)'}</th>
+                <th>${isHe ? 'מחיר מיוחד' : 'Special Price'}</th>
                 <th>${isHe ? 'עלות (₪)' : 'Cost (₪)'}</th>
                 <th>${isHe ? 'מלאי' : 'Items in Stock'}</th>
                 <th>${isHe ? 'פעולות' : 'Actions'}</th>
@@ -5817,13 +5968,23 @@ const app = {
                   const dispOrigin = String(p.country_of_origin || p.raw_country || '—');
                   const dispBrand = String(p.brand || p.supplier || '');
                   const dispCategory = String(p.category || p.raw_category || '');
+                  const baseRegularPrice = p.regular_price_ils !== undefined && p.regular_price_ils !== null ? p.regular_price_ils : (p.price_ils ?? 0);
+                  const baseSpecialPrice = p.special_price_ils !== undefined && p.special_price_ils !== null && Number(p.special_price_ils) > 0
+                    ? Number(p.special_price_ils).toFixed(2)
+                    : '';
                   const baseCost = p.cost_ils !== undefined && p.cost_ils !== null ? p.cost_ils : (p.cost ?? 0);
                   const rowId = String(p.id);
                   const draft = state.adminRowDrafts[rowId] || null;
-                  const priceVal = draft && draft.price_ils !== undefined ? draft.price_ils : String(p.price_ils ?? 0);
-                  const costVal = draft && draft.cost_ils !== undefined ? draft.cost_ils : String(baseCost);
-                  const stockVal = draft && draft.stock_quantity !== undefined ? draft.stock_quantity : String(p.stock_quantity ?? 0);
-                  const rowEval = this.evaluateAdminRowState(p, { price_ils: priceVal, cost_ils: costVal, stock_quantity: stockVal });
+                  const priceVal = draft && draft.price_ils !== undefined ? draft.price_ils : this.formatDecimal2(baseRegularPrice, '0.00');
+                  const specialPriceVal = draft && draft.special_price_ils !== undefined ? draft.special_price_ils : baseSpecialPrice;
+                  const costVal = draft && draft.cost_ils !== undefined ? draft.cost_ils : this.formatDecimal2(baseCost, '0.00');
+                  const stockVal = draft && draft.stock_quantity !== undefined ? draft.stock_quantity : this.formatInteger(p.stock_quantity, '0');
+                  const rowEval = this.evaluateAdminRowState(p, {
+                    price_ils: priceVal,
+                    special_price_ils: specialPriceVal,
+                    cost_ils: costVal,
+                    stock_quantity: stockVal
+                  });
                   const isSavingRow = Boolean(state.adminRowSaving[rowId]);
                   const rowErr = state.adminRowErrors[rowId] || rowEval.error || '';
                   const saveDisabled = isSavingRow || !rowEval.isDirty || !rowEval.isValid;
@@ -5865,7 +6026,24 @@ const app = {
                         value="${escapeHtml(priceVal)}"
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'price_ils', this.value)"
-                        style="width:74px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                        onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'price_ils', this)"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                      />
+                    </td>
+                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="admSpecialPrice_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        placeholder="—"
+                        aria-label="Special Price (₪)"
+                        value="${escapeHtml(specialPriceVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'special_price_ils', this.value)"
+                        onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'special_price_ils', this)"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;${specialPriceVal ? 'border-color:var(--dm-chili);color:var(--dm-chili);font-weight:700;' : ''}"
                       />
                     </td>
                     <td style="vertical-align:middle;" onclick="event.stopPropagation()">
@@ -5878,7 +6056,8 @@ const app = {
                         value="${escapeHtml(costVal)}"
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'cost_ils', this.value)"
-                        style="width:74px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                        onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'cost_ils', this)"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;"
                       />
                     </td>
                     <td style="vertical-align:middle;" onclick="event.stopPropagation()">
@@ -5891,7 +6070,8 @@ const app = {
                         value="${escapeHtml(stockVal)}"
                         ${isSavingRow ? 'disabled' : ''}
                         oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'stock_quantity', this.value)"
-                        style="width:64px;height:32px;padding:4px 6px;box-sizing:border-box;"
+                        onblur="app.formatAdminRowFieldInteger('${escapeHtml(rowId)}', 'stock_quantity', this)"
+                        style="width:68px;height:32px;padding:4px 6px;box-sizing:border-box;"
                       />
                     </td>
                     <td style="vertical-align:middle;" onclick="event.stopPropagation()">
@@ -5994,6 +6174,19 @@ const app = {
         </table>
       </div>
     `;
+
+    // Sync exact 10-row visible scroll height & restore/reset scroll position
+    this.syncAdminCatalogueScrollContainer();
+    const nextWrap = document.getElementById('adminCatalogueTableWrap');
+    if (nextWrap) {
+      if (state.adminResetCatalogueScroll) {
+        nextWrap.scrollTop = 0;
+        state.adminCatalogueScrollTop = 0;
+        state.adminResetCatalogueScroll = false;
+      } else if (state.adminCatalogueScrollTop > 0) {
+        nextWrap.scrollTop = state.adminCatalogueScrollTop;
+      }
+    }
   },
 
   async adminCreateProduct(e) {
@@ -6046,9 +6239,9 @@ const app = {
       country_of_origin: np.country_of_origin,
       brand: np.supplier,
       supplier: np.supplier,
-      price: Number(np.price),
-      cost: np.cost !== '' ? Number(np.cost) : null,
-      items_in_stock: parseInt(np.items_in_stock || 0, 10),
+      price: this.formatDecimal2(np.price, '0.00'),
+      cost: this.formatDecimal2(np.cost, '0.00'),
+      items_in_stock: parseInt(this.formatInteger(np.items_in_stock, '0'), 10),
       image_data_url: np.image_data_url || '',
       image_file_name: np.image_file_name || '',
       image_link: np.image_link || '',
@@ -6088,46 +6281,66 @@ const app = {
   },
 
   evaluateAdminRowState(product, draftValues) {
-    const basePrice = Number(product?.price_ils ?? 0);
+    const baseRegularPrice = Number(product?.regular_price_ils !== undefined && product?.regular_price_ils !== null ? product.regular_price_ils : (product?.price_ils ?? 0));
+    const baseSpecialRaw = product?.special_price_ils !== undefined && product?.special_price_ils !== null && Number(product.special_price_ils) > 0
+      ? Number(product.special_price_ils).toFixed(2)
+      : '';
     const baseCostRaw = product?.cost_ils !== undefined && product?.cost_ils !== null ? product.cost_ils : (product?.cost ?? 0);
-    const baseCost = baseCostRaw === '' || baseCostRaw === null ? null : Number(baseCostRaw);
+    const baseCost = baseCostRaw === '' || baseCostRaw === null ? 0 : Number(baseCostRaw);
     const baseStock = Number(product?.stock_quantity ?? 0);
 
     const priceStr = String(draftValues.price_ils ?? '').trim();
+    const specialStr = String(draftValues.special_price_ils ?? '').trim();
     const costStr = String(draftValues.cost_ils ?? '').trim();
     const stockStr = String(draftValues.stock_quantity ?? '').trim();
 
     const patch = {};
     let error = '';
 
-    // Validate Selling Price
+    // Validate Regular Selling Price (2 decimal places)
     const parsedPrice = priceStr === '' ? NaN : Number(priceStr);
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
       error = 'Price must be a valid non-negative number.';
-    } else if (Number(parsedPrice.toFixed(2)) !== Number(basePrice.toFixed(2))) {
-      patch.price_ils = Number(parsedPrice.toFixed(2));
+    } else if (parsedPrice.toFixed(2) !== baseRegularPrice.toFixed(2)) {
+      patch.price_ils = parsedPrice.toFixed(2);
     }
 
-    // Validate Cost Price
+    // Validate Special Price (optional: empty/0 clears special price to NULL, positive overrides regular price)
     if (!error) {
-      if (costStr === '') {
-        if (baseCost !== null) patch.cost = null;
+      if (specialStr === '') {
+        if (baseSpecialRaw !== '') {
+          patch.special_price_ils = null;
+        }
       } else {
-        const parsedCost = Number(costStr);
-        if (!Number.isFinite(parsedCost) || parsedCost < 0) {
-          error = 'Cost must be a valid non-negative number.';
-        } else if (baseCost === null || Number(parsedCost.toFixed(2)) !== Number(baseCost.toFixed(2))) {
-          patch.cost = Number(parsedCost.toFixed(2));
+        const parsedSpecial = Number(specialStr);
+        if (!Number.isFinite(parsedSpecial) || parsedSpecial < 0) {
+          error = 'Special Price must be a valid non-negative number.';
+        } else if (parsedSpecial === 0) {
+          if (baseSpecialRaw !== '') {
+            patch.special_price_ils = null;
+          }
+        } else if (parsedSpecial.toFixed(2) !== baseSpecialRaw) {
+          patch.special_price_ils = parsedSpecial.toFixed(2);
         }
       }
     }
 
-    // Validate Inventory Quantity (must be non-negative integer)
+    // Validate Cost Price (2 decimal places)
+    if (!error) {
+      const parsedCost = costStr === '' ? 0 : Number(costStr);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+        error = 'Cost must be a valid non-negative number.';
+      } else if (parsedCost.toFixed(2) !== baseCost.toFixed(2)) {
+        patch.cost = parsedCost.toFixed(2);
+      }
+    }
+
+    // Validate Inventory Quantity (non-negative integer)
     if (!error) {
       const parsedStock = stockStr === '' ? NaN : Number(stockStr);
       if (!Number.isFinite(parsedStock) || !Number.isInteger(parsedStock) || parsedStock < 0) {
         error = 'Items in stock must be a valid non-negative integer.';
-      } else if (parsedStock !== baseStock) {
+      } else if (parsedStock !== Math.round(baseStock)) {
         patch.stock_quantity = parsedStock;
       }
     }
@@ -6146,12 +6359,17 @@ const app = {
     const product = (state.adminData?.products || []).find((p) => String(p.id) === rowId);
     if (!product) return;
 
+    const baseRegularPrice = product.regular_price_ils !== undefined && product.regular_price_ils !== null ? product.regular_price_ils : (product.price_ils ?? 0);
+    const baseSpecialPrice = product.special_price_ils !== undefined && product.special_price_ils !== null && Number(product.special_price_ils) > 0
+      ? Number(product.special_price_ils).toFixed(2)
+      : '';
     const baseCost = product.cost_ils !== undefined && product.cost_ils !== null ? product.cost_ils : (product.cost ?? 0);
     if (!state.adminRowDrafts[rowId]) {
       state.adminRowDrafts[rowId] = {
-        price_ils: String(product.price_ils ?? 0),
-        cost_ils: String(baseCost),
-        stock_quantity: String(product.stock_quantity ?? 0)
+        price_ils: this.formatDecimal2(baseRegularPrice, '0.00'),
+        special_price_ils: baseSpecialPrice,
+        cost_ils: this.formatDecimal2(baseCost, '0.00'),
+        stock_quantity: this.formatInteger(product.stock_quantity, '0')
       };
     }
     state.adminRowDrafts[rowId][field] = value;
@@ -6186,12 +6404,18 @@ const app = {
     if (!product) return;
 
     const priceInput = document.getElementById(`admPrice_${rowId}`);
+    const specialPriceInput = document.getElementById(`admSpecialPrice_${rowId}`);
     const costInput = document.getElementById(`admCost_${rowId}`);
     const stockInput = document.getElementById(`admStock_${rowId}`);
+    const baseRegular = product.regular_price_ils !== undefined && product.regular_price_ils !== null ? product.regular_price_ils : (product.price_ils ?? 0);
+    const baseSpecial = product.special_price_ils !== undefined && product.special_price_ils !== null && Number(product.special_price_ils) > 0
+      ? Number(product.special_price_ils).toFixed(2)
+      : '';
     const draftValues = {
-      price_ils: priceInput ? priceInput.value : state.adminRowDrafts[rowId]?.price_ils ?? String(product.price_ils ?? 0),
-      cost_ils: costInput ? costInput.value : state.adminRowDrafts[rowId]?.cost_ils ?? String(product.cost_ils ?? 0),
-      stock_quantity: stockInput ? stockInput.value : state.adminRowDrafts[rowId]?.stock_quantity ?? String(product.stock_quantity ?? 0)
+      price_ils: priceInput ? priceInput.value : state.adminRowDrafts[rowId]?.price_ils ?? this.formatDecimal2(baseRegular, '0.00'),
+      special_price_ils: specialPriceInput ? specialPriceInput.value : state.adminRowDrafts[rowId]?.special_price_ils ?? baseSpecial,
+      cost_ils: costInput ? costInput.value : state.adminRowDrafts[rowId]?.cost_ils ?? this.formatDecimal2(product.cost_ils, '0.00'),
+      stock_quantity: stockInput ? stockInput.value : state.adminRowDrafts[rowId]?.stock_quantity ?? this.formatInteger(product.stock_quantity, '0')
     };
 
     const evalState = this.evaluateAdminRowState(product, draftValues);

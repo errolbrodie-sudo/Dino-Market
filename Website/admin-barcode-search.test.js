@@ -234,7 +234,7 @@ test('4. Selecting product retrieves full Supabase record, supports editing & sa
     body: { price_ils: 21.5, stock_quantity: 12 }
   });
   assert.equal(upd.status, 200);
-  assert.equal(store.rows[0].Price, 21.5);
+  assert.equal(store.rows[0].Price, '21.50');
   assert.equal(store.rows[0]['Items in Stock'], 12);
 
   // Missing product returns exact 404 message

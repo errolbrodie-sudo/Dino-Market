@@ -1401,11 +1401,74 @@ body[data-view="region"] .header-whatsapp-btn span {
 }
 
 /* Admin Add / Remove Product Workflow */
+.admin-catalogue-panel {
+  position: relative;
+}
+
+.admin-catalogue-stationary-top {
+  position: relative;
+  z-index: 10;
+  background: var(--dm-white);
+}
+
 .admin-catalogue-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   margin: 12px 0 18px;
+  background: var(--dm-white);
+  position: relative;
+  z-index: 10;
+}
+
+.admin-catalogue-scroll-wrap {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  max-height: 640px;
+  background: var(--dm-white);
+  border: 1px solid var(--dm-line);
+  border-radius: 12px;
+}
+
+.admin-catalogue-scroll-wrap.no-vscroll {
+  max-height: none;
+  overflow-y: visible;
+}
+
+.admin-catalogue-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.admin-catalogue-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--dm-cream);
+  border-bottom: 1.5px solid var(--dm-line-strong);
+  box-shadow: 0 1px 0 var(--dm-line-strong);
+  white-space: nowrap;
+}
+
+.admin-catalogue-table tbody td {
+  background: inherit;
+}
+
+@media (max-width: 1024px) {
+  .admin-catalogue-scroll-wrap {
+    max-height: min(58vh, 560px);
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-catalogue-scroll-wrap {
+    max-height: min(52vh, 460px);
+  }
 }
 
 .admin-add-product-panel {
