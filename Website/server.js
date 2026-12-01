@@ -60,7 +60,8 @@ const {
   setUserResetToken,
   updateUserPasswordAndClearReset,
   updateUserProfile,
-  listAllUsers
+  listAllUsers,
+  getLastUsersStoreDiagnostic
 } = require('./users-store');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -115,12 +116,22 @@ function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
 async function getSessionContext(req) {
   const cookies = parseCookies(req.headers.cookie);
   let user = null;
+  let decodedToken = null;
+  let userLookupError = null;
+  const hasAuthCookie = Boolean(cookies.dinu_auth_token);
   if (cookies.dinu_auth_token) {
-    const decoded = verifyToken(cookies.dinu_auth_token);
-    if (decoded && decoded.userId) {
-      const row = await getUserById(decoded.userId);
-      if (row && !row.is_suspended) {
-        user = row;
+    decodedToken = verifyToken(cookies.dinu_auth_token);
+    if (decodedToken && decodedToken.userId) {
+      try {
+        const row = await getUserById(decodedToken.userId);
+        if (row && !row.is_suspended) {
+          user = row;
+        }
+      } catch (err) {
+        userLookupError = {
+          code: err?.code || null,
+          message: err?.message || String(err)
+        };
       }
     }
   }
@@ -132,7 +143,17 @@ async function getSessionContext(req) {
     needsCartCookie = true;
   }
 
-  return { user, sessionToken, needsCartCookie };
+  return {
+    user,
+    sessionToken,
+    needsCartCookie,
+    authDebug: {
+      hasAuthCookie,
+      decodedToken,
+      userLookupError,
+      usersStore: getLastUsersStoreDiagnostic()
+    }
+  };
 }
 
 function logAdminAction(actorEmail, action, entityType, entityId, details = '') {
@@ -238,7 +259,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(svg);
     }
 
-    const { user, sessionToken, needsCartCookie } = await getSessionContext(req);
+    const { user, sessionToken, needsCartCookie, authDebug } = await getSessionContext(req);
     const cookieHeaders = [];
     if (needsCartCookie) {
       cookieHeaders.push([
@@ -1335,6 +1356,17 @@ const server = http.createServer(async (req, res) => {
     // 9. ADMINISTRATION DASHBOARD API (RBAC Protected, Backed by Supabase)
     // =========================================================================
     if (pathname.startsWith('/api/admin/')) {
+      console.log('[RBAC DEBUG]', JSON.stringify({
+        method,
+        pathname,
+        hasAuthCookie: authDebug?.hasAuthCookie || false,
+        decodedToken: authDebug?.decodedToken || null,
+        usersQueryResult: user
+          ? { id: user.id, email: user.email, role: user.role, is_suspended: user.is_suspended }
+          : null,
+        usersStoreSource: authDebug?.usersStore?.source || 'unknown',
+        supabaseError: authDebug?.userLookupError || authDebug?.usersStore?.supabaseError || null
+      }));
       if (!user || !['super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(user.role)) {
         return sendJson(res, 403, { error: 'Administrator access required (RBAC Policy Enforcement).' });
       }

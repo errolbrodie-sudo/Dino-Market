@@ -26,6 +26,11 @@ let mockUsersStoreForTests = null;
 let supabaseUsersAvailability = null; // null = unknown, true = ready, false = unavailable/missing
 let supabaseUsersSeeded = false;
 let fallbackWarned = false;
+let lastUsersStoreDiagnostic = { source: 'none', supabaseError: null };
+
+function getLastUsersStoreDiagnostic() {
+  return { ...lastUsersStoreDiagnostic };
+}
 
 function __setMockUsersStoreForTests(store) {
   mockUsersStoreForTests = store && typeof store === 'object' ? store : null;
@@ -127,16 +132,32 @@ async function ensureSupabaseUsersSeeded(client) {
 
 async function withSupabaseUsers(supabaseOp, sqliteFallbackOp) {
   if (mockUsersStoreForTests) {
+    lastUsersStoreDiagnostic = { source: 'mock', supabaseError: null };
     return supabaseOp(null, mockUsersStoreForTests);
   }
   if (!hasServiceRoleConfig() || supabaseUsersAvailability === false) {
+    lastUsersStoreDiagnostic = {
+      source: 'sqlite-fallback',
+      supabaseError: !hasServiceRoleConfig()
+        ? { code: 'NO_SERVICE_ROLE_KEY', message: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not configured' }
+        : lastUsersStoreDiagnostic.supabaseError
+    };
     return sqliteFallbackOp();
   }
   try {
     const client = getSupabaseClient({ useServiceRole: true });
     await ensureSupabaseUsersSeeded(client);
-    return await supabaseOp(client, null);
+    const result = await supabaseOp(client, null);
+    lastUsersStoreDiagnostic = { source: 'supabase', supabaseError: null };
+    return result;
   } catch (err) {
+    const errSummary = {
+      code: err?.code || null,
+      message: err?.message || String(err),
+      details: err?.details || null,
+      hint: err?.hint || null
+    };
+    lastUsersStoreDiagnostic = { source: 'sqlite-fallback', supabaseError: errSummary };
     if (isMissingTableOrNetworkError(err)) {
       supabaseUsersAvailability = false;
       warnFallbackOnce(err.code || err.message);
@@ -411,5 +432,6 @@ module.exports = {
   updateUserPasswordAndClearReset,
   updateUserProfile,
   listAllUsers,
+  getLastUsersStoreDiagnostic,
   __setMockUsersStoreForTests
 };
