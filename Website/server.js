@@ -53,6 +53,16 @@ const {
 
 const { lookupBarcodeZeroCost } = require('./barcode-lookup-service');
 
+const {
+  getUserById,
+  getUserByEmail,
+  createUser,
+  setUserResetToken,
+  updateUserPasswordAndClearReset,
+  updateUserProfile,
+  listAllUsers
+} = require('./users-store');
+
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUPABASE_UMD_PATH = path.join(__dirname, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
@@ -102,15 +112,13 @@ function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
   });
 }
 
-function getSessionContext(req) {
+async function getSessionContext(req) {
   const cookies = parseCookies(req.headers.cookie);
   let user = null;
   if (cookies.dinu_auth_token) {
     const decoded = verifyToken(cookies.dinu_auth_token);
     if (decoded && decoded.userId) {
-      const row = db.prepare(
-        'SELECT id, email, full_name, phone, role, email_verified, marketing_opt_in, is_suspended, created_at FROM users WHERE id = ?'
-      ).get(decoded.userId);
+      const row = await getUserById(decoded.userId);
       if (row && !row.is_suspended) {
         user = row;
       }
@@ -230,7 +238,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(svg);
     }
 
-    const { user, sessionToken, needsCartCookie } = getSessionContext(req);
+    const { user, sessionToken, needsCartCookie } = await getSessionContext(req);
     const cookieHeaders = [];
     if (needsCartCookie) {
       cookieHeaders.push([
@@ -774,7 +782,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Password must be at least 8 characters long.' });
       }
 
-      const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
+      const existing = await getUserByEmail(email);
       if (existing) {
         return sendJson(res, 409, { error: 'An account with this email already exists. Please sign in.' });
       }
@@ -783,16 +791,23 @@ const server = http.createServer(async (req, res) => {
       const verificationCode = String(Math.floor(100000 + Math.random() * 900000));
       const now = new Date().toISOString();
 
-      db.prepare(`
-        INSERT INTO users (id, email, password_hash, full_name, phone, role, email_verified, verification_code, marketing_opt_in, created_at)
-        VALUES (?, ?, ?, ?, ?, 'customer', 1, ?, ?, ?)
-      `).run(userId, email, hashPassword(password), fullName, phone, verificationCode, marketingOptIn, now);
+      const newUser = await createUser({
+        id: userId,
+        email,
+        password_hash: hashPassword(password),
+        full_name: fullName,
+        phone,
+        role: 'customer',
+        email_verified: true,
+        verification_token: verificationCode,
+        marketing_opt_in: Boolean(marketingOptIn),
+        created_at: now
+      });
 
       const cat = await fetchSupabaseCatalogue();
       mergeGuestCartIntoUserCart(sessionToken, userId, cat.byId);
 
       const authToken = signToken({ userId, role: 'customer' });
-      const newUser = db.prepare('SELECT id, email, full_name, phone, role, email_verified, marketing_opt_in, created_at FROM users WHERE id = ?').get(userId);
       const mergedCart = getHydratedCart({ userId, sessionToken, productMap: cat.byId });
 
       return sendJson(
@@ -823,7 +838,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      const userRow = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(email);
+      const userRow = await getUserByEmail(email, { includeSecrets: true });
       if (!userRow || !verifyPassword(password, userRow.password_hash)) {
         recordFailedLogin(email || clientIp);
         return sendJson(res, 401, { error: 'Invalid email or password.' });
@@ -884,15 +899,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/auth/forgot-password' && method === 'POST') {
       const body = await readJsonBody(req);
       const email = sanitizeText(body.email || '', 120).toLowerCase();
-      const userRow = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email);
+      const userRow = await getUserByEmail(email);
       let demoResetCode = null;
       if (userRow) {
         demoResetCode = String(Math.floor(100000 + Math.random() * 900000));
-        db.prepare('UPDATE users SET reset_token = ?, reset_expires_at = ? WHERE id = ?').run(
-          demoResetCode,
-          Date.now() + 15 * 60 * 1000,
-          userRow.id
-        );
+        await setUserResetToken(userRow.id, demoResetCode, Date.now() + 15 * 60 * 1000);
       }
       return sendJson(res, 200, {
         message: 'If an account matches that email, a 6-digit password reset code has been dispatched (valid for 15 minutes).',
@@ -908,14 +919,11 @@ const server = http.createServer(async (req, res) => {
       if (newPassword.length < 8) {
         return sendJson(res, 400, { error: 'New password must be at least 8 characters long.' });
       }
-      const userRow = db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(email);
+      const userRow = await getUserByEmail(email, { includeSecrets: true });
       if (!userRow || !userRow.reset_token || userRow.reset_token !== resetCode || Date.now() > (userRow.reset_expires_at || 0)) {
         return sendJson(res, 400, { error: 'Invalid or expired password reset code.' });
       }
-      db.prepare('UPDATE users SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL WHERE id = ?').run(
-        hashPassword(newPassword),
-        userRow.id
-      );
+      await updateUserPasswordAndClearReset(userRow.id, hashPassword(newPassword));
       return sendJson(res, 200, { message: 'Your password has been updated. You can now sign in.' });
     }
 
@@ -941,21 +949,16 @@ const server = http.createServer(async (req, res) => {
       const phone = sanitizeText(body.phone || user.phone, 30);
       const marketingOptIn = body.marketing_opt_in ? 1 : 0;
 
-      db.prepare('UPDATE users SET full_name = ?, phone = ?, marketing_opt_in = ? WHERE id = ?').run(
-        fullName,
-        phone,
-        marketingOptIn,
-        user.id
-      );
-
-      if (body.new_password) {
-        if (String(body.new_password).length < 8) {
-          return sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
-        }
-        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(body.new_password), user.id);
+      if (body.new_password && String(body.new_password).length < 8) {
+        return sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
       }
 
-      const updatedUser = db.prepare('SELECT id, email, full_name, phone, role, email_verified, marketing_opt_in, created_at FROM users WHERE id = ?').get(user.id);
+      const updatedUser = await updateUserProfile(user.id, {
+        full_name: fullName,
+        phone,
+        marketing_opt_in: Boolean(marketingOptIn),
+        password_hash: body.new_password ? hashPassword(body.new_password) : null
+      });
       return sendJson(res, 200, { message: 'Profile updated successfully.', user: updatedUser });
     }
 
@@ -1348,7 +1351,7 @@ const server = http.createServer(async (req, res) => {
           items: JSON.parse(o.items_json || '[]'),
           tracking_history: JSON.parse(o.tracking_history_json || '[]')
         }));
-        const customers = db.prepare('SELECT id, email, full_name, phone, role, email_verified, marketing_opt_in, is_suspended, created_at FROM users ORDER BY created_at DESC').all();
+        const customers = await listAllUsers();
         const discounts = db.prepare('SELECT * FROM discounts ORDER BY code ASC').all();
         const shippingZones = db.prepare('SELECT * FROM shipping_zones ORDER BY zone_code ASC').all();
         const banners = db.prepare('SELECT * FROM promotional_banners ORDER BY display_order ASC').all();

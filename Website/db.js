@@ -48,7 +48,7 @@ function initSchema() {
 
     CREATE TABLE IF NOT EXISTS customer_addresses (
       id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
       label TEXT NOT NULL DEFAULT 'Home',
       recipient_name TEXT NOT NULL,
       phone TEXT NOT NULL,
@@ -89,7 +89,7 @@ function initSchema() {
     CREATE TABLE IF NOT EXISTS product_reviews (
       id TEXT PRIMARY KEY,
       product_id TEXT NOT NULL,
-      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      user_id TEXT,
       author_name TEXT NOT NULL,
       rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
       title TEXT NOT NULL,
@@ -110,7 +110,7 @@ function initSchema() {
 
     CREATE TABLE IF NOT EXISTS carts (
       id TEXT PRIMARY KEY,
-      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      user_id TEXT,
       session_token TEXT UNIQUE,
       discount_code TEXT,
       notes TEXT DEFAULT '',
@@ -153,7 +153,7 @@ function initSchema() {
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
       order_number TEXT UNIQUE NOT NULL,
-      user_id TEXT NOT NULL REFERENCES users(id),
+      user_id TEXT NOT NULL,
       customer_email TEXT NOT NULL,
       customer_name TEXT NOT NULL,
       customer_phone TEXT NOT NULL,
@@ -285,6 +285,108 @@ function initSchema() {
   const legacyProdTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='products'").get();
   if (legacyProdTable) {
     db.exec('DROP TABLE IF EXISTS products;');
+  }
+
+  // Drop legacy SQLite foreign-key constraints to local `users(id)` so Supabase `public.users` IDs
+  // can be stored seamlessly in customer_addresses, product_reviews, carts, and orders.
+  const tablesToDecoupleFromLocalUsers = [
+    {
+      name: 'customer_addresses',
+      createNew: `
+        CREATE TABLE customer_addresses_new (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          label TEXT NOT NULL DEFAULT 'Home',
+          recipient_name TEXT NOT NULL,
+          phone TEXT NOT NULL,
+          city TEXT NOT NULL,
+          zone_code TEXT NOT NULL DEFAULT 'IL-Z1',
+          street_address TEXT NOT NULL,
+          apartment_floor TEXT DEFAULT '',
+          entrance_code TEXT DEFAULT '',
+          postal_code TEXT DEFAULT '',
+          delivery_notes TEXT DEFAULT '',
+          is_default INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );`
+    },
+    {
+      name: 'product_reviews',
+      createNew: `
+        CREATE TABLE product_reviews_new (
+          id TEXT PRIMARY KEY,
+          product_id TEXT NOT NULL,
+          user_id TEXT,
+          author_name TEXT NOT NULL,
+          rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          is_verified_purchase INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL
+        );`
+    },
+    {
+      name: 'carts',
+      createNew: `
+        CREATE TABLE carts_new (
+          id TEXT PRIMARY KEY,
+          user_id TEXT,
+          session_token TEXT UNIQUE,
+          discount_code TEXT,
+          notes TEXT DEFAULT '',
+          updated_at TEXT NOT NULL
+        );`
+    },
+    {
+      name: 'orders',
+      createNew: `
+        CREATE TABLE orders_new (
+          id TEXT PRIMARY KEY,
+          order_number TEXT UNIQUE NOT NULL,
+          user_id TEXT NOT NULL,
+          customer_email TEXT NOT NULL,
+          customer_name TEXT NOT NULL,
+          customer_phone TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'confirmed',
+          payment_status TEXT NOT NULL DEFAULT 'captured',
+          payment_method TEXT NOT NULL,
+          installments INTEGER NOT NULL DEFAULT 1,
+          transaction_ref TEXT NOT NULL,
+          idempotency_key TEXT UNIQUE NOT NULL,
+          card_last4 TEXT DEFAULT '',
+          tax_invoice_number TEXT NOT NULL,
+          zone_code TEXT NOT NULL,
+          delivery_method TEXT NOT NULL,
+          shipping_address_json TEXT NOT NULL,
+          items_json TEXT NOT NULL,
+          subtotal_ils REAL NOT NULL,
+          discount_code TEXT,
+          discount_amount_ils REAL NOT NULL DEFAULT 0,
+          shipping_cost_ils REAL NOT NULL DEFAULT 0,
+          vat_included_ils REAL NOT NULL DEFAULT 0,
+          total_ils REAL NOT NULL,
+          tracking_number TEXT DEFAULT '',
+          carrier_name TEXT DEFAULT 'HFD Express Israel',
+          tracking_history_json TEXT NOT NULL DEFAULT '[]',
+          confirmation_email_sent INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );`
+    }
+  ];
+
+  for (const tbl of tablesToDecoupleFromLocalUsers) {
+    const fks = db.prepare(`PRAGMA foreign_key_list(${tbl.name});`).all();
+    if (fks.some((fk) => fk.table === 'users')) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+      db.exec(`
+        ${tbl.createNew}
+        INSERT INTO ${tbl.name}_new SELECT * FROM ${tbl.name};
+        DROP TABLE ${tbl.name};
+        ALTER TABLE ${tbl.name}_new RENAME TO ${tbl.name};
+      `);
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
   }
 }
 
