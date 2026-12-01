@@ -1572,6 +1572,7 @@ const app = {
     const countEl = document.getElementById('headerCartCount');
     const totalEl = document.getElementById('headerCartTotal');
     const accLabel = document.getElementById('accountHeaderLabel');
+    const accWrap = document.getElementById('accountMenuWrap');
     const adminBtn = document.getElementById('adminHeaderBtn');
 
     if (countEl) countEl.textContent = state.cart.item_count || 0;
@@ -1579,6 +1580,7 @@ const app = {
 
     if (state.user) {
       if (accLabel) accLabel.textContent = state.user.full_name.split(' ')[0];
+      if (accWrap) accWrap.classList.add('has-user');
       if (adminBtn) {
         if (['super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(state.user.role)) {
           adminBtn.style.display = 'inline-flex';
@@ -1588,6 +1590,7 @@ const app = {
       }
     } else {
       if (accLabel) accLabel.textContent = t('sign_in_register');
+      if (accWrap) accWrap.classList.remove('has-user');
       if (adminBtn) adminBtn.style.display = 'none';
     }
   },
@@ -3346,6 +3349,22 @@ const app = {
     }
   },
 
+  switchCustomerAccount() {
+    this.openAuthModal('login');
+  },
+
+  togglePasswordVisibility(inputId, btnEl) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const isHidden = input.type === 'password';
+    input.type = isHidden ? 'text' : 'password';
+    if (btnEl) {
+      btnEl.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+      btnEl.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+      btnEl.textContent = isHidden ? 'Hide' : 'Show';
+    }
+  },
+
   // =========================================================================
   // AUTHENTICATION MODAL & DEMO QUICK LOGINS
   // =========================================================================
@@ -3380,8 +3399,17 @@ const app = {
                 <input type="email" id="authEmailInput" required placeholder="customer@dinumarket.co.il" value="customer@dinumarket.co.il" />
               </div>
               <div class="form-field">
-                <label>Password</label>
-                <input type="password" id="authPasswordInput" required placeholder="••••••••" value="Customer2026!" />
+                <label for="authPasswordInput">Password</label>
+                <div class="password-input-wrap">
+                  <input type="password" id="authPasswordInput" required placeholder="••••••••" value="Customer2026!" />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                    onclick="app.togglePasswordVisibility('authPasswordInput', this)"
+                  >Show</button>
+                </div>
               </div>
               <button type="submit" class="btn-primary btn-cta-lg" style="width:100%;">Sign In &amp; Sync Basket</button>
             </form>
@@ -3406,8 +3434,17 @@ const app = {
                 <input type="tel" id="regPhoneInput" required placeholder="054-123-4567" />
               </div>
               <div class="form-field">
-                <label>Password (Min. 8 characters, hashed with scrypt)</label>
-                <input type="password" id="regPasswordInput" required minlength="8" placeholder="At least 8 characters" />
+                <label for="regPasswordInput">Password (Min. 8 characters, hashed with scrypt)</label>
+                <div class="password-input-wrap">
+                  <input type="password" id="regPasswordInput" required minlength="8" placeholder="At least 8 characters" />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                    onclick="app.togglePasswordVisibility('regPasswordInput', this)"
+                  >Show</button>
+                </div>
               </div>
               <label class="filter-check-row" style="margin-bottom:14px;">
                 <input type="checkbox" id="regMarketingCheck" />
@@ -3676,18 +3713,23 @@ const app = {
 
     container.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <h2 style="margin:0;">DINU MARKET Domestic Israel Checkout</h2>
+        <h2 style="margin:0;">DINU MARKET Checkout</h2>
         <button type="button" class="btn-outline" onclick="app.switchView('storefront')">← Back to Storefront</button>
       </div>
 
-      <div class="checkout-steps-bar">
-        ${steps.map((s, idx) => `<div class="checkout-step-chip ${idx <= 6 ? 'current' : ''}">${escapeHtml(s)}</div>`).join('')}
+      <div class="checkout-steps-bar" role="navigation" aria-label="Checkout Steps">
+        ${steps
+          .map(
+            (s, idx) =>
+              `<button type="button" class="checkout-step-chip" onclick="app.jumpToCheckoutStep(${idx})">${escapeHtml(s)}</button>`
+          )
+          .join('')}
       </div>
 
       <div class="checkout-grid">
         <div>
           <!-- STEP 1: GUEST CHECKOUT OR SIGNED-IN CUSTOMER ACCOUNT -->
-          <div class="card-panel">
+          <div class="card-panel" id="checkoutStep1">
             <h3>Step 1: Checkout Mode (Guest Checkout or Customer Account)</h3>
             ${
               state.user
@@ -3713,9 +3755,9 @@ const app = {
           </div>
 
           <form onsubmit="app.submitCheckoutOrder(event)">
-            <!-- STEP 2: DOMESTIC ISRAELI DELIVERY ADDRESS & CONTACT DETAILS (Section 9) -->
-            <div class="card-panel">
-              <h3>Step 2: Contact Details &amp; Domestic Delivery Address (Israel Only)</h3>
+            <!-- STEP 2: DELIVERY ADDRESS & CONTACT DETAILS -->
+            <div class="card-panel" id="checkoutStep2">
+              <h3>Step 2: Contact Details &amp; Delivery Address</h3>
               <div style="background:#FFF8EB;border:1px solid var(--brand-gold);padding:10px 14px;border-radius:6px;font-size:0.83rem;margin-bottom:14px;">
                 <strong>Delivery Geographic Scope:</strong> DINU MARKET delivers exclusively within <strong>Israel</strong>. International shipping addresses outside Israel are not accepted.
               </div>
@@ -3761,28 +3803,19 @@ const app = {
                 </div>
               </div>
 
-              <div class="form-grid-2">
-                <div class="form-field">
-                  <label>Country (מדינה) * — Restricted to Israel</label>
-                  <select onchange="state.checkout.country=this.value">
-                    <option value="Israel" ${state.checkout.country === 'Israel' ? 'selected' : ''}>Israel (ישראל) — Domestic Delivery Only</option>
-                    <option value="Outside Israel">Outside Israel (Test Validation Block)</option>
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label>Israeli Delivery Zone *</label>
-                  <select onchange="state.checkout.zone_code=this.value; app.renderCheckoutView();">
-                    ${state.shippingZones
-                      .map(
-                        (z) => `
-                        <option value="${escapeHtml(z.zone_code)}" ${state.checkout.zone_code === z.zone_code ? 'selected' : ''}>
-                          ${escapeHtml(z.name_en)} (${escapeHtml(z.name_he)})
-                        </option>
-                      `
-                      )
-                      .join('')}
-                  </select>
-                </div>
+              <div class="form-field">
+                <label>Israeli Delivery Zone *</label>
+                <select onchange="state.checkout.zone_code=this.value; app.renderCheckoutView();">
+                  ${state.shippingZones
+                    .map(
+                      (z) => `
+                      <option value="${escapeHtml(z.zone_code)}" ${state.checkout.zone_code === z.zone_code ? 'selected' : ''}>
+                        ${escapeHtml(z.name_en)} (${escapeHtml(z.name_he)})
+                      </option>
+                    `
+                    )
+                    .join('')}
+                </select>
               </div>
 
               <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;">
@@ -3818,7 +3851,7 @@ const app = {
             </div>
 
             <!-- STEP 3 & STEP 4: DELIVERY METHOD SELECTION & COST CALCULATION -->
-            <div class="card-panel">
+            <div class="card-panel" id="checkoutStep34">
               <h3>Step 3 &amp; Step 4: Domestic Delivery Method &amp; Shipping Calculation</h3>
               <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">
                 Selected Zone: <strong>${escapeHtml(activeZone.name_en || '')} (${escapeHtml(activeZone.name_he || '')})</strong> • Estimated Delivery Timeframe: ${escapeHtml(activeZone.estimated_days || '1–3 Business Days')}
@@ -3863,7 +3896,7 @@ const app = {
             </div>
 
             <!-- STEP 6 & STEP 7: PAYMENT GATEWAY & TOKENIZED PROCESSING (Section 10) -->
-            <div class="card-panel">
+            <div class="card-panel" id="checkoutStep67">
               <h3>Step 6 &amp; Step 7: Secure Payment Gateway (₪ ILS)</h3>
               <p style="font-size:0.82rem;color:var(--text-secondary);margin-top:0;">
                 PCI-DSS Level 1 Tokenized Payment Gateway (Tranzila / Cardcom / Meshulam / PayPlus / Stripe / PayPal). Raw card numbers and CVV codes are never stored on DINU MARKET servers.
@@ -3917,6 +3950,7 @@ const app = {
 
               <button
                 type="submit"
+                id="checkoutStepSubmit"
                 class="btn-primary"
                 style="width:100%;padding:15px;font-size:1.05rem;margin-top:16px;"
                 ${state.cart.item_count === 0 ? 'disabled style="width:100%;padding:15px;background:#999;cursor:not-allowed;margin-top:16px;"' : ''}
@@ -3929,7 +3963,7 @@ const app = {
 
         <!-- Right Column: STEP 5 ORDER SUMMARY -->
         <aside>
-          <div class="card-panel" style="position:sticky;top:96px;">
+          <div class="card-panel" id="checkoutStep5" style="position:sticky;top:96px;">
             <h3>Step 5: Final Order Summary</h3>
             <div style="max-height:320px;overflow-y:auto;margin-bottom:14px;">
               ${(state.cart.items || [])
@@ -3980,6 +4014,27 @@ const app = {
         </aside>
       </div>
     `;
+  },
+
+  jumpToCheckoutStep(stepIndex) {
+    const targetIds = [
+      'checkoutStep1',
+      'checkoutStep2',
+      'checkoutStep34',
+      'checkoutStep34',
+      'checkoutStep5',
+      'checkoutStep67',
+      'checkoutStep67',
+      'checkoutStepSubmit',
+      'checkoutStepSubmit'
+    ];
+    const targetId = targetIds[stepIndex] || 'checkoutStep1';
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    const headerEl = document.querySelector('.site-header');
+    const headerOffset = headerEl ? headerEl.getBoundingClientRect().height + 16 : 96;
+    const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerOffset);
+    window.scrollTo({ top, behavior: 'smooth' });
   },
 
   SelectSavedAddressInCheckout(idx) {

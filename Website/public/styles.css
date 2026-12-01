@@ -768,6 +768,88 @@ body[data-view="region"] .header-actions {
   font-weight: 700;
 }
 
+/* Account Hover Menu (Change Customer) */
+.account-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.account-hover-menu {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 0;
+  padding: 8px 6px 6px;
+  min-width: 175px;
+  background: var(--dm-white);
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(15, 77, 44, 0.14);
+  z-index: 60;
+}
+
+.account-menu-wrap.has-user:hover .account-hover-menu,
+.account-menu-wrap.has-user:focus-within .account-hover-menu {
+  display: flex;
+}
+
+.account-hover-menu button {
+  width: 100%;
+  text-align: start;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dm-ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.account-hover-menu button:hover {
+  background: var(--dm-cream);
+  color: var(--dm-green);
+}
+
+/* Password Visibility Toggle */
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap input {
+  width: 100%;
+  padding-inline-end: 72px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  inset-inline-end: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--dm-line-strong);
+  border-radius: 8px;
+  background: var(--dm-cream);
+  color: var(--dm-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.password-toggle-btn:hover {
+  background: #E7F4EC;
+  border-color: var(--dm-green);
+  color: var(--dm-green);
+}
+
 #view-admin[dir="rtl"] .data-table th,
 #view-admin[dir="rtl"] .data-table td,
 #siteFooter[dir="rtl"] .footer-links a,
@@ -2442,25 +2524,37 @@ body[data-view="region"] .header-whatsapp-btn span {
 
 .checkout-step-chip {
   background: var(--dm-white);
-  border: 1px solid var(--dm-line);
+  border: 1.5px solid var(--dm-line-strong);
   border-radius: 999px;
   padding: 8px 6px;
   text-align: center;
   font-size: 12px;
   font-weight: 700;
-  color: var(--dm-muted);
+  color: var(--dm-ink);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.checkout-step-chip:hover,
+.checkout-step-chip:focus-visible {
+  background: var(--dm-cream);
+  border-color: var(--dm-ink);
+  color: var(--dm-ink);
+  box-shadow: 0 2px 8px rgba(15, 77, 44, 0.1);
+  outline: none;
 }
 
 .checkout-step-chip.done {
-  background: var(--dm-th-soft);
-  border-color: var(--dm-green);
+  background: var(--dm-white);
+  border: 1.5px solid var(--dm-line-strong);
   color: var(--dm-green);
 }
 
 .checkout-step-chip.current {
-  background: var(--dm-ink);
-  border-color: var(--dm-ink);
-  color: var(--dm-turmeric);
+  background: var(--dm-white);
+  border: 1.5px solid var(--dm-line-strong);
+  color: var(--dm-ink);
 }
 
 .checkout-grid {

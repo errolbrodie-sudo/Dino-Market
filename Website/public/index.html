@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;family=Noto+Sans+Thai:wght@500;700&amp;family=Noto+Sans+Sinhala:wght@500;700&amp;family=Noto+Sans+Devanagari:wght@500;700&amp;family=Noto+Sans+Hebrew:wght@500;700&amp;display=swap" />
-  <link rel="stylesheet" href="/styles.css?v=20261130scroll1" />
+  <link rel="stylesheet" href="/styles.css?v=20261201chk2" />
   <script type="application/ld+json" id="seoStructuredData">
   {
     "@context": "https://schema.org",
@@ -130,9 +130,16 @@
           <span data-i18n="admin_dashboard">Admin</span>
         </button>
 
-        <button type="button" id="accountHeaderBtn" class="pill-control account-pill-btn" onclick="app.handleAccountClick()" aria-label="Customer Account">
-          <span id="accountHeaderLabel">Account</span>
-        </button>
+        <div class="account-menu-wrap" id="accountMenuWrap">
+          <button type="button" id="accountHeaderBtn" class="pill-control account-pill-btn" onclick="app.handleAccountClick()" aria-label="Customer Account" aria-haspopup="menu">
+            <span id="accountHeaderLabel">Account</span>
+          </button>
+          <div id="accountHoverMenu" class="account-hover-menu" role="menu" aria-label="Customer Options">
+            <button type="button" role="menuitem" onclick="app.switchView('account')">My Account</button>
+            <button type="button" role="menuitem" onclick="app.switchCustomerAccount()">Change Customer</button>
+            <button type="button" role="menuitem" onclick="app.logout()">Sign Out</button>
+          </div>
+        </div>
 
         <a
           id="headerWhatsappBtn"
@@ -429,6 +436,6 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=20261130ui3"></script>
+  <script src="/app.js?v=20261201chk2"></script>
 </body>
 </html>
