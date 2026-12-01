@@ -4203,8 +4203,15 @@ const app = {
                   : state.accountData.orders
                       .map(
                         (o) => `
-                        <div style="border:1.5px solid var(--border);border-radius:8px;padding:14px;margin-bottom:14px;background:#FFF;">
-                          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:10px;">
+                        <div
+                          class="account-order-card"
+                          role="button"
+                          tabindex="0"
+                          aria-label="View details for order ${escapeHtml(o.order_number)}"
+                          onclick="app.openOrderDetailsModal('${escapeHtml(String(o.order_number))}')"
+                          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openOrderDetailsModal('${escapeHtml(String(o.order_number))}');}"
+                        >
+                          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
                             <div>
                               <strong style="color:var(--brand-forest);font-size:0.96rem;">${escapeHtml(o.order_number)}</strong>
                               <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:8px;">${new Date(o.created_at).toLocaleDateString()}</span>
@@ -4223,6 +4230,9 @@ const app = {
                                 .join('')}
                             </ul>
                           </div>
+                          <div style="margin-top:10px;text-align:right;font-size:0.8rem;font-weight:700;color:var(--dm-green);">
+                            Click to view full order details →
+                          </div>
                         </div>
                       `
                       )
@@ -4235,6 +4245,121 @@ const app = {
     } catch (err) {
       showToast(err.message);
     }
+  },
+
+  openOrderDetailsModal(orderNumber) {
+    const ord = (state.accountData?.orders || []).find(
+      (o) => String(o.order_number) === String(orderNumber)
+    );
+    if (!ord) {
+      showToast('Order details could not be found.');
+      return;
+    }
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
+
+    const addr = ord.shipping_address || {};
+    const addressLine = [
+      [addr.street_address, addr.building_number].filter(Boolean).join(' '),
+      addr.apartment_floor,
+      [addr.city, addr.postal_code].filter(Boolean).join(' ')
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const itemsRows = (ord.items || [])
+      .map(
+        (it) => `
+        <tr>
+          <td><strong>${escapeHtml(it.title || 'Product')}</strong></td>
+          <td>${escapeHtml(it.variant_label || 'Single Pack')}</td>
+          <td style="text-align:center;">${Number(it.quantity || 1)}</td>
+          <td dir="ltr" style="text-align:right;">₪${Number(it.unit_price_ils || 0).toFixed(2)}</td>
+          <td dir="ltr" style="text-align:right;"><strong>₪${Number(it.line_total_ils || 0).toFixed(2)}</strong></td>
+        </tr>
+      `
+      )
+      .join('');
+
+    const trackingRows = (ord.tracking_history || [])
+      .map(
+        (th) => `
+        <li style="margin-bottom:4px;">
+          <strong>${escapeHtml(th.status || '')}</strong>
+          ${th.location ? ` — <em>${escapeHtml(th.location)}</em>` : ''}
+          ${th.timestamp ? ` <span style="font-size:0.76rem;color:var(--text-secondary);">(${new Date(th.timestamp).toLocaleString()})</span>` : ''}
+        </li>
+      `
+      )
+      .join('');
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close">×</button>
+      <div style="padding-right:34px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;border-bottom:1.5px solid var(--dm-line);padding-bottom:12px;margin-bottom:14px;">
+          <div>
+            <span class="badge-authentic">${escapeHtml(String(ord.status || 'CONFIRMED').toUpperCase())}</span>
+            <h3 style="margin:6px 0 2px;">Order ${escapeHtml(ord.order_number)}</h3>
+            <div style="font-size:0.82rem;color:var(--text-secondary);">
+              Placed on ${new Date(ord.created_at).toLocaleString()} • Tax Invoice: <strong>${escapeHtml(ord.tax_invoice_number || '—')}</strong>
+              ${ord.transaction_ref ? ` • Ref: <strong>${escapeHtml(ord.transaction_ref)}</strong>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid-2" style="margin-bottom:16px;">
+          <div style="background:var(--dm-cream);padding:12px;border-radius:10px;font-size:0.84rem;line-height:1.55;">
+            <strong style="display:block;margin-bottom:4px;color:var(--dm-green);">Delivery &amp; Tracking</strong>
+            <div><strong>Recipient:</strong> ${escapeHtml(addr.recipient_name || ord.customer_name || '')} ${addr.phone || ord.customer_phone ? `(${escapeHtml(addr.phone || ord.customer_phone)})` : ''}</div>
+            ${addressLine ? `<div><strong>Address:</strong> ${escapeHtml(addressLine)}</div>` : ''}
+            <div><strong>Carrier:</strong> ${escapeHtml(ord.carrier_name || 'HFD Courier Israel')}</div>
+            <div><strong>Tracking #:</strong> <code dir="ltr">${escapeHtml(ord.tracking_number || '—')}</code></div>
+          </div>
+          <div style="background:var(--dm-cream);padding:12px;border-radius:10px;font-size:0.84rem;line-height:1.55;">
+            <strong style="display:block;margin-bottom:4px;color:var(--dm-green);">Payment Summary</strong>
+            <div><strong>Method:</strong> ${escapeHtml(String(ord.payment_method || 'card').toUpperCase())} ${ord.card_last4 ? `(•••• ${escapeHtml(ord.card_last4)})` : ''}</div>
+            <div><strong>Subtotal:</strong> <span dir="ltr">₪${Number(ord.subtotal_ils || 0).toFixed(2)}</span></div>
+            ${Number(ord.discount_amount_ils || 0) > 0 ? `<div style="color:var(--brand-red);"><strong>Discount:</strong> <span dir="ltr">−₪${Number(ord.discount_amount_ils).toFixed(2)}</span></div>` : ''}
+            <div><strong>Delivery:</strong> <span dir="ltr">${Number(ord.shipping_cost_ils || 0) === 0 ? 'FREE (₪0.00)' : '₪' + Number(ord.shipping_cost_ils).toFixed(2)}</span></div>
+            <div><strong>VAT (18% incl.):</strong> <span dir="ltr">₪${Number(ord.vat_included_ils || 0).toFixed(2)}</span></div>
+            <div style="margin-top:4px;font-size:0.98rem;color:var(--brand-forest);"><strong>Total Paid:</strong> <strong dir="ltr">₪${Number(ord.total_ils || 0).toFixed(2)}</strong></div>
+          </div>
+        </div>
+
+        <h4 style="margin:0 0 8px;">Ordered Items (${(ord.items || []).length})</h4>
+        <div style="overflow-x:auto;margin-bottom:16px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Pack</th>
+                <th style="text-align:center;">Qty</th>
+                <th style="text-align:right;">Unit Price</th>
+                <th style="text-align:right;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsRows || '<tr><td colspan="5" style="text-align:center;color:var(--text-secondary);">No item breakdown recorded.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="background:var(--surface);padding:10px 12px;border-radius:10px;font-size:0.82rem;margin-bottom:18px;">
+          <strong>Live Tracking Timeline:</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;">
+            ${trackingRows || '<li>Order confirmed</li>'}
+          </ul>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn-outline" onclick="window.print()">Print Receipt</button>
+          <button type="button" class="btn-outline" onclick="app.closeGenericModal(); app.reorderPastOrder('${escapeHtml(String(ord.order_number))}');">Reorder Items</button>
+          <button type="button" class="btn-primary" onclick="app.closeGenericModal()">Close</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
   },
 
   async saveAccountProfile(e) {

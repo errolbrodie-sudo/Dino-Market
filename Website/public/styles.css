@@ -850,6 +850,25 @@ body[data-view="region"] .header-actions {
   color: var(--dm-green);
 }
 
+/* Clickable Order History Cards */
+.account-order-card {
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: var(--dm-white);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.account-order-card:hover,
+.account-order-card:focus-visible {
+  border-color: var(--dm-green);
+  box-shadow: 0 6px 18px rgba(15, 77, 44, 0.1);
+  transform: translateY(-1px);
+  outline: none;
+}
+
 #view-admin[dir="rtl"] .data-table th,
 #view-admin[dir="rtl"] .data-table td,
 #siteFooter[dir="rtl"] .footer-links a,
