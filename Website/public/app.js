@@ -1933,6 +1933,7 @@ const app = {
           : `${p.net_weight_grams}g`
         : '');
     const imgUrl = p.primary_image_url || PLACEHOLDER_PRODUCT_IMG;
+    const barcodeText = String(p.barcode || p.barcode_ean || '').trim();
 
     return `
       <article class="product-card" data-product-id="${escapeHtml(String(p.id))}">
@@ -1951,6 +1952,11 @@ const app = {
             onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';"
           />
         </div>
+        ${
+          barcodeText
+            ? `<div class="product-card-barcode" lang="en" dir="ltr" style="font-size:12px;color:var(--dm-muted);margin:6px 0 2px;font-weight:600;">Barcode: ${escapeHtml(barcodeText)}</div>`
+            : ''
+        }
 
         <div class="product-card-body">
           <div class="product-meta-top" lang="en" dir="ltr">
@@ -2920,6 +2926,11 @@ const app = {
               <img id="pdpMainImage" src="${escapeHtml(p.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(p.title)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" />
               <span class="pdp-zoom-hint">Click packet to zoom</span>
             </div>
+            ${
+              p.barcode || p.barcode_ean
+                ? `<div lang="en" dir="ltr" style="font-size:13px;color:var(--dm-muted);margin:8px 0 4px;font-weight:600;">Barcode: ${escapeHtml(String(p.barcode || p.barcode_ean))}</div>`
+                : ''
+            }
             ${
               p.secondary_image_url
                 ? `
