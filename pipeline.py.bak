@@ -1,0 +1,864 @@
+#!/usr/bin/env python3
+"""
+DINU MARKET: Food Barcode Enrichment, Background Removal & Supabase Pipeline
+---------------------------------------------------------------------------
+Enriches food barcodes from Open Food Facts v2 (+ DuckDuckGo fallback),
+normalizes & maps categories via OpenAI gpt-4o-mini (optional), removes
+product image backgrounds locally with rembg, uploads transparent PNGs to
+Supabase Storage ("Product Images"), and inserts/updates rows in Supabase
+("Product lists") without overwriting existing pricing/inventory columns.
+
+Usage:
+  python pipeline.py 3017620422003 5449000000996
+  python pipeline.py barcodes.json
+  python pipeline.py   (interactive prompt)
+"""
+
+import io
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote, unquote, urlparse
+
+import requests
+from dotenv import load_dotenv
+from PIL import Image
+from supabase import Client, create_client
+
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None  # type: ignore
+
+try:
+    from duckduckgo_search import DDGS
+except ImportError:
+    DDGS = None  # type: ignore
+
+
+# ---------------------------------------------------------------------------
+# Configuration & Constants
+# ---------------------------------------------------------------------------
+ALLOWED_CATEGORIES = [
+    "Sweets",
+    "Snacks",
+    "Pantry",
+    "Drinks",
+    "Canned & Jarred Goods",
+    "Sauce & Seasoning",
+    "Instant Foods",
+]
+DEFAULT_CATEGORY = "Pantry"
+
+_REMBG_SESSION = None
+
+
+def infer_category_from_keywords(product_name: str, categories_raw: str = "", ingredients: str = "") -> str:
+    """Deterministic fallback category mapper when OpenAI is unavailable or out of credits."""
+    blob = f"{categories_raw} {product_name} {ingredients}".lower()
+    if re.search(r"\b(cookie|cookies|biscuit|biscuits|chocolate|candy|candies|sweet|sweets|cake|wafer|halwa|laddu|barfi|gulab|jamun|mithai|dessert|toffee|caramel|jelly|mochi|soan papdi|chikki)\b", blob):
+        return "Sweets"
+    if re.search(r"\b(bhujia|sev|namkeen|mixture|chips|crisp|crisps|cracker|crackers|snack|snacks|papad|papadam|poppadom|murukku|chakli|khakhra|peanuts|cashew|chana|puff|puffs|cornick|chicharon|bhel|farsan)\b", blob):
+        return "Snacks"
+    if re.search(r"\b(drink|drinks|beverage|juice|tea|coffee|soda|cola|water|milk drink|energy drink|beer|vodka|wine|syrup|squash|lassi|coconut water|nectar|chai)\b", blob):
+        return "Drinks"
+    if re.search(r"\b(sauce|soy sauce|fish sauce|oyster sauce|chili sauce|chilli sauce|ketchup|vinegar|seasoning|masala|spice|spices|curry paste|paste|chutney|pickle|achar|achaar|marinade|dip|sriracha|sambal|garam|turmeric|cumin|coriander|cardamom)\b", blob):
+        return "Sauce & Seasoning"
+    if re.search(r"\b(canned|can|jar|jarred|tinned|sardines|tuna|mackerel|coconut milk|coconut cream|lychee|rambutan|jackfruit|bamboo shoot|baby corn|preserved|in brine|in syrup|in tomato sauce)\b", blob):
+        return "Canned & Jarred Goods"
+    if re.search(r"\b(instant|cup noodle|cup noodles|ramen|pancit canton|maggi|ready to eat|ready meal|soup mix|instant noodles|2-minute|quick cook|mama noodles|indomie|yum yum)\b", blob):
+        return "Instant Foods"
+    return DEFAULT_CATEGORY
+
+HTTP_HEADERS = {
+    "User-Agent": "DinuMarketBarcodePipeline/1.0 (+https://dinumarket.co.il)",
+    "Accept": "application/json, text/html, */*",
+}
+REQUEST_TIMEOUT = 20
+
+
+def load_project_env() -> None:
+    """Load environment variables from root .env and Website/.env without clobbering existing values."""
+    root_dir = Path(__file__).resolve().parent
+    candidates = [
+        root_dir / ".env",
+        root_dir / "Website" / ".env",
+        root_dir / "Website" / ".env.local",
+    ]
+    for env_path in candidates:
+        if env_path.is_file():
+            load_dotenv(dotenv_path=env_path, override=False)
+
+
+def get_config() -> Dict[str, str]:
+    load_project_env()
+    supabase_url = (os.getenv("SUPABASE_URL") or "https://altzvjhhuetgswrigrdy.supabase.co").strip().rstrip("/")
+    service_role_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    storage_bucket = (os.getenv("SUPABASE_STORAGE_BUCKET") or "Product Images").strip()
+    products_table = (os.getenv("SUPABASE_PRODUCTS_TABLE") or "Product lists").strip()
+    openai_api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+
+    if not service_role_key:
+        raise RuntimeError(
+            "SUPABASE_SERVICE_ROLE_KEY is not set. Add it to Website/.env or .env before running pipeline.py."
+        )
+
+    return {
+        "SUPABASE_URL": supabase_url,
+        "SUPABASE_SERVICE_ROLE_KEY": service_role_key,
+        "SUPABASE_STORAGE_BUCKET": storage_bucket,
+        "SUPABASE_PRODUCTS_TABLE": products_table,
+        "OPENAI_API_KEY": openai_api_key,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Barcode Input Parsing (CLI args, JSON file, or Interactive Prompt)
+# ---------------------------------------------------------------------------
+def clean_barcode(raw: Any) -> str:
+    """Preserve barcode as string (including leading zeros), stripping spaces/hyphens."""
+    if raw is None:
+        return ""
+    s = re.sub(r"[\s\-]+", "", str(raw).strip())
+    return s
+
+
+def parse_barcodes_from_text(text: str) -> List[str]:
+    tokens = re.split(r"[\s,;]+", text.strip())
+    seen = set()
+    result: List[str] = []
+    for tok in tokens:
+        bc = clean_barcode(tok)
+        if bc and bc not in seen:
+            seen.add(bc)
+            result.append(bc)
+    return result
+
+
+def load_barcodes_from_json(path: Path) -> List[str]:
+    raw_data = json.loads(path.read_text(encoding="utf-8"))
+    extracted: List[str] = []
+    if isinstance(raw_data, list):
+        for item in raw_data:
+            if isinstance(item, dict):
+                val = item.get("barcode") or item.get("Bar Code") or item.get("ean") or item.get("upc")
+                bc = clean_barcode(val)
+            else:
+                bc = clean_barcode(item)
+            if bc:
+                extracted.append(bc)
+    elif isinstance(raw_data, dict):
+        items = raw_data.get("barcodes") or raw_data.get("products") or []
+        for item in items:
+            bc = clean_barcode(item.get("barcode") if isinstance(item, dict) else item)
+            if bc:
+                extracted.append(bc)
+    # Deduplicate while preserving order
+    return list(dict.fromkeys(extracted))
+
+
+def collect_input_barcodes(argv: List[str]) -> List[str]:
+    if len(argv) > 1:
+        args = argv[1:]
+        if len(args) == 1 and args[0].lower().endswith(".json"):
+            json_path = Path(args[0])
+            if not json_path.is_file():
+                raise FileNotFoundError(f"JSON barcode file not found: {json_path}")
+            return load_barcodes_from_json(json_path)
+
+        barcodes: List[str] = []
+        for arg in args:
+            p = Path(arg)
+            if arg.lower().endswith(".json") and p.is_file():
+                barcodes.extend(load_barcodes_from_json(p))
+            else:
+                barcodes.extend(parse_barcodes_from_text(arg))
+        return list(dict.fromkeys(barcodes))
+
+    raw_input = input("Enter a barcode or list of barcodes (separated by spaces or commas): ")
+    return parse_barcodes_from_text(raw_input)
+
+
+# ---------------------------------------------------------------------------
+# Helpers: Slugify, Origin Cleaning & Category Normalization
+# ---------------------------------------------------------------------------
+def slugify(text: str, max_len: int = 64) -> str:
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", str(text or "product").strip().lower())
+    s = re.sub(r"_+", "_", s).strip("_")
+    return (s[:max_len].strip("_") or "product")
+
+
+def clean_origin_country(raw_origin: str) -> str:
+    if not raw_origin:
+        return ""
+    # Strip language prefixes like "en:india" and pick the primary country
+    cleaned = re.sub(r"\b[a-z]{2}:", "", str(raw_origin), flags=re.IGNORECASE)
+    parts = [p.strip() for p in re.split(r"[,;/|]", cleaned) if p.strip()]
+    if not parts:
+        return ""
+    country = parts[0]
+    country = re.sub(r"\s*\([^)]*\)\s*", "", country).strip()
+    return country.title() if country.islower() else country
+
+
+def clean_ingredients(raw_ingredients: str) -> str:
+    if not raw_ingredients:
+        return ""
+    text = re.sub(r"\s+", " ", str(raw_ingredients)).strip()
+    text = text.replace("_", "")
+    # Normalize semicolons to commas for clean comma-separated ingredients
+    text = re.sub(r"\s*;\s*", ", ", text)
+    return text
+
+
+# ---------------------------------------------------------------------------
+# Step 3: Data Scraping (Open Food Facts v2 + DuckDuckGo Fallback + OpenAI)
+# ---------------------------------------------------------------------------
+def query_open_food_facts(barcode: str) -> Dict[str, Any]:
+    url = f"https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
+    try:
+        resp = requests.get(url, headers=HTTP_HEADERS, timeout=REQUEST_TIMEOUT)
+        if resp.status_code != 200:
+            return {}
+        payload = resp.json()
+        if payload.get("status") != 1:
+            return {}
+        p = payload.get("product") or {}
+
+        product_name = (
+            p.get("product_name_en")
+            or p.get("product_name")
+            or p.get("generic_name_en")
+            or p.get("generic_name")
+            or ""
+        ).strip()
+
+        brand = (p.get("brands") or "").split(",")[0].strip()
+
+        raw_origin = (
+            p.get("origins")
+            or p.get("manufacturing_places")
+            or (p.get("origins_tags") or [""])[0]
+            or p.get("countries")
+            or ""
+        )
+        origin = clean_origin_country(str(raw_origin))
+
+        ingredients = clean_ingredients(
+            p.get("ingredients_text_en")
+            or p.get("ingredients_text")
+            or ""
+        )
+
+        categories_raw = str(p.get("categories") or "")
+        image_url = (
+            p.get("image_front_url")
+            or p.get("image_url")
+            or (p.get("selected_images", {}).get("front", {}).get("display", {}).get("en"))
+            or ""
+        ).strip()
+
+        return {
+            "product_name": product_name,
+            "brand": brand,
+            "origin": origin,
+            "ingredients": ingredients,
+            "categories_raw": categories_raw,
+            "image_url": image_url,
+            "source": "Open Food Facts",
+        }
+    except Exception as exc:
+        print(f"  [OFF Warning] {barcode}: {exc}")
+        return {}
+
+
+def query_duckduckgo_text(barcode: str, known_name: str = "") -> List[Dict[str, str]]:
+    if DDGS is None:
+        return []
+    query = f'"{barcode}" {known_name} ingredients brand origin'.strip()
+    try:
+        with DDGS() as ddgs:
+            results = list(ddgs.text(query, max_results=5))
+        return [
+            {
+                "title": str(r.get("title") or "").strip(),
+                "body": str(r.get("body") or "").strip(),
+                "href": str(r.get("href") or "").strip(),
+            }
+            for r in results
+        ]
+    except Exception as exc:
+        print(f"  [DDG Text Warning] {barcode}: {exc}")
+        return []
+
+
+def query_duckduckgo_image(barcode: str, product_name: str = "", brand: str = "") -> str:
+    if DDGS is None:
+        return ""
+    query = " ".join(part for part in [brand, product_name, barcode, "product"] if part).strip()
+    if not query:
+        query = f"{barcode} food product"
+    try:
+        with DDGS() as ddgs:
+            results = list(ddgs.images(query, max_results=5))
+        for item in results:
+            img_url = str(item.get("image") or "").strip()
+            if img_url.startswith(("http://", "https://")):
+                return img_url
+    except Exception as exc:
+        print(f"  [DDG Image Warning] {barcode}: {exc}")
+    return ""
+
+
+def normalize_with_openai(
+    barcode: str,
+    off_data: Dict[str, Any],
+    ddg_snippets: List[Dict[str, str]],
+    openai_api_key: str,
+) -> Dict[str, str]:
+    """Use OpenAI gpt-4o-mini (JSON output) to normalize fields and map category strictly."""
+    if not openai_api_key or OpenAI is None:
+        return {}
+
+    client = OpenAI(api_key=openai_api_key)
+    prompt = {
+        "barcode": barcode,
+        "open_food_facts": {
+            "product_name": off_data.get("product_name", ""),
+            "brand": off_data.get("brand", ""),
+            "origin": off_data.get("origin", ""),
+            "ingredients": off_data.get("ingredients", ""),
+            "categories_raw": off_data.get("categories_raw", ""),
+        },
+        "web_search_snippets": ddg_snippets[:5],
+        "allowed_categories": ALLOWED_CATEGORIES,
+    }
+
+    system_msg = (
+        "You are a grocery product data normalizer. Given Open Food Facts data and/or web search snippets "
+        "for a food barcode, return a strict JSON object with keys: "
+        '"product_name", "brand", "origin", "ingredients", "category". '
+        "Rules:\n"
+        f'- "category" MUST be an EXACT match from this list: {json.dumps(ALLOWED_CATEGORIES)}. '
+        f'If uncertain, use "{DEFAULT_CATEGORY}".\n'
+        '- "origin" must be the country where the product is produced/originates (plain country name, no notes).\n'
+        '- "ingredients" must be a clean comma-separated English string (or "" if unavailable).\n'
+        '- Do not invent facts that are not supported by the input data.'
+    )
+
+    try:
+        resp = client.chat.completions.create(
+            model="gpt-4o-mini",
+            response_format={"type": "json_object"},
+            temperature=0.0,
+            messages=[
+                {"role": "system", "content": system_msg},
+                {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
+            ],
+        )
+        content = resp.choices[0].message.content or "{}"
+        parsed = json.loads(content)
+        category = str(parsed.get("category") or "").strip()
+        if category not in ALLOWED_CATEGORIES:
+            category = DEFAULT_CATEGORY
+        return {
+            "product_name": str(parsed.get("product_name") or "").strip(),
+            "brand": str(parsed.get("brand") or "").strip(),
+            "origin": clean_origin_country(str(parsed.get("origin") or "")),
+            "ingredients": clean_ingredients(str(parsed.get("ingredients") or "")),
+            "category": category,
+        }
+    except Exception as exc:
+        print(f"  [OpenAI Warning] {barcode}: {exc} — falling back to default category '{DEFAULT_CATEGORY}'.")
+        return {}
+
+
+def enrich_barcode_metadata(barcode: str, openai_api_key: str) -> Dict[str, str]:
+    off_data = query_open_food_facts(barcode)
+
+    product_name = off_data.get("product_name", "")
+    brand = off_data.get("brand", "")
+    origin = off_data.get("origin", "")
+    ingredients = off_data.get("ingredients", "")
+    image_url = off_data.get("image_url", "")
+
+    ddg_snippets: List[Dict[str, str]] = []
+    if not (product_name and brand and origin and ingredients):
+        ddg_snippets = query_duckduckgo_text(barcode, known_name=product_name)
+        # Lightweight heuristic extraction if OpenAI is not configured
+        if not product_name and ddg_snippets:
+            first_title = ddg_snippets[0].get("title", "")
+            product_name = re.split(r"\s*[\-|•|]\s*", first_title)[0].strip()
+
+    category = infer_category_from_keywords(product_name, off_data.get("categories_raw", ""), ingredients)
+    if openai_api_key:
+        ai_data = normalize_with_openai(barcode, off_data, ddg_snippets, openai_api_key)
+        if ai_data:
+            product_name = ai_data.get("product_name") or product_name
+            brand = ai_data.get("brand") or brand
+            origin = ai_data.get("origin") or origin
+            ingredients = ai_data.get("ingredients") or ingredients
+            category = ai_data.get("category") if ai_data.get("category") in ALLOWED_CATEGORIES else category
+
+    if not product_name:
+        raise ValueError(f"Could not find product information for barcode {barcode} via Open Food Facts or web search.")
+
+    if not image_url:
+        image_url = query_duckduckgo_image(barcode, product_name=product_name, brand=brand)
+
+    return {
+        "barcode": barcode,
+        "product_name": product_name,
+        "brand": brand,
+        "origin": origin,
+        "ingredients": ingredients,
+        "category": category if category in ALLOWED_CATEGORIES else DEFAULT_CATEGORY,
+        "image_url": image_url,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Step 4: Image Download, Background Removal & Supabase Storage Upload
+# ---------------------------------------------------------------------------
+def has_studio_light_border(
+    rgb: Any,
+    border_px: int = 5,
+    max_saturation: int = 25,
+    min_brightness: float = 215.0,
+    min_ratio: float = 0.75,
+) -> bool:
+    """
+    Return True if at least `min_ratio` (75%) of the outer `border_px` (5px) border
+    pixels have low saturation (max(R,G,B) - min(R,G,B) < 25) and high brightness
+    (mean(R,G,B) > 215).
+    """
+    import numpy as np
+
+    h, w = rgb.shape[:2]
+    if h == 0 or w == 0:
+        return False
+
+    b = max(1, min(border_px, h // 2, w // 2))
+    border_mask = np.zeros((h, w), dtype=bool)
+    border_mask[:b, :] = True
+    border_mask[-b:, :] = True
+    border_mask[:, :b] = True
+    border_mask[:, -b:] = True
+
+    border_rgb = rgb[border_mask].astype(np.int16)
+    saturation = border_rgb.max(axis=1) - border_rgb.min(axis=1)
+    brightness = border_rgb.mean(axis=1)
+    is_studio = (saturation < max_saturation) & (brightness > min_brightness)
+    return float(np.mean(is_studio)) >= min_ratio
+
+
+def is_tightly_cropped_package(rgb: Any, border_px: int = 5) -> bool:
+    """
+    Detect already tightly-cropped edge-to-edge product photos (common on Open Food Facts,
+    e.g. a carton or label filling 100% of the frame with no surrounding background).
+    Such images have high graphic edge density and strong color variation across the
+    outer 5px border and corners, so running rembg would erase the packaging itself.
+    """
+    import cv2
+    import numpy as np
+
+    h, w = rgb.shape[:2]
+    if h < 20 or w < 20:
+        return False
+
+    b = max(1, min(border_px, h // 4, w // 4))
+    border = np.concatenate(
+        [
+            rgb[:b, :].reshape(-1, 3),
+            rgb[-b:, :].reshape(-1, 3),
+            rgb[:, :b].reshape(-1, 3),
+            rgb[:, -b:].reshape(-1, 3),
+        ],
+        axis=0,
+    ).astype(np.float32)
+
+    border_std_mean = float(border.std(axis=0).mean())
+    corners = np.array(
+        [rgb[2, 2], rgb[2, w - 3], rgb[h - 3, 2], rgb[h - 3, w - 3]],
+        dtype=np.float32,
+    )
+    corner_spread = float(np.linalg.norm(corners - corners.mean(axis=0), axis=1).max())
+
+    edges = cv2.Canny(rgb, 80, 160)
+    border_edges = np.concatenate(
+        [
+            edges[:b, :].ravel(),
+            edges[-b:, :].ravel(),
+            edges[:, :b].ravel(),
+            edges[:, -b:].ravel(),
+        ]
+    )
+    border_edge_density = float(np.mean(border_edges > 0))
+
+    return border_edge_density >= 0.10 and (border_std_mean >= 38.0 or corner_spread >= 85.0)
+
+
+def remove_background_three_stage(img: Image.Image) -> Tuple[Image.Image, str]:
+    """
+    Multi-stage background removal designed to keep green cans & packaging 100% solid:
+      - Stage A:  Clean white/light-gray studio border -> cv2.floodFill from all 4 corners
+                  with tolerance (18, 18, 18) into an alpha mask.
+      - Stage A2: Tightly-cropped edge-to-edge packaging (no background present) -> keep
+                  the full product image intact (alpha = 255) so rembg never erases the box.
+      - Stage B:  Non-white background -> rembg (birefnet-general-lite), threshold alpha > 20,
+                  and fill interior holes inside the largest external contour via cv2.drawContours.
+      - Stage C:  Safety fallback if foreground covers < 25% of image area -> cv2.grabCut with
+                  a 15%-inset center bounding box (5 iterations) + fill largest contour.
+    """
+    import cv2
+    import numpy as np
+
+    # Composite any existing transparency onto pure white so OpenCV sees a clean RGB image
+    orig_rgba = img.convert("RGBA")
+    white_bg = Image.new("RGBA", orig_rgba.size, (255, 255, 255, 255))
+    white_bg.alpha_composite(orig_rgba)
+    rgb = np.asarray(white_bg.convert("RGB")).copy()
+    h, w = rgb.shape[:2]
+
+    stage_used = ""
+    fg_mask = np.zeros((h, w), dtype=bool)
+
+    if has_studio_light_border(rgb, border_px=5, max_saturation=25, min_brightness=215.0, min_ratio=0.75):
+        # Stage A: Flood-fill from all 4 corners with tolerance (18, 18, 18)
+        stage_used = "Stage A (studio border cv2.floodFill)"
+        flood_mask = np.zeros((h + 2, w + 2), dtype=np.uint8)
+        flags = 4 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE
+        lo_diff = (18, 18, 18)
+        up_diff = (18, 18, 18)
+        corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+        for cx, cy in corners:
+            if flood_mask[cy + 1, cx + 1] == 0:
+                cv2.floodFill(rgb, flood_mask, (cx, cy), (0, 0, 0), lo_diff, up_diff, flags)
+
+        bg_mask = flood_mask[1:-1, 1:-1] > 0
+        fg_mask = ~bg_mask
+    elif is_tightly_cropped_package(rgb, border_px=5):
+        # Stage A2: Image is already tightly cropped edge-to-edge to the product carton/label
+        stage_used = "Stage A2 (tightly-cropped package detected; kept intact)"
+        fg_mask = np.ones((h, w), dtype=bool)
+    else:
+        # Stage B: AI Cutout (birefnet-general-lite) + fill interior holes of largest external contour
+        stage_used = "Stage B (rembg birefnet-general-lite + contour fill)"
+        global _REMBG_SESSION
+        from rembg import new_session, remove as rembg_remove
+
+        if _REMBG_SESSION is None:
+            try:
+                _REMBG_SESSION = new_session("birefnet-general-lite")
+            except Exception:
+                _REMBG_SESSION = new_session("birefnet-general")
+
+        nobg_img = rembg_remove(orig_rgba, session=_REMBG_SESSION)
+        if not isinstance(nobg_img, Image.Image):
+            nobg_img = Image.open(io.BytesIO(nobg_img)).convert("RGBA")
+        else:
+            nobg_img = nobg_img.convert("RGBA")
+
+        alpha = np.asarray(nobg_img)[:, :, 3]
+        bin_mask = np.where(alpha > 20, 255, 0).astype(np.uint8)
+        contours, _ = cv2.findContours(bin_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        filled = bin_mask.copy()
+        if contours:
+            largest = max(contours, key=cv2.contourArea)
+            cv2.drawContours(filled, [largest], -1, 255, thickness=cv2.FILLED)
+        fg_mask = filled > 0
+
+    # Stage C: Safety fallback if foreground covers < 25% of total image area
+    fg_ratio = float(np.mean(fg_mask))
+    if fg_ratio < 0.25 and w >= 10 and h >= 10:
+        stage_used = f"Stage C (cv2.grabCut fallback; prior fg={fg_ratio * 100:.1f}%)"
+        inset_x = int(round(w * 0.15))
+        inset_y = int(round(h * 0.15))
+        rect = (inset_x, inset_y, max(1, w - 2 * inset_x), max(1, h - 2 * inset_y))
+
+        gc_mask = np.zeros((h, w), dtype=np.uint8)
+        bgd_model = np.zeros((1, 65), dtype=np.float64)
+        fgd_model = np.zeros((1, 65), dtype=np.float64)
+        cv2.grabCut(rgb, gc_mask, rect, bgd_model, fgd_model, 5, cv2.GC_INIT_WITH_RECT)
+
+        gc_fg = np.where(
+            (gc_mask == cv2.GC_FGD) | (gc_mask == cv2.GC_PR_FGD),
+            255,
+            0,
+        ).astype(np.uint8)
+        contours, _ = cv2.findContours(gc_fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        filled = np.zeros((h, w), dtype=np.uint8)
+        if contours:
+            largest = max(contours, key=cv2.contourArea)
+            cv2.drawContours(filled, [largest], -1, 255, thickness=cv2.FILLED)
+        fg_mask = filled > 0
+
+    out_rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    out_rgba[fg_mask, :3] = rgb[fg_mask]
+    out_rgba[fg_mask, 3] = 255
+    final_ratio = float(np.mean(fg_mask)) * 100.0
+    return Image.fromarray(out_rgba, mode="RGBA"), f"{stage_used} | fg={final_ratio:.1f}%"
+
+
+def process_and_upload_image(
+    sb: Client,
+    bucket: str,
+    barcode: str,
+    product_name: str,
+    image_url: str,
+) -> Optional[str]:
+    if not image_url:
+        return None
+
+    print(f"  Raw image URL: {image_url}")
+    resp = requests.get(image_url, headers=HTTP_HEADERS, timeout=REQUEST_TIMEOUT)
+    resp.raise_for_status()
+
+    project_root = Path(__file__).resolve().parent
+    raw_debug_path = project_root / f"debug_{barcode}_raw.png"
+    cutout_debug_path = project_root / f"debug_{barcode}_cutout.png"
+
+    img = Image.open(io.BytesIO(resp.content)).convert("RGBA")
+    img.save(raw_debug_path, format="PNG")
+
+    nobg_img, stage_info = remove_background_three_stage(img)
+    print(f"  Background removal: {stage_info}")
+    nobg_img.save(cutout_debug_path, format="PNG")
+
+    out_buf = io.BytesIO()
+    nobg_img.save(out_buf, format="PNG")
+    png_bytes = out_buf.getvalue()
+
+    filename = f"{barcode}_{slugify(product_name)}_nobg.png"
+    sb.storage.from_(bucket).upload(
+        path=filename,
+        file=png_bytes,
+        file_options={"content-type": "image/png", "upsert": "true"},
+    )
+    public_url_res = sb.storage.from_(bucket).get_public_url(filename)
+    if isinstance(public_url_res, dict):
+        base_url = public_url_res.get("publicUrl") or public_url_res.get("public_url") or ""
+    else:
+        base_url = str(public_url_res or "")
+
+    base_url = base_url.split("?")[0].strip()
+    if not base_url:
+        return None
+    return f"{base_url}?v={int(time.time())}"
+
+
+# ---------------------------------------------------------------------------
+# Step 5: Supabase Database Insert / Update (Preserves Pricing & Inventory)
+# ---------------------------------------------------------------------------
+def extract_storage_object_path(image_link: Any, bucket: str) -> Optional[str]:
+    """Extract the object path inside `bucket` from a Supabase Storage public URL or plain filename."""
+    raw = str(image_link or "").strip()
+    if not raw:
+        return None
+    clean = raw.split("?")[0].strip()
+    if not clean.startswith(("http://", "https://")):
+        return unquote(clean.lstrip("/")) or None
+
+    parsed = urlparse(clean)
+    path = parsed.path or ""
+    encoded_bucket = quote(bucket, safe="")
+    for marker in (
+        f"/storage/v1/object/public/{encoded_bucket}/",
+        f"/storage/v1/object/public/{bucket}/",
+        f"/object/public/{encoded_bucket}/",
+        f"/object/public/{bucket}/",
+    ):
+        idx = path.find(marker)
+        if idx != -1:
+            obj = unquote(path[idx + len(marker):]).lstrip("/")
+            return obj or None
+    return None
+
+
+def find_existing_product_rows(sb: Client, table: str, barcode: str) -> List[Dict[str, Any]]:
+    """Find ALL existing rows matching `"Bar Code" == barcode`, ordered by `"id"` ascending."""
+    try:
+        res = (
+            sb.table(table)
+            .select('id, "Bar Code", "Image Link"')
+            .eq("Bar Code", barcode)
+            .order("id", desc=False)
+            .execute()
+        )
+        if res.data:
+            return list(res.data)
+    except Exception:
+        # Fallback if column is numeric and barcode has leading zeros
+        if barcode.isdigit():
+            res = (
+                sb.table(table)
+                .select('id, "Bar Code", "Image Link"')
+                .eq("Bar Code", int(barcode))
+                .order("id", desc=False)
+                .execute()
+            )
+            if res.data:
+                return list(res.data)
+    return []
+
+
+def upsert_product_in_supabase(
+    sb: Client,
+    table: str,
+    bucket: str,
+    enriched: Dict[str, str],
+    image_public_url: Optional[str],
+) -> Tuple[str, Any]:
+    barcode = enriched["barcode"]
+    existing_rows = find_existing_product_rows(sb, table, barcode)
+
+    # Strictly map only enrichment fields — NEVER overwrite Price, Cost, Items in Stock, Items Sold, or Special Price
+    row_payload: Dict[str, Any] = {
+        "Bar Code": barcode,
+        "Product Name": enriched["product_name"],
+        "Category": enriched["category"],
+        "Country of Origin": enriched["origin"] or "Unknown",
+        "Supplier": enriched["brand"] or "Unknown",
+        "Ingredients": enriched["ingredients"] or None,
+    }
+    if image_public_url:
+        row_payload["Image Link"] = image_public_url
+
+    if existing_rows and existing_rows[0].get("id") is not None:
+        primary_row = existing_rows[0]
+        row_id = primary_row["id"]
+        extra_rows = existing_rows[1:]
+
+        # Delete any extra duplicate rows for this same barcode
+        if extra_rows:
+            extra_ids = [r["id"] for r in extra_rows if r.get("id") is not None]
+            for dup_id in extra_ids:
+                sb.table(table).delete().eq("id", dup_id).execute()
+            print(f"  Removed {len(extra_ids)} duplicate row(s) for barcode {barcode}: {extra_ids}")
+
+        # Delete old image(s) from Supabase Storage if a new image was uploaded with a different filename
+        if image_public_url:
+            new_obj_path = extract_storage_object_path(image_public_url, bucket)
+            old_paths_to_remove: List[str] = []
+            for r in existing_rows:
+                old_obj = extract_storage_object_path(r.get("Image Link"), bucket)
+                if old_obj and old_obj != new_obj_path and old_obj not in old_paths_to_remove:
+                    old_paths_to_remove.append(old_obj)
+            if old_paths_to_remove:
+                try:
+                    sb.storage.from_(bucket).remove(old_paths_to_remove)
+                    print(f"  Removed replaced storage image(s): {old_paths_to_remove}")
+                except Exception as rm_exc:
+                    print(f"  [Storage Cleanup Warning] Could not delete old image(s) {old_paths_to_remove}: {rm_exc}")
+
+        # Update the kept row while preserving Price, Cost, Items in Stock, Items Sold, and Special Price
+        update_payload = {k: v for k, v in row_payload.items() if k != "Bar Code"}
+        sb.table(table).update(update_payload).eq("id", row_id).execute()
+        return ("updated", row_id)
+
+    # New row insert: supply NOT NULL defaults (0) for pricing & inventory columns
+    insert_payload = {
+        **row_payload,
+        "Price": 0,
+        "Cost": 0,
+        "Items in Stock": 0,
+        "Items Sold": 0,
+    }
+    res = sb.table(table).insert(insert_payload).execute()
+    inserted_id = res.data[0].get("id") if res.data else None
+    return ("inserted", inserted_id)
+
+
+# ---------------------------------------------------------------------------
+# Main Batch Runner
+# ---------------------------------------------------------------------------
+def main() -> None:
+    try:
+        cfg = get_config()
+    except Exception as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        barcodes = collect_input_barcodes(sys.argv)
+    except Exception as exc:
+        print(f"Input error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    if not barcodes:
+        print("No barcodes provided. Exiting.")
+        return
+
+    sb = create_client(cfg["SUPABASE_URL"], cfg["SUPABASE_SERVICE_ROLE_KEY"])
+
+    succeeded: List[str] = []
+    partial_no_image: List[str] = []
+    failed: List[Tuple[str, str]] = []
+
+    print(f"Starting enrichment pipeline for {len(barcodes)} barcode(s)...")
+    print(f"Target table: \"{cfg['SUPABASE_PRODUCTS_TABLE']}\" | Storage bucket: \"{cfg['SUPABASE_STORAGE_BUCKET']}\"")
+    print("-" * 70)
+
+    for idx, barcode in enumerate(barcodes, start=1):
+        print(f"[{idx}/{len(barcodes)}] Processing barcode: {barcode}")
+        try:
+            enriched = enrich_barcode_metadata(barcode, cfg["OPENAI_API_KEY"])
+            print(
+                f"  Found: {enriched['product_name']} | Brand: {enriched['brand'] or '—'} | "
+                f"Origin: {enriched['origin'] or '—'} | Category: {enriched['category']}"
+            )
+
+            public_image_url: Optional[str] = None
+            if enriched.get("image_url"):
+                try:
+                    public_image_url = process_and_upload_image(
+                        sb=sb,
+                        bucket=cfg["SUPABASE_STORAGE_BUCKET"],
+                        barcode=barcode,
+                        product_name=enriched["product_name"],
+                        image_url=enriched["image_url"],
+                    )
+                    print(f"  Image uploaded: {public_image_url}")
+                except Exception as img_exc:
+                    print(f"  [Image Warning] Background removal/upload failed for {barcode}: {img_exc}")
+                    public_image_url = None
+            else:
+                print("  [Image Notice] No product image found; saving metadata without image.")
+
+            action, row_id = upsert_product_in_supabase(
+                sb=sb,
+                table=cfg["SUPABASE_PRODUCTS_TABLE"],
+                bucket=cfg["SUPABASE_STORAGE_BUCKET"],
+                enriched=enriched,
+                image_public_url=public_image_url,
+            )
+            print(f"  Supabase {action} (id={row_id})")
+
+            if public_image_url:
+                succeeded.append(barcode)
+            else:
+                partial_no_image.append(barcode)
+
+        except Exception as exc:
+            print(f"  [ERROR] Failed for barcode {barcode}: {exc}")
+            failed.append((barcode, str(exc)))
+
+        if idx < len(barcodes):
+            time.sleep(1)
+
+    print("\n" + "=" * 70)
+    print("PIPELINE SUMMARY")
+    print("=" * 70)
+    print(f"Succeeded (with image):  {len(succeeded)} -> {succeeded}")
+    print(f"Partial (no image):      {len(partial_no_image)} -> {partial_no_image}")
+    print(f"Failed:                  {len(failed)}")
+    for bc, reason in failed:
+        print(f"  - {bc}: {reason}")
+
+
+if __name__ == "__main__":
+    main()

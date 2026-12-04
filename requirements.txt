@@ -1,0 +1,10 @@
+requests
+rembg[cpu]
+pillow
+opencv-python-headless
+supabase
+python-dotenv
+openai
+duckduckgo-search
+openpyxl
+xlrd

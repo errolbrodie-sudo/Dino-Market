@@ -9,17 +9,21 @@ Supabase Storage ("Product Images"), and inserts/updates rows in Supabase
 ("Product lists") without overwriting existing pricing/inventory columns.
 
 Usage:
+  python pipeline.py products.xlsx
+  python pipeline.py products.xls --sheet "Sheet1"
   python pipeline.py 3017620422003 5449000000996
   python pipeline.py barcodes.json
-  python pipeline.py   (interactive prompt)
+  python pipeline.py   (interactive prompt: barcode(s) or Excel/JSON file path)
 """
 
+import datetime
 import io
 import json
 import os
 import re
 import sys
 import time
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, unquote, urlparse
@@ -117,14 +121,281 @@ def get_config() -> Dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Barcode Input Parsing (CLI args, JSON file, or Interactive Prompt)
+# Barcode & Excel Input Parsing (Excel .xlsx/.xls, CLI args, JSON, Interactive)
 # ---------------------------------------------------------------------------
+EXCEL_EXTENSIONS = (".xlsx", ".xls")
+REQUIRED_EXCEL_COLUMNS = ("Barcode", "Price", "Cost")
+CURRENCY_CLEAN_RE = re.compile(r"(?:₪|\bNIS\b|\bILS\b|\bUSD\b|\bEUR\b|\$|€|£)", re.IGNORECASE)
+
+
 def clean_barcode(raw: Any) -> str:
     """Preserve barcode as string (including leading zeros), stripping spaces/hyphens."""
     if raw is None:
         return ""
     s = re.sub(r"[\s\-]+", "", str(raw).strip())
     return s
+
+
+def extract_excel_barcode(raw: Any) -> Tuple[str, Optional[str], Optional[str]]:
+    """
+    Extract a barcode from an Excel cell as text without scientific notation or '.0' suffixes.
+    Returns (barcode_str, error_msg, review_flag).
+      - Empty cells return ("", None, None).
+      - Leading zeros are preserved whenever present in text cells.
+      - Numeric cells that look like they may have lost a leading zero in Excel are flagged
+        for review without guessing or reconstructing missing digits.
+    """
+    if raw is None:
+        return ("", None, None)
+    if isinstance(raw, bool):
+        return (str(raw), "Barcode cell contains a boolean value instead of a barcode.", None)
+
+    was_numeric = isinstance(raw, (int, float))
+    if isinstance(raw, int):
+        if raw < 0:
+            return (str(raw), "Barcode cannot be negative.", None)
+        bc = str(raw)
+    elif isinstance(raw, float):
+        if raw != raw or raw in (float("inf"), float("-inf")):
+            return (str(raw), "Barcode cell contains NaN or Infinity.", None)
+        if raw < 0:
+            return (str(raw), "Barcode cannot be negative.", None)
+        try:
+            dec = Decimal(str(raw))
+        except InvalidOperation:
+            return (str(raw), f"Unparseable numeric barcode value: {raw}", None)
+        if dec != dec.to_integral_value():
+            return (format(dec, "f"), f"Barcode contains non-zero decimal digits: {raw}", None)
+        bc = format(dec.to_integral_value(), "f")
+    else:
+        text = str(raw).strip()
+        if not text:
+            return ("", None, None)
+        # Remove unnecessary internal spaces and hyphens
+        compact = re.sub(r"[\s\-]+", "", text)
+        # Handle stringified scientific notation (e.g. '8.901725100551E+12') if exported as text
+        if re.fullmatch(r"\d+(?:\.\d+)?[eE][+-]?\d+", compact):
+            try:
+                dec = Decimal(compact)
+                if dec == dec.to_integral_value():
+                    compact = format(dec.to_integral_value(), "f")
+            except InvalidOperation:
+                pass
+        # Strip trailing '.0' / '.00' from integer-valued barcode strings
+        m_int_float = re.fullmatch(r"(\d+)\.0+", compact)
+        if m_int_float:
+            compact = m_int_float.group(1)
+        bc = compact
+
+    if not bc:
+        return ("", None, None)
+
+    review_flag: Optional[str] = None
+    if was_numeric and bc.isdigit() and len(bc) in (7, 11, 12):
+        review_flag = (
+            f"Barcode '{bc}' was stored as a number in Excel (length {len(bc)}); "
+            "verify leading zeros were not stripped by Excel."
+        )
+
+    return (bc, None, review_flag)
+
+
+def validate_barcode(barcode: str) -> Tuple[bool, Optional[str]]:
+    """Validate barcode format (digits only, standard retail length 8-14 digits)."""
+    if not barcode:
+        return (False, "Empty barcode.")
+    if not barcode.isdigit():
+        return (False, f"Invalid barcode '{barcode}': must contain digits only.")
+    if not (8 <= len(barcode) <= 14):
+        return (
+            False,
+            f"Invalid barcode '{barcode}': length {len(barcode)} is outside valid retail range (8-14 digits).",
+        )
+    return (True, None)
+
+
+def parse_excel_monetary_value(raw: Any, field_name: str) -> Tuple[Optional[float], Optional[str]]:
+    """
+    Parse a Price or Cost cell from Excel (in NIS, no currency conversion).
+    Returns (numeric_value_or_None, error_msg_or_None).
+      - Empty cells return (None, None) — never silently replaced with 0.
+      - Zero (0 / 0.00) is valid.
+      - Negative or non-numeric values return (None, error_message).
+    """
+    if raw is None:
+        return (None, None)
+    if isinstance(raw, bool):
+        return (None, f"Invalid {field_name} value '{raw}': expected a non-negative number.")
+
+    if isinstance(raw, (int, float)):
+        if isinstance(raw, float) and (raw != raw or raw in (float("inf"), float("-inf"))):
+            return (None, f"Invalid {field_name} value '{raw}': NaN or Infinity is not allowed.")
+        try:
+            dec = Decimal(str(raw))
+        except InvalidOperation:
+            return (None, f"Invalid {field_name} value '{raw}': could not parse as number.")
+    else:
+        text = str(raw).strip()
+        if not text:
+            return (None, None)
+        cleaned = CURRENCY_CLEAN_RE.sub("", text).strip()
+        cleaned = cleaned.replace(",", "").replace(" ", "")
+        if not cleaned:
+            return (None, f"Invalid {field_name} value '{raw}': no numeric digits found.")
+        try:
+            dec = Decimal(cleaned)
+        except InvalidOperation:
+            return (None, f"Invalid {field_name} value '{raw}': must be a valid numeric value.")
+
+    if not dec.is_finite():
+        return (None, f"Invalid {field_name} value '{raw}': must be a finite number.")
+    if dec < 0:
+        return (None, f"Invalid {field_name} value '{raw}': negative values are not allowed.")
+
+    rounded = float(dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return (rounded, None)
+
+
+def _normalize_header(val: Any) -> str:
+    return re.sub(r"\s+", " ", str(val or "").strip()).lower()
+
+
+def _select_worksheet_name(sheet_names: List[str], sheet_selector: Optional[str] = None) -> str:
+    if not sheet_names:
+        raise ValueError("The Excel workbook contains no worksheets.")
+    if len(sheet_names) == 1 and not sheet_selector:
+        return sheet_names[0]
+
+    if sheet_selector:
+        sel = sheet_selector.strip()
+        if sel in sheet_names:
+            return sel
+        for name in sheet_names:
+            if name.lower() == sel.lower():
+                return name
+        if sel.isdigit():
+            idx = int(sel)
+            if 1 <= idx <= len(sheet_names):
+                return sheet_names[idx - 1]
+        raise ValueError(
+            f"Worksheet '{sheet_selector}' not found. Available worksheets: {', '.join(sheet_names)}"
+        )
+
+    print("Multiple worksheets found in Excel workbook:")
+    for i, name in enumerate(sheet_names, start=1):
+        print(f"  [{i}] {name}")
+    choice = input("Select worksheet by number or name [1]: ").strip()
+    if not choice:
+        return sheet_names[0]
+    return _select_worksheet_name(sheet_names, choice)
+
+
+def _read_excel_sheet_matrix(path: Path, sheet_selector: Optional[str] = None) -> Tuple[str, List[List[Any]]]:
+    """Read an .xlsx or .xls worksheet into a 2D list of raw cell values."""
+    ext = path.suffix.lower()
+    if ext == ".xlsx":
+        try:
+            import openpyxl
+        except ImportError as exc:
+            raise RuntimeError("Missing dependency 'openpyxl'. Install it with: pip install openpyxl") from exc
+
+        wb = openpyxl.load_workbook(filename=path, data_only=True, read_only=False)
+        try:
+            selected_name = _select_worksheet_name(list(wb.sheetnames), sheet_selector)
+            ws = wb[selected_name]
+            matrix = [list(row) for row in ws.iter_rows(values_only=True)]
+        finally:
+            wb.close()
+        return (selected_name, matrix)
+
+    if ext == ".xls":
+        try:
+            import xlrd
+        except ImportError as exc:
+            raise RuntimeError("Missing dependency 'xlrd'. Install it with: pip install xlrd") from exc
+
+        wb = xlrd.open_workbook(filename=str(path))
+        selected_name = _select_worksheet_name(list(wb.sheet_names()), sheet_selector)
+        ws = wb.sheet_by_name(selected_name)
+        matrix = []
+        for r_idx in range(ws.nrows):
+            row_vals: List[Any] = []
+            for c_idx in range(ws.ncols):
+                cell = ws.cell(r_idx, c_idx)
+                if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+                    row_vals.append(None)
+                elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
+                    row_vals.append(bool(cell.value))
+                else:
+                    row_vals.append(cell.value)
+            matrix.append(row_vals)
+        return (selected_name, matrix)
+
+    raise ValueError(f"Unsupported Excel file format '{ext}'. Supported formats: .xlsx, .xls")
+
+
+def load_rows_from_excel(
+    path: Path,
+    sheet_selector: Optional[str] = None,
+) -> Tuple[str, List[Dict[str, Any]]]:
+    """
+    Load rows from an uploaded Excel (.xlsx/.xls) file, locating Barcode, Price,
+    and Cost columns strictly by heading name (any order, extra columns allowed).
+    Raises ValueError if any required heading is missing.
+    """
+    if not path.is_file():
+        raise FileNotFoundError(f"Excel file not found: {path}")
+
+    sheet_name, matrix = _read_excel_sheet_matrix(path, sheet_selector)
+    if not matrix:
+        raise ValueError(f"Worksheet '{sheet_name}' is empty.")
+
+    # Find header row (first non-empty row)
+    header_row_idx: Optional[int] = None
+    for idx, row in enumerate(matrix):
+        if any(cell is not None and str(cell).strip() != "" for cell in row):
+            header_row_idx = idx
+            break
+
+    if header_row_idx is None:
+        raise ValueError(f"Worksheet '{sheet_name}' contains no header row.")
+
+    header_row = matrix[header_row_idx]
+    col_map: Dict[str, int] = {}
+    found_headers: List[str] = []
+    for col_idx, cell in enumerate(header_row):
+        norm = _normalize_header(cell)
+        if norm:
+            found_headers.append(str(cell).strip())
+            if norm not in col_map:
+                col_map[norm] = col_idx
+
+    missing_cols = [col for col in REQUIRED_EXCEL_COLUMNS if col.lower() not in col_map]
+    if missing_cols:
+        raise ValueError(
+            f"Missing required Excel column(s) in worksheet '{sheet_name}': {', '.join(missing_cols)}. "
+            f"Found headings: {found_headers}"
+        )
+
+    bc_col = col_map["barcode"]
+    price_col = col_map["price"]
+    cost_col = col_map["cost"]
+
+    rows: List[Dict[str, Any]] = []
+    for offset, raw_row in enumerate(matrix[header_row_idx + 1:], start=header_row_idx + 2):
+        def _cell(c_idx: int) -> Any:
+            return raw_row[c_idx] if c_idx < len(raw_row) else None
+
+        rows.append(
+            {
+                "excel_row": offset,
+                "raw_barcode": _cell(bc_col),
+                "raw_price": _cell(price_col),
+                "raw_cost": _cell(cost_col),
+            }
+        )
+
+    return (sheet_name, rows)
 
 
 def parse_barcodes_from_text(text: str) -> List[str]:
@@ -161,31 +432,147 @@ def load_barcodes_from_json(path: Path) -> List[str]:
     return list(dict.fromkeys(extracted))
 
 
-def collect_input_barcodes(argv: List[str]) -> List[str]:
-    if len(argv) > 1:
-        args = argv[1:]
-        if len(args) == 1 and args[0].lower().endswith(".json"):
-            json_path = Path(args[0])
-            if not json_path.is_file():
-                raise FileNotFoundError(f"JSON barcode file not found: {json_path}")
-            return load_barcodes_from_json(json_path)
+def collect_input_source(argv: List[str]) -> Dict[str, Any]:
+    """
+    Parse CLI arguments or interactive input.
+    Returns either:
+      {"mode": "excel", "path": Path, "sheet": Optional[str]}
+      {"mode": "barcodes", "barcodes": List[str]}
+    """
+    args = list(argv[1:])
+    sheet_selector: Optional[str] = None
+    positional: List[str] = []
+
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok in ("--sheet", "-s"):
+            if i + 1 >= len(args):
+                raise ValueError("Flag --sheet requires a worksheet name or 1-based index.")
+            sheet_selector = args[i + 1]
+            i += 2
+        elif tok.startswith("--sheet="):
+            sheet_selector = tok.split("=", 1)[1]
+            i += 1
+        else:
+            positional.append(tok)
+            i += 1
+
+    if positional:
+        if len(positional) == 1:
+            candidate = positional[0].strip().strip('"').strip("'")
+            lower = candidate.lower()
+            if lower.endswith(EXCEL_EXTENSIONS):
+                return {"mode": "excel", "path": Path(candidate), "sheet": sheet_selector}
+            if lower.endswith(".json"):
+                json_path = Path(candidate)
+                if not json_path.is_file():
+                    raise FileNotFoundError(f"JSON barcode file not found: {json_path}")
+                return {"mode": "barcodes", "barcodes": load_barcodes_from_json(json_path)}
 
         barcodes: List[str] = []
-        for arg in args:
-            p = Path(arg)
+        for arg in positional:
+            p = Path(arg.strip().strip('"').strip("'"))
             if arg.lower().endswith(".json") and p.is_file():
                 barcodes.extend(load_barcodes_from_json(p))
             else:
                 barcodes.extend(parse_barcodes_from_text(arg))
-        return list(dict.fromkeys(barcodes))
+        return {"mode": "barcodes", "barcodes": list(dict.fromkeys(barcodes))}
 
-    raw_input = input("Enter a barcode or list of barcodes (separated by spaces or commas): ")
-    return parse_barcodes_from_text(raw_input)
+    raw_input = input(
+        "Enter a barcode, list of barcodes, or path to an Excel (.xlsx/.xls) / JSON file: "
+    ).strip()
+    unquoted = raw_input.strip('"').strip("'")
+    if unquoted.lower().endswith(EXCEL_EXTENSIONS):
+        return {"mode": "excel", "path": Path(unquoted), "sheet": sheet_selector}
+    if unquoted.lower().endswith(".json") and Path(unquoted).is_file():
+        return {"mode": "barcodes", "barcodes": load_barcodes_from_json(Path(unquoted))}
+    return {"mode": "barcodes", "barcodes": parse_barcodes_from_text(raw_input)}
+
+
+def collect_input_barcodes(argv: List[str]) -> List[str]:
+    """Backwards-compatible helper returning a list of barcodes for non-Excel inputs."""
+    src = collect_input_source(argv)
+    if src["mode"] == "barcodes":
+        return src["barcodes"]
+    _, rows = load_rows_from_excel(src["path"], src.get("sheet"))
+    result: List[str] = []
+    for row in rows:
+        bc, err, _ = extract_excel_barcode(row["raw_barcode"])
+        if bc and not err:
+            result.append(bc)
+    return list(dict.fromkeys(result))
 
 
 # ---------------------------------------------------------------------------
-# Helpers: Slugify, Origin Cleaning & Category Normalization
+# Helpers: Product Name Capitalisation, Slugify, Origin & Ingredients Cleaning
 # ---------------------------------------------------------------------------
+MEASUREMENT_QUANTITY_RE = re.compile(
+    r"^\d+(?:[.,]\d+)?(?:mg|g|kg|ml|cl|dl|l|oz|lb|lbs|fl|pcs|pk|%)?$",
+    re.IGNORECASE,
+)
+STANDALONE_MEASUREMENT_UNITS = frozenset(
+    {"mg", "g", "kg", "ml", "mL", "cl", "dl", "l", "L", "oz", "lb", "lbs", "fl", "pcs", "pk"}
+)
+LEADING_OPEN_PUNCT = "([{\"'‘“"
+
+
+def _normalize_product_name_segment(segment: str) -> str:
+    """Normalise a single word or hyphenated component according to Product Name rules."""
+    if not segment:
+        return segment
+
+    # Rule 4: Preserve segments that are already entirely uppercase (ALL CAPS)
+    letters = [ch for ch in segment if ch.isalpha()]
+    if letters and all(ch.isupper() for ch in letters):
+        return segment
+
+    # Rule 5: Preserve recognised measurement units and numeric quantities (e.g. 250g, 500ml, 1kg, 2L)
+    stripped_core = segment.strip("()[]{}.,;:!?\"'‘’“”")
+    if stripped_core and (
+        MEASUREMENT_QUANTITY_RE.fullmatch(stripped_core)
+        or stripped_core in STANDALONE_MEASUREMENT_UNITS
+    ):
+        return segment
+
+    # Rules 6, 7 & 9: Find the first character after any leading opening punctuation;
+    # if it is a lowercase letter, uppercase ONLY that character and preserve the rest.
+    idx = 0
+    while idx < len(segment) and segment[idx] in LEADING_OPEN_PUNCT:
+        idx += 1
+
+    if idx < len(segment) and segment[idx].islower():
+        return segment[:idx] + segment[idx].upper() + segment[idx + 1:]
+
+    return segment
+
+
+def normalize_product_name(raw_name: Any) -> str:
+    """
+    Capitalise the first letter of every word (including hyphenated components and
+    conjunctions/articles/prepositions) while preserving ALL CAPS words, existing
+    brand-name capitalisation, apostrophes, punctuation, Unicode/accented letters,
+    and recognised measurement units (e.g. 250g, 500ml, 1kg, 2L).
+    """
+    if raw_name is None:
+        return ""
+
+    text = re.sub(r"\s+", " ", str(raw_name)).strip()
+    if not text:
+        return ""
+
+    normalized_words: List[str] = []
+    for word in text.split(" "):
+        if "-" in word:
+            # Rule 8: Capitalise each component of hyphenated words while preserving uppercase parts
+            parts = [_normalize_product_name_segment(part) for part in word.split("-")]
+            normalized_words.append("-".join(parts))
+        else:
+            normalized_words.append(_normalize_product_name_segment(word))
+
+    return " ".join(normalized_words)
+
+
 def slugify(text: str, max_len: int = 64) -> str:
     s = re.sub(r"[^a-zA-Z0-9]+", "_", str(text or "product").strip().lower())
     s = re.sub(r"_+", "_", s).strip("_")
@@ -410,6 +797,8 @@ def enrich_barcode_metadata(barcode: str, openai_api_key: str) -> Dict[str, str]
     if not image_url:
         image_url = query_duckduckgo_image(barcode, product_name=product_name, brand=brand)
 
+    product_name = normalize_product_name(product_name)
+
     return {
         "barcode": barcode,
         "product_name": product_name,
@@ -424,17 +813,21 @@ def enrich_barcode_metadata(barcode: str, openai_api_key: str) -> Dict[str, str]
 # ---------------------------------------------------------------------------
 # Step 4: Image Download, Background Removal & Supabase Storage Upload
 # ---------------------------------------------------------------------------
-def has_clean_white_border(
-    img: Image.Image,
-    border_px: int = 4,
-    white_threshold: int = 235,
-    min_ratio: float = 0.80,
+def has_studio_light_border(
+    rgb: Any,
+    border_px: int = 5,
+    max_saturation: int = 25,
+    min_brightness: float = 215.0,
+    min_ratio: float = 0.75,
 ) -> bool:
-    """Return True if at least `min_ratio` of the outer `border_px` border is near-white."""
+    """
+    Return True if at least `min_ratio` (75%) of the outer `border_px` (5px) border
+    pixels have low saturation (max(R,G,B) - min(R,G,B) < 25) and high brightness
+    (mean(R,G,B) > 215).
+    """
     import numpy as np
 
-    arr = np.asarray(img.convert("RGBA"))
-    h, w = arr.shape[:2]
+    h, w = rgb.shape[:2]
     if h == 0 or w == 0:
         return False
 
@@ -445,132 +838,159 @@ def has_clean_white_border(
     border_mask[:, :b] = True
     border_mask[:, -b:] = True
 
-    border_rgb = arr[border_mask, :3]
-    is_white = (
-        (border_rgb[:, 0] > white_threshold)
-        & (border_rgb[:, 1] > white_threshold)
-        & (border_rgb[:, 2] > white_threshold)
-    )
-    return float(np.mean(is_white)) >= min_ratio
+    border_rgb = rgb[border_mask].astype(np.int16)
+    saturation = border_rgb.max(axis=1) - border_rgb.min(axis=1)
+    brightness = border_rgb.mean(axis=1)
+    is_studio = (saturation < max_saturation) & (brightness > min_brightness)
+    return float(np.mean(is_studio)) >= min_ratio
 
 
-def remove_white_background_flood_fill(
-    img: Image.Image,
-    tolerance: float = 30.0,
-    border_px: int = 4,
-    white_threshold: int = 235,
-) -> Image.Image:
+def is_tightly_cropped_package(rgb: Any, border_px: int = 5) -> bool:
     """
-    Remove a uniform white/near-white exterior studio background by flood-filling
-    from all four corners and edge midpoints, preserving 100% of interior pixels
-    (including green packaging, logos, and white text), then applying a 1-pixel
-    edge anti-alias/feather on the outer foreground boundary.
+    Detect already tightly-cropped edge-to-edge product photos (common on Open Food Facts,
+    e.g. a carton or label filling 100% of the frame with no surrounding background).
+    Such images have high graphic edge density and strong color variation across the
+    outer 5px border and corners, so running rembg would erase the packaging itself.
     """
+    import cv2
     import numpy as np
-    from scipy import ndimage
 
-    rgba = np.asarray(img.convert("RGBA")).copy()
-    h, w = rgba.shape[:2]
-    rgb = rgba[:, :, :3].astype(np.float32)
+    h, w = rgb.shape[:2]
+    if h < 20 or w < 20:
+        return False
 
-    # Estimate reference background white from the near-white outer border pixels
-    b = max(1, min(border_px, h // 2, w // 2))
-    border_mask = np.zeros((h, w), dtype=bool)
-    border_mask[:b, :] = True
-    border_mask[-b:, :] = True
-    border_mask[:, :b] = True
-    border_mask[:, -b:] = True
+    b = max(1, min(border_px, h // 4, w // 4))
+    border = np.concatenate(
+        [
+            rgb[:b, :].reshape(-1, 3),
+            rgb[-b:, :].reshape(-1, 3),
+            rgb[:, :b].reshape(-1, 3),
+            rgb[:, -b:].reshape(-1, 3),
+        ],
+        axis=0,
+    ).astype(np.float32)
 
-    border_rgb = rgb[border_mask]
-    white_border = border_rgb[
-        (border_rgb[:, 0] > white_threshold)
-        & (border_rgb[:, 1] > white_threshold)
-        & (border_rgb[:, 2] > white_threshold)
-    ]
-    ref_color = (
-        np.median(white_border, axis=0)
-        if len(white_border) > 0
-        else np.array([255.0, 255.0, 255.0], dtype=np.float32)
+    border_std_mean = float(border.std(axis=0).mean())
+    corners = np.array(
+        [rgb[2, 2], rgb[2, w - 3], rgb[h - 3, 2], rgb[h - 3, w - 3]],
+        dtype=np.float32,
     )
+    corner_spread = float(np.linalg.norm(corners - corners.mean(axis=0), axis=1).max())
 
-    # 4-connected flood-fill from all 4 corners and 4 edge midpoints within color distance tolerance
-    dist = np.linalg.norm(rgb - ref_color, axis=2)
-    candidate_bg = dist <= tolerance
-    labeled, _ = ndimage.label(candidate_bg)  # 4-connected by default
+    edges = cv2.Canny(rgb, 80, 160)
+    border_edges = np.concatenate(
+        [
+            edges[:b, :].ravel(),
+            edges[-b:, :].ravel(),
+            edges[:, :b].ravel(),
+            edges[:, -b:].ravel(),
+        ]
+    )
+    border_edge_density = float(np.mean(border_edges > 0))
 
-    seeds = [
-        (0, 0),
-        (0, w - 1),
-        (h - 1, 0),
-        (h - 1, w - 1),
-        (0, w // 2),
-        (h - 1, w // 2),
-        (h // 2, 0),
-        (h // 2, w - 1),
-    ]
-    seed_labels = {int(labeled[y, x]) for (y, x) in seeds if labeled[y, x] > 0}
-    if not seed_labels:
-        return img.convert("RGBA")
-
-    bg_mask = np.isin(labeled, list(seed_labels))
-    fg_mask = ~bg_mask
-
-    # Set matched exterior background pixels to fully transparent (0, 0, 0, 0)
-    rgba[bg_mask] = (0, 0, 0, 0)
-
-    # Apply a 1-pixel edge anti-alias/feather ONLY on foreground pixels bordering the background
-    bg_dilated = ndimage.binary_dilation(bg_mask, structure=np.ones((3, 3), dtype=bool))
-    edge_ring = fg_mask & bg_dilated
-    if np.any(edge_ring):
-        soft_alpha = ndimage.gaussian_filter(fg_mask.astype(np.float32), sigma=0.7)
-        feathered = np.clip(np.rint(soft_alpha * 255.0), 0, 255).astype(np.uint8)
-        rgba[edge_ring, 3] = feathered[edge_ring]
-
-    return Image.fromarray(rgba, mode="RGBA")
+    return border_edge_density >= 0.10 and (border_std_mean >= 38.0 or corner_spread >= 85.0)
 
 
-def remove_background_smart(img: Image.Image) -> Image.Image:
+def remove_background_three_stage(img: Image.Image) -> Tuple[Image.Image, str]:
     """
-    1. If the outer 4px border is >=80% near-white (R,G,B > 235), flood-fill from
-       corners & edge midpoints (tolerance=30) + 1px edge feather so green packaging
-       and interior pixels stay 100% solid.
-    2. Otherwise, use rembg ("birefnet-general-lite", fallback "birefnet-general"),
-       harden alpha > 25 to 255, and fill enclosed interior transparent holes while
-       restoring original RGB pixels inside filled holes.
+    Multi-stage background removal designed to keep green cans & packaging 100% solid:
+      - Stage A:  Clean white/light-gray studio border -> cv2.floodFill from all 4 corners
+                  with tolerance (18, 18, 18) into an alpha mask.
+      - Stage A2: Tightly-cropped edge-to-edge packaging (no background present) -> keep
+                  the full product image intact (alpha = 255) so rembg never erases the box.
+      - Stage B:  Non-white background -> rembg (birefnet-general-lite), threshold alpha > 20,
+                  and fill interior holes inside the largest external contour via cv2.drawContours.
+      - Stage C:  Safety fallback if foreground covers < 25% of image area -> cv2.grabCut with
+                  a 15%-inset center bounding box (5 iterations) + fill largest contour.
     """
+    import cv2
     import numpy as np
-    from scipy import ndimage
 
+    # Composite any existing transparency onto pure white so OpenCV sees a clean RGB image
     orig_rgba = img.convert("RGBA")
+    white_bg = Image.new("RGBA", orig_rgba.size, (255, 255, 255, 255))
+    white_bg.alpha_composite(orig_rgba)
+    rgb = np.asarray(white_bg.convert("RGB")).copy()
+    h, w = rgb.shape[:2]
 
-    if has_clean_white_border(orig_rgba, border_px=4, white_threshold=235, min_ratio=0.80):
-        return remove_white_background_flood_fill(orig_rgba, tolerance=30.0)
+    stage_used = ""
+    fg_mask = np.zeros((h, w), dtype=bool)
 
-    # Non-white background: lazy-load and reuse a single birefnet rembg session across the batch
-    global _REMBG_SESSION
-    from rembg import new_session, remove as rembg_remove
+    if has_studio_light_border(rgb, border_px=5, max_saturation=25, min_brightness=215.0, min_ratio=0.75):
+        # Stage A: Flood-fill from all 4 corners with tolerance (18, 18, 18)
+        stage_used = "Stage A (studio border cv2.floodFill)"
+        flood_mask = np.zeros((h + 2, w + 2), dtype=np.uint8)
+        flags = 4 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE
+        lo_diff = (18, 18, 18)
+        up_diff = (18, 18, 18)
+        corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+        for cx, cy in corners:
+            if flood_mask[cy + 1, cx + 1] == 0:
+                cv2.floodFill(rgb, flood_mask, (cx, cy), (0, 0, 0), lo_diff, up_diff, flags)
 
-    if _REMBG_SESSION is None:
-        try:
-            _REMBG_SESSION = new_session("birefnet-general-lite")
-        except Exception:
-            _REMBG_SESSION = new_session("birefnet-general")
-
-    nobg_img = rembg_remove(orig_rgba, session=_REMBG_SESSION)
-    if not isinstance(nobg_img, Image.Image):
-        nobg_img = Image.open(io.BytesIO(nobg_img)).convert("RGBA")
+        bg_mask = flood_mask[1:-1, 1:-1] > 0
+        fg_mask = ~bg_mask
+    elif is_tightly_cropped_package(rgb, border_px=5):
+        # Stage A2: Image is already tightly cropped edge-to-edge to the product carton/label
+        stage_used = "Stage A2 (tightly-cropped package detected; kept intact)"
+        fg_mask = np.ones((h, w), dtype=bool)
     else:
-        nobg_img = nobg_img.convert("RGBA")
+        # Stage B: AI Cutout (birefnet-general-lite) + fill interior holes of largest external contour
+        stage_used = "Stage B (rembg birefnet-general-lite + contour fill)"
+        global _REMBG_SESSION
+        from rembg import new_session, remove as rembg_remove
 
-    # Harden alpha > 25 to 255 and fill enclosed interior holes so green patches are never punched out
-    alpha = np.asarray(nobg_img)[:, :, 3]
-    hard_mask = alpha > 25
-    filled_mask = ndimage.binary_fill_holes(hard_mask)
+        if _REMBG_SESSION is None:
+            try:
+                _REMBG_SESSION = new_session("birefnet-general-lite")
+            except Exception:
+                _REMBG_SESSION = new_session("birefnet-general")
 
-    out_rgba = np.asarray(orig_rgba).copy()
-    out_rgba[~filled_mask] = (0, 0, 0, 0)
-    out_rgba[filled_mask, 3] = 255
-    return Image.fromarray(out_rgba, mode="RGBA")
+        nobg_img = rembg_remove(orig_rgba, session=_REMBG_SESSION)
+        if not isinstance(nobg_img, Image.Image):
+            nobg_img = Image.open(io.BytesIO(nobg_img)).convert("RGBA")
+        else:
+            nobg_img = nobg_img.convert("RGBA")
+
+        alpha = np.asarray(nobg_img)[:, :, 3]
+        bin_mask = np.where(alpha > 20, 255, 0).astype(np.uint8)
+        contours, _ = cv2.findContours(bin_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        filled = bin_mask.copy()
+        if contours:
+            largest = max(contours, key=cv2.contourArea)
+            cv2.drawContours(filled, [largest], -1, 255, thickness=cv2.FILLED)
+        fg_mask = filled > 0
+
+    # Stage C: Safety fallback if foreground covers < 25% of total image area
+    fg_ratio = float(np.mean(fg_mask))
+    if fg_ratio < 0.25 and w >= 10 and h >= 10:
+        stage_used = f"Stage C (cv2.grabCut fallback; prior fg={fg_ratio * 100:.1f}%)"
+        inset_x = int(round(w * 0.15))
+        inset_y = int(round(h * 0.15))
+        rect = (inset_x, inset_y, max(1, w - 2 * inset_x), max(1, h - 2 * inset_y))
+
+        gc_mask = np.zeros((h, w), dtype=np.uint8)
+        bgd_model = np.zeros((1, 65), dtype=np.float64)
+        fgd_model = np.zeros((1, 65), dtype=np.float64)
+        cv2.grabCut(rgb, gc_mask, rect, bgd_model, fgd_model, 5, cv2.GC_INIT_WITH_RECT)
+
+        gc_fg = np.where(
+            (gc_mask == cv2.GC_FGD) | (gc_mask == cv2.GC_PR_FGD),
+            255,
+            0,
+        ).astype(np.uint8)
+        contours, _ = cv2.findContours(gc_fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        filled = np.zeros((h, w), dtype=np.uint8)
+        if contours:
+            largest = max(contours, key=cv2.contourArea)
+            cv2.drawContours(filled, [largest], -1, 255, thickness=cv2.FILLED)
+        fg_mask = filled > 0
+
+    out_rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    out_rgba[fg_mask, :3] = rgb[fg_mask]
+    out_rgba[fg_mask, 3] = 255
+    final_ratio = float(np.mean(fg_mask)) * 100.0
+    return Image.fromarray(out_rgba, mode="RGBA"), f"{stage_used} | fg={final_ratio:.1f}%"
 
 
 def process_and_upload_image(
@@ -583,11 +1003,20 @@ def process_and_upload_image(
     if not image_url:
         return None
 
+    print(f"  Raw image URL: {image_url}")
     resp = requests.get(image_url, headers=HTTP_HEADERS, timeout=REQUEST_TIMEOUT)
     resp.raise_for_status()
 
+    project_root = Path(__file__).resolve().parent
+    raw_debug_path = project_root / f"debug_{barcode}_raw.png"
+    cutout_debug_path = project_root / f"debug_{barcode}_cutout.png"
+
     img = Image.open(io.BytesIO(resp.content)).convert("RGBA")
-    nobg_img = remove_background_smart(img)
+    img.save(raw_debug_path, format="PNG")
+
+    nobg_img, stage_info = remove_background_three_stage(img)
+    print(f"  Background removal: {stage_info}")
+    nobg_img.save(cutout_debug_path, format="PNG")
 
     out_buf = io.BytesIO()
     nobg_img.save(out_buf, format="PNG")
@@ -672,14 +1101,19 @@ def upsert_product_in_supabase(
     bucket: str,
     enriched: Dict[str, str],
     image_public_url: Optional[str],
-) -> Tuple[str, Any]:
+    price: Optional[float] = None,
+    cost: Optional[float] = None,
+    from_excel: bool = False,
+) -> Tuple[str, Any, Dict[str, Any]]:
     barcode = enriched["barcode"]
     existing_rows = find_existing_product_rows(sb, table, barcode)
+    notes: List[str] = []
 
-    # Strictly map only enrichment fields — NEVER overwrite Price, Cost, Items in Stock, Items Sold, or Special Price
+    normalized_name = normalize_product_name(enriched.get("product_name"))
+
     row_payload: Dict[str, Any] = {
         "Bar Code": barcode,
-        "Product Name": enriched["product_name"],
+        "Product Name": normalized_name,
         "Category": enriched["category"],
         "Country of Origin": enriched["origin"] or "Unknown",
         "Supplier": enriched["brand"] or "Unknown",
@@ -715,22 +1149,344 @@ def upsert_product_in_supabase(
                 except Exception as rm_exc:
                     print(f"  [Storage Cleanup Warning] Could not delete old image(s) {old_paths_to_remove}: {rm_exc}")
 
-        # Update the kept row while preserving Price, Cost, Items in Stock, Items Sold, and Special Price
+        # Update the kept row in a single DB call.
+        # Include Price/Cost ONLY when explicitly provided (preserving existing DB values if blank).
+        # Never overwrite Items in Stock, Items Sold, or Special Price.
         update_payload = {k: v for k, v in row_payload.items() if k != "Bar Code"}
-        sb.table(table).update(update_payload).eq("id", row_id).execute()
-        return ("updated", row_id)
+        price_cost_updated = False
+        if price is not None:
+            update_payload["Price"] = price
+            price_cost_updated = True
+        elif from_excel:
+            notes.append("Price blank in Excel; preserved existing Supabase Price.")
 
-    # New row insert: supply NOT NULL defaults (0) for pricing & inventory columns
+        if cost is not None:
+            update_payload["Cost"] = cost
+            price_cost_updated = True
+        elif from_excel:
+            notes.append("Cost blank in Excel; preserved existing Supabase Cost.")
+
+        sb.table(table).update(update_payload).eq("id", row_id).execute()
+        return ("updated", row_id, {"price_cost_updated": price_cost_updated, "notes": notes})
+
+    # New row insert: include Excel Price/Cost when supplied; follow NOT NULL default (0) if blank
+    if from_excel and price is None:
+        notes.append("Price blank in Excel for new product; defaulted to 0 (Supabase NOT NULL column).")
+    if from_excel and cost is None:
+        notes.append("Cost blank in Excel for new product; defaulted to 0 (Supabase NOT NULL column).")
+
     insert_payload = {
         **row_payload,
-        "Price": 0,
-        "Cost": 0,
+        "Price": price if price is not None else 0,
+        "Cost": cost if cost is not None else 0,
         "Items in Stock": 0,
         "Items Sold": 0,
     }
     res = sb.table(table).insert(insert_payload).execute()
     inserted_id = res.data[0].get("id") if res.data else None
-    return ("inserted", inserted_id)
+    price_cost_updated = (price is not None) or (cost is not None)
+    return ("inserted", inserted_id, {"price_cost_updated": price_cost_updated, "notes": notes})
+
+
+# ---------------------------------------------------------------------------
+# Excel Batch Processor (Sequential Row Processing, Conflict Detection & Log)
+# ---------------------------------------------------------------------------
+def _fmt_nis(val: Optional[float]) -> str:
+    return f"{val:.2f} NIS" if val is not None else "(blank)"
+
+
+def prepare_excel_rows(raw_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Parse, validate, and detect duplicate/conflicting barcodes across all Excel rows
+    before making any database writes.
+    """
+    prepared: List[Dict[str, Any]] = []
+    occurrences_by_barcode: Dict[str, List[Dict[str, Any]]] = {}
+
+    for raw in raw_rows:
+        excel_row = raw["excel_row"]
+        raw_bc = raw["raw_barcode"]
+        raw_price = raw["raw_price"]
+        raw_cost = raw["raw_cost"]
+
+        bc, bc_extract_err, review_flag = extract_excel_barcode(raw_bc)
+        price_val, price_err = parse_excel_monetary_value(raw_price, "Price")
+        cost_val, cost_err = parse_excel_monetary_value(raw_cost, "Cost")
+
+        entry: Dict[str, Any] = {
+            "excel_row": excel_row,
+            "barcode": bc,
+            "raw_barcode": "" if raw_bc is None else str(raw_bc),
+            "price": price_val,
+            "cost": cost_val,
+            "review_flags": [review_flag] if review_flag else [],
+            "action_kind": "process",
+            "error": None,
+        }
+
+        if not bc and not bc_extract_err:
+            entry["action_kind"] = "skip_empty"
+            entry["error"] = "Empty barcode row skipped."
+        elif bc_extract_err:
+            entry["action_kind"] = "invalid_barcode"
+            entry["error"] = bc_extract_err
+        else:
+            is_valid, valid_err = validate_barcode(bc)
+            if not is_valid:
+                entry["action_kind"] = "invalid_barcode"
+                entry["error"] = valid_err
+            elif price_err or cost_err:
+                entry["action_kind"] = "invalid_pricing"
+                entry["error"] = "; ".join(err for err in (price_err, cost_err) if err)
+            else:
+                occurrences_by_barcode.setdefault(bc, []).append(entry)
+
+        prepared.append(entry)
+
+    # Detect duplicate barcodes and flag any Price/Cost conflicts
+    for bc, group in occurrences_by_barcode.items():
+        if len(group) <= 1:
+            continue
+        unique_pricing = {(item["price"], item["cost"]) for item in group}
+        row_nums = [item["excel_row"] for item in group]
+        if len(unique_pricing) > 1:
+            conflict_desc = ", ".join(
+                f"row {it['excel_row']} (Price={_fmt_nis(it['price'])}, Cost={_fmt_nis(it['cost'])})"
+                for it in group
+            )
+            msg = (
+                f"Conflicting Price/Cost values for duplicate barcode '{bc}' across rows {row_nums}: "
+                f"{conflict_desc}. Flagged for review; not overwritten."
+            )
+            for item in group:
+                item["action_kind"] = "conflict"
+                item["error"] = msg
+        else:
+            first_row = group[0]["excel_row"]
+            for dup_item in group[1:]:
+                dup_item["action_kind"] = "duplicate_identical"
+                dup_item["error"] = (
+                    f"Duplicate barcode '{bc}' with identical Price/Cost already present at row {first_row}; skipped."
+                )
+
+    return prepared
+
+
+def run_excel_pipeline(
+    sb: Client,
+    cfg: Dict[str, str],
+    excel_path: Path,
+    sheet_selector: Optional[str] = None,
+    log_dir: Optional[Path] = None,
+    rate_limit_sec: float = 1.0,
+) -> Dict[str, Any]:
+    """Process an uploaded Excel (.xlsx/.xls) workbook sequentially, row by row."""
+    start_time = time.time()
+    sheet_name, raw_rows = load_rows_from_excel(excel_path, sheet_selector)
+    prepared_rows = prepare_excel_rows(raw_rows)
+    total_rows = len(prepared_rows)
+
+    summary: Dict[str, Any] = {
+        "source_file": str(excel_path),
+        "worksheet": sheet_name,
+        "total_excel_rows": total_rows,
+        "total_barcodes_processed": 0,
+        "new_products_added": 0,
+        "existing_products_updated": 0,
+        "price_and_cost_updates": 0,
+        "invalid_barcodes": 0,
+        "duplicate_or_conflicting_barcodes": 0,
+        "skipped_rows": 0,
+        "failed_database_operations": 0,
+        "other_failed_rows": 0,
+        "processing_time_seconds": 0.0,
+    }
+
+    row_logs: List[Dict[str, Any]] = []
+    failed_records: List[Dict[str, Any]] = []
+
+    print(f"Starting Excel enrichment pipeline: {excel_path.name} (worksheet: '{sheet_name}')")
+    print(f"Total Excel rows identified: {total_rows}")
+    print(f"Target table: \"{cfg['SUPABASE_PRODUCTS_TABLE']}\" | Storage bucket: \"{cfg['SUPABASE_STORAGE_BUCKET']}\"")
+    print("-" * 78)
+
+    for idx, item in enumerate(prepared_rows, start=1):
+        excel_row = item["excel_row"]
+        barcode = item["barcode"]
+        price_val = item["price"]
+        cost_val = item["cost"]
+        kind = item["action_kind"]
+
+        row_record: Dict[str, Any] = {
+            "row_index": idx,
+            "excel_row": excel_row,
+            "barcode": barcode or item["raw_barcode"],
+            "product_name": None,
+            "price": price_val,
+            "cost": cost_val,
+            "status": None,
+            "supabase_status": "not_attempted",
+            "supabase_row_id": None,
+            "review_flags": list(item["review_flags"]),
+            "error": item["error"],
+        }
+
+        header_line = (
+            f"[{idx}/{total_rows}] Excel Row {excel_row} | Barcode: {barcode or '(empty)'} | "
+            f"Price: {_fmt_nis(price_val)} | Cost: {_fmt_nis(cost_val)}"
+        )
+        print(header_line)
+        for flag in item["review_flags"]:
+            print(f"  [Review Flag] {flag}")
+
+        if kind == "skip_empty":
+            summary["skipped_rows"] += 1
+            row_record["status"] = "skipped"
+            print("  Status: SKIPPED (empty barcode row) | Supabase: skipped")
+            row_logs.append(row_record)
+            continue
+
+        if kind == "invalid_barcode":
+            summary["invalid_barcodes"] += 1
+            row_record["status"] = "invalid_barcode"
+            print(f"  Status: INVALID BARCODE | Supabase: not attempted | Error: {item['error']}")
+            row_logs.append(row_record)
+            failed_records.append(row_record)
+            continue
+
+        if kind == "invalid_pricing":
+            summary["other_failed_rows"] += 1
+            row_record["status"] = "invalid_pricing"
+            print(f"  Status: INVALID PRICE/COST | Supabase: not attempted | Error: {item['error']}")
+            row_logs.append(row_record)
+            failed_records.append(row_record)
+            continue
+
+        if kind in ("conflict", "duplicate_identical"):
+            summary["duplicate_or_conflicting_barcodes"] += 1
+            row_record["status"] = kind
+            label = "CONFLICT (NOT SAVED)" if kind == "conflict" else "DUPLICATE (SKIPPED)"
+            print(f"  Status: {label} | Supabase: not attempted | Note: {item['error']}")
+            row_logs.append(row_record)
+            if kind == "conflict":
+                failed_records.append(row_record)
+            continue
+
+        # Process valid, non-conflicting barcode through existing enrichment & image pipeline
+        try:
+            enriched = enrich_barcode_metadata(barcode, cfg["OPENAI_API_KEY"])
+            row_record["product_name"] = enriched["product_name"]
+            print(
+                f"  Product: {enriched['product_name']} | Brand: {enriched['brand'] or '—'} | "
+                f"Origin: {enriched['origin'] or '—'} | Category: {enriched['category']}"
+            )
+
+            public_image_url: Optional[str] = None
+            if enriched.get("image_url"):
+                try:
+                    public_image_url = process_and_upload_image(
+                        sb=sb,
+                        bucket=cfg["SUPABASE_STORAGE_BUCKET"],
+                        barcode=barcode,
+                        product_name=enriched["product_name"],
+                        image_url=enriched["image_url"],
+                    )
+                    print(f"  Image uploaded: {public_image_url}")
+                except Exception as img_exc:
+                    print(f"  [Image Warning] Background removal/upload failed for {barcode}: {img_exc}")
+                    public_image_url = None
+            else:
+                print("  [Image Notice] No product image found; saving metadata without image.")
+        except Exception as exc:
+            summary["other_failed_rows"] += 1
+            row_record["status"] = "enrichment_failed"
+            row_record["error"] = str(exc)
+            print(f"  Status: FAILED (enrichment) | Supabase: not attempted | Error: {exc}")
+            row_logs.append(row_record)
+            failed_records.append(row_record)
+            if idx < total_rows and rate_limit_sec > 0:
+                time.sleep(rate_limit_sec)
+            continue
+
+        # Save to Supabase (only report success after DB operation succeeds)
+        try:
+            action, row_id, details = upsert_product_in_supabase(
+                sb=sb,
+                table=cfg["SUPABASE_PRODUCTS_TABLE"],
+                bucket=cfg["SUPABASE_STORAGE_BUCKET"],
+                enriched=enriched,
+                image_public_url=public_image_url,
+                price=price_val,
+                cost=cost_val,
+                from_excel=True,
+            )
+            row_record["supabase_status"] = action
+            row_record["supabase_row_id"] = row_id
+            for note in details.get("notes", []):
+                row_record["review_flags"].append(note)
+                print(f"  [Review Notice] {note}")
+
+            summary["total_barcodes_processed"] += 1
+            if action == "inserted":
+                summary["new_products_added"] += 1
+            elif action == "updated":
+                summary["existing_products_updated"] += 1
+            if details.get("price_cost_updated"):
+                summary["price_and_cost_updates"] += 1
+
+            row_record["status"] = "succeeded" if public_image_url else "succeeded_no_image"
+            print(
+                f"  Status: SUCCESS ({row_record['status']}) | "
+                f"Supabase: {action} (id={row_id})"
+            )
+            row_logs.append(row_record)
+
+        except Exception as db_exc:
+            summary["failed_database_operations"] += 1
+            row_record["status"] = "database_failed"
+            row_record["supabase_status"] = "failed"
+            row_record["error"] = f"Supabase error: {db_exc}"
+            print(f"  Status: FAILED (database) | Supabase: FAILED | Error: {db_exc}")
+            row_logs.append(row_record)
+            failed_records.append(row_record)
+
+        if idx < total_rows and rate_limit_sec > 0:
+            time.sleep(rate_limit_sec)
+
+    elapsed = round(time.time() - start_time, 2)
+    summary["processing_time_seconds"] = elapsed
+
+    # Write processing log (no credentials or API keys)
+    out_dir = log_dir if log_dir is not None else Path(__file__).resolve().parent
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    log_path = out_dir / f"pipeline_log_{timestamp}.json"
+    log_payload = {
+        "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "summary": summary,
+        "failed_records": failed_records,
+        "rows": row_logs,
+    }
+    log_path.write_text(json.dumps(log_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    print("\n" + "=" * 78)
+    print("EXCEL PIPELINE PROCESSING SUMMARY")
+    print("=" * 78)
+    print(f"Source Excel file:                 {excel_path.name} (sheet: '{sheet_name}')")
+    print(f"Total Excel rows identified:       {summary['total_excel_rows']}")
+    print(f"Total barcodes processed:          {summary['total_barcodes_processed']}")
+    print(f"Total new products added:          {summary['new_products_added']}")
+    print(f"Total existing products updated:   {summary['existing_products_updated']}")
+    print(f"Total Price and Cost updates:      {summary['price_and_cost_updates']}")
+    print(f"Total invalid barcodes:            {summary['invalid_barcodes']}")
+    print(f"Total duplicate/conflicting rows:  {summary['duplicate_or_conflicting_barcodes']}")
+    print(f"Total skipped rows:                {summary['skipped_rows']}")
+    print(f"Total failed database operations:  {summary['failed_database_operations']}")
+    if summary["other_failed_rows"]:
+        print(f"Total other failed rows:           {summary['other_failed_rows']}")
+    print(f"Total processing time:             {elapsed:.2f}s")
+    print(f"Processing log saved to:           {log_path}")
+
+    return {"summary": summary, "failed_records": failed_records, "rows": row_logs, "log_path": str(log_path)}
 
 
 # ---------------------------------------------------------------------------
@@ -744,16 +1500,30 @@ def main() -> None:
         sys.exit(1)
 
     try:
-        barcodes = collect_input_barcodes(sys.argv)
+        source = collect_input_source(sys.argv)
     except Exception as exc:
         print(f"Input error: {exc}", file=sys.stderr)
         sys.exit(1)
 
+    sb = create_client(cfg["SUPABASE_URL"], cfg["SUPABASE_SERVICE_ROLE_KEY"])
+
+    if source["mode"] == "excel":
+        try:
+            run_excel_pipeline(
+                sb=sb,
+                cfg=cfg,
+                excel_path=source["path"],
+                sheet_selector=source.get("sheet"),
+            )
+        except Exception as exc:
+            print(f"Excel processing error: {exc}", file=sys.stderr)
+            sys.exit(1)
+        return
+
+    barcodes: List[str] = source["barcodes"]
     if not barcodes:
         print("No barcodes provided. Exiting.")
         return
-
-    sb = create_client(cfg["SUPABASE_URL"], cfg["SUPABASE_SERVICE_ROLE_KEY"])
 
     succeeded: List[str] = []
     partial_no_image: List[str] = []
@@ -789,7 +1559,7 @@ def main() -> None:
             else:
                 print("  [Image Notice] No product image found; saving metadata without image.")
 
-            action, row_id = upsert_product_in_supabase(
+            action, row_id, _ = upsert_product_in_supabase(
                 sb=sb,
                 table=cfg["SUPABASE_PRODUCTS_TABLE"],
                 bucket=cfg["SUPABASE_STORAGE_BUCKET"],
