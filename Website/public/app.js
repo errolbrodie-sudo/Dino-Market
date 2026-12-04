@@ -134,6 +134,7 @@ const state = {
     price: '0.00',
     cost: '0.00',
     items_in_stock: '0',
+    volume_weight: '',
     image_link: '',
     existing_image_url: '',
     image_data_url: '',
@@ -1925,13 +1926,7 @@ const app = {
     const localizedTitle = getProductLocalizedTitle(p);
     const isHeTitle = state.lang === 'he' && Boolean(p.title_he);
     const hasGenuineDiscount = p.compare_at_price_ils && Number(p.compare_at_price_ils) > Number(p.price_ils);
-    const sizeBadge =
-      p.size_label ||
-      (p.net_weight_grams
-        ? p.net_weight_grams >= 1000
-          ? `${p.net_weight_grams / 1000} kg`
-          : `${p.net_weight_grams}g`
-        : '');
+    const sizeBadge = String(p.volume_weight || '').trim();
     const imgUrl = p.primary_image_url || PLACEHOLDER_PRODUCT_IMG;
     const barcodeText = String(p.barcode || p.barcode_ean || '').trim();
 
@@ -2848,13 +2843,14 @@ const app = {
         html += `<div style="padding:10px;font-size:0.9rem;color:var(--dm-text-2);">No instant matches for "${escapeHtml(q)}" — message us on WhatsApp to check our shelf.</div>`;
       } else {
         data.products.forEach((p) => {
+          const searchSize = String(p.volume_weight || '').trim();
           html += `
             <div class="predictive-item" onclick="app.openPdpModal('${escapeHtml(p.slug)}'); document.getElementById('predictiveDropdown').style.display='none';">
               <div style="display:flex;align-items:center;gap:10px;">
                 <img src="${escapeHtml(p.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" />
                 <div>
                   <div style="font-weight:600;font-size:0.92rem;color:var(--dm-ink);">${escapeHtml(p.title)}</div>
-                  <div style="font-size:0.8rem;color:var(--dm-muted);">${escapeHtml(p.vendor_brand)} · ${escapeHtml(p.size_label || '')}</div>
+                  <div style="font-size:0.8rem;color:var(--dm-muted);">${escapeHtml(p.vendor_brand)}${searchSize ? ` · ${escapeHtml(searchSize)}` : ''}</div>
                 </div>
               </div>
               <div style="text-align:right;flex-shrink:0;">
@@ -2993,7 +2989,7 @@ const app = {
                 }
               </div>
               <div style="font-size:14px;color:var(--dm-muted);margin-top:4px;">
-                Includes 18% VAT (<span lang="he" dir="rtl">כולל מע״מ</span>) · ₪${Number(p.price_per_100_ils).toFixed(2)} per ${escapeHtml(p.unit_measure_type)} · Net: ${escapeHtml(p.size_label || p.net_weight_grams + 'g')}
+                Includes 18% VAT (<span lang="he" dir="rtl">כולל מע״מ</span>) · ₪${Number(p.price_per_100_ils).toFixed(2)} per ${escapeHtml(p.unit_measure_type)}${p.volume_weight || p.size_label ? ` · Net: ${escapeHtml(p.volume_weight || p.size_label)}` : ''}
               </div>
             </div>
 
@@ -4546,6 +4542,7 @@ const app = {
       price: '0.00',
       cost: '0.00',
       items_in_stock: '0',
+      volume_weight: '',
       image_link: '',
       existing_image_url: '',
       image_data_url: '',
@@ -4571,6 +4568,7 @@ const app = {
       price: String(np.price ?? '0'),
       cost: String(np.cost ?? '0'),
       items_in_stock: String(np.items_in_stock ?? '0'),
+      volume_weight: String(np.volume_weight || '').trim(),
       image_link: String(np.image_link || '').trim(),
       image_data_url: String(np.image_data_url || ''),
       remove_image: Boolean(np.remove_image),
@@ -5175,6 +5173,7 @@ const app = {
       np.price = this.formatDecimal2(p.regular_price_ils !== undefined ? p.regular_price_ils : p.price_ils, '0.00');
       np.cost = this.formatDecimal2(p.cost_ils, '0.00');
       np.items_in_stock = this.formatInteger(p.stock_quantity, '0');
+      np.volume_weight = String(p.volume_weight || '').trim();
       np.image_link = String(p.image_link || p.raw_image_link || '').trim();
       np.existing_image_url = p.has_placeholder_image ? '' : String(p.primary_image_url || '').trim();
       np.image_data_url = '';
@@ -6034,6 +6033,18 @@ const app = {
                             onblur="app.formatAdminFormInteger('items_in_stock', this)"
                           />
                         </div>
+                        <div class="form-field">
+                          <label for="admNewSize">${isHe ? 'גודל' : 'Size'}</label>
+                          <input
+                            type="text"
+                            id="admNewSize"
+                            dir="ltr"
+                            placeholder="e.g., 250 g, 330 ml"
+                            ${disabledAttr}
+                            value="${escapeHtml(np.volume_weight)}"
+                            oninput="state.adminNewProduct.volume_weight=this.value"
+                          />
+                        </div>
                       </div>
 
                       <div class="form-field">
@@ -6433,6 +6444,7 @@ const app = {
       price: this.formatDecimal2(np.price, '0.00'),
       cost: this.formatDecimal2(np.cost, '0.00'),
       items_in_stock: parseInt(this.formatInteger(np.items_in_stock, '0'), 10),
+      volume_weight: String(np.volume_weight || '').trim(),
       image_data_url: np.image_data_url || '',
       image_file_name: np.image_file_name || '',
       image_link: np.image_link || '',

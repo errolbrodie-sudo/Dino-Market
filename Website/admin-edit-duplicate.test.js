@@ -78,7 +78,8 @@ function makeInitialStore() {
         'Items in Stock': 40,
         'Items Sold': 5,
         'Image Link': 'https://cdn.example.com/coconut-cream-016229924263.png',
-        Ingredients: 'Coconut extract 70%, water'
+        Ingredients: 'Coconut extract 70%, water',
+        'Volume-Weight': '250 ml'
       },
       {
         id: 102,
@@ -426,4 +427,40 @@ test('Inline Row Save: updates ONLY modified fields, validates invalid inputs, h
   assert.ok(appJs.includes('onAdminRowFieldInput'), 'Per-row input change handler must exist');
   assert.ok(appJs.includes("'Saving...'"), 'Saving... indicator must exist');
   assert.ok(appJs.includes('Failed to update product. Please try again.'), 'Exact failure notification must exist');
+});
+
+test('Edit Product Size field is sourced from and saved to Supabase "Volume-Weight"', async () => {
+  const store = makeInitialStore();
+  __setMockAdminProductStoreForTests(store);
+
+  // 1) GET /api/admin/products/101 returns volume_weight from Supabase "Volume-Weight"
+  const getRes = await httpReq('/api/admin/products/101', { cookie: adminCookie });
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.json.product.volume_weight, '250 ml');
+
+  // 2) PATCH /api/admin/products/101 updates "Volume-Weight" in Supabase
+  const patchRes = await httpReq('/api/admin/products/101', {
+    method: 'PATCH',
+    cookie: adminCookie,
+    body: { volume_weight: '400 ml' }
+  });
+  assert.equal(patchRes.status, 200);
+  assert.equal(patchRes.json.product.volume_weight, '400 ml');
+  assert.equal(store.rows[0]['Volume-Weight'], '400 ml');
+
+  // 3) Clearing volume_weight sets "Volume-Weight" to null
+  const clearRes = await httpReq('/api/admin/products/101', {
+    method: 'PATCH',
+    cookie: adminCookie,
+    body: { volume_weight: '' }
+  });
+  assert.equal(clearRes.status, 200);
+  assert.equal(clearRes.json.product.volume_weight, '');
+  assert.equal(store.rows[0]['Volume-Weight'], null);
+
+  // 4) Frontend Edit Product form renders "Size" input bound to volume_weight
+  const appJs = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  assert.ok(appJs.includes('id="admNewSize"'), 'Edit Product form must include admNewSize input');
+  assert.ok(appJs.includes("isHe ? 'גודל' : 'Size'"), 'Edit Product form must label field as Size');
+  assert.ok(appJs.includes('np.volume_weight = String(p.volume_weight || \'\').trim()'), 'openEditProductSection must populate volume_weight');
 });

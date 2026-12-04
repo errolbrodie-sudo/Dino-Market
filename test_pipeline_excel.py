@@ -300,7 +300,7 @@ class TestExcelPipeline(unittest.TestCase):
                 "image_url": f"https://example.com/{barcode}.jpg",
             }
 
-        def fake_upload(sb, bucket, barcode, product_name, image_url):
+        def fake_upload(sb, bucket, barcode, product_name, image_url, bg_meta_out=None):
             return f"https://example.supabase.co/storage/v1/object/public/Product%20Images/{barcode}_nobg.png?v=1"
 
         with patch.object(pipeline, "enrich_barcode_metadata", side_effect=fake_enrich), \
@@ -471,6 +471,301 @@ class TestExcelPipeline(unittest.TestCase):
         self.assertEqual(inserted_row["Product Name"], "MAGGI Sweet And Sour Instant Noodles With MSG")
         self.assertEqual(inserted_row["Price"], 12.50)
         self.assertEqual(inserted_row["Cost"], 7.25)
+
+    def test_format_volume_weight_all_types_and_rules(self):
+        cases = [
+            # All 12 specification examples
+            ("250g", "250 g"),
+            ("Net Weight: 500 grams", "500 g"),
+            ("1.00 KG", "1 kg"),
+            ("400ML", "400 ml"),
+            ("1.5 Litres", "1.5 L"),
+            ("Net Contents: 750ml", "750 ml"),
+            ("6 bottles of 330ml each", "6 x 330 ml"),
+            ("Pack of 12 sachets, 25g each", "12 x 25 g"),
+            ("60 Capsules", "60 capsules"),
+            ("20 Tea Bags", "20 tea bags"),
+            ("30 Tablets", "30 tablets"),
+            ("2 packs of 500 grams", "2 x 500 g"),
+            # Additional supported measurement types & decimals
+            ("500mg", "500 mg"),
+            ("1.50 L", "1.5 L"),
+            ("12 oz", "12 oz"),
+            ("16 fl oz", "16 fl oz"),
+            ("2 lb", "2 lb"),
+            ("20 pcs", "20 pcs"),
+            ("10 sachets", "10 sachets"),
+            ("6 x 60 g", "6 x 60 g"),
+            ("60 g x 6 packs", "6 x 60 g"),
+            ("33 cl", "330 ml"),
+            # Metric preferred when both metric and imperial appear
+            ("33.8 fl oz (1000 mL)", "1000 ml"),
+            ("12 oz / 340 g", "340 g"),
+            # Gross/shipping weight ignored; net weight preferred over drained weight
+            ("Gross Weight: 650g; Net Weight: 500g", "500 g"),
+            ("Net Weight: 400g; Drained Weight: 240g", "400 g"),
+            ("Shipping Weight: 1.2 kg", None),
+            # Missing / placeholder / zero values return None
+            (None, None),
+            ("", None),
+            ("Unknown", None),
+            ("N/A", None),
+            ("Not Available", None),
+            ("0 g", None),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(pipeline.format_volume_weight(raw), expected, f"Failed for input: {raw!r}")
+
+    def test_snippet_extraction_matches_exact_barcode_variation(self):
+        snippets = [
+            {"title": "Aroy-D Coconut Milk 250ml - Barcode 8851613101378", "body": "Small pack"},
+            {"title": "Aroy-D Coconut Milk 1000ml - Barcode 8851613101392", "body": "1 L carton"},
+        ]
+        self.assertEqual(
+            pipeline.extract_volume_weight_from_snippets("8851613101378", snippets),
+            "250 ml",
+        )
+        self.assertEqual(
+            pipeline.extract_volume_weight_from_snippets("8851613101392", snippets),
+            "1000 ml",
+        )
+        # Unmatched barcode returns None (never guesses another variation)
+        self.assertIsNone(
+            pipeline.extract_volume_weight_from_snippets("9999999999999", snippets, product_name="Unrelated Item")
+        )
+
+    def test_upsert_volume_weight_insert_update_and_preservation(self):
+        mock_sb = MockSupabaseClient([
+            {
+                "id": 60,
+                "Bar Code": "8851613101392",
+                "Product Name": "Coconut Milk",
+                "Volume-Weight": None,
+                "Price": 26.0,
+                "Cost": 16.4,
+                "Items in Stock": 5,
+                "Items Sold": 1,
+                "Special Price": None,
+                "Image Link": None,
+            },
+            {
+                "id": 61,
+                "Bar Code": "8851613101378",
+                "Product Name": "Coconut Milk",
+                "Volume-Weight": "250 ml",
+                "Price": 11.0,
+                "Cost": 7.32,
+                "Items in Stock": 8,
+                "Items Sold": 2,
+                "Special Price": None,
+                "Image Link": None,
+            },
+        ])
+
+        # 1. Existing product with empty Volume-Weight -> populated ('added')
+        action, _, details = pipeline.upsert_product_in_supabase(
+            sb=mock_sb,
+            table="Product lists",
+            bucket="Product Images",
+            enriched={
+                "barcode": "8851613101392",
+                "product_name": "Coconut Milk",
+                "brand": "Aroy-D",
+                "origin": "Vietnam",
+                "ingredients": "Coconut Milk 100%",
+                "category": "Canned & Jarred Goods",
+                "volume_weight": "1000 ml",
+            },
+            image_public_url=None,
+        )
+        self.assertEqual(action, "updated")
+        self.assertEqual(details["volume_weight_action"], "added")
+        self.assertEqual([r for r in mock_sb.rows if r["id"] == 60][0]["Volume-Weight"], "1000 ml")
+
+        # 2. Existing product with populated Volume-Weight + unverified None -> preserved!
+        action, _, details = pipeline.upsert_product_in_supabase(
+            sb=mock_sb,
+            table="Product lists",
+            bucket="Product Images",
+            enriched={
+                "barcode": "8851613101378",
+                "product_name": "Coconut Milk",
+                "brand": "Aroy-D",
+                "origin": "Thailand",
+                "ingredients": "Coconut Milk",
+                "category": "Canned & Jarred Goods",
+                "volume_weight": None,
+            },
+            image_public_url=None,
+        )
+        self.assertEqual(action, "updated")
+        self.assertEqual(details["volume_weight_action"], "unverified")
+        self.assertEqual([r for r in mock_sb.rows if r["id"] == 61][0]["Volume-Weight"], "250 ml")
+
+        # 3. Existing product with populated Volume-Weight + verified replacement -> updated!
+        action, _, details = pipeline.upsert_product_in_supabase(
+            sb=mock_sb,
+            table="Product lists",
+            bucket="Product Images",
+            enriched={
+                "barcode": "8851613101378",
+                "product_name": "Coconut Milk",
+                "brand": "Aroy-D",
+                "origin": "Thailand",
+                "ingredients": "Coconut Milk",
+                "category": "Canned & Jarred Goods",
+                "volume_weight": "250ml",
+            },
+            image_public_url=None,
+        )
+        self.assertEqual(details["volume_weight_action"], "updated")
+        self.assertEqual([r for r in mock_sb.rows if r["id"] == 61][0]["Volume-Weight"], "250 ml")
+
+        # 4. New product with verified Volume-Weight -> saved on insert
+        action, new_id, details = pipeline.upsert_product_in_supabase(
+            sb=mock_sb,
+            table="Product lists",
+            bucket="Product Images",
+            enriched={
+                "barcode": "8904004400731",
+                "product_name": "Aloo Bhujia Sev",
+                "brand": "Haldiram's",
+                "origin": "India",
+                "ingredients": "Potato",
+                "category": "Snacks",
+                "volume_weight": "200g",
+            },
+            image_public_url=None,
+        )
+        self.assertEqual(action, "inserted")
+        self.assertEqual(details["volume_weight_action"], "added")
+        self.assertEqual([r for r in mock_sb.rows if r["id"] == new_id][0]["Volume-Weight"], "200 g")
+
+        # 5. New product with unverified Volume-Weight -> saved as NULL (None), not '0' or 'Unknown'
+        action, null_id, details = pipeline.upsert_product_in_supabase(
+            sb=mock_sb,
+            table="Product lists",
+            bucket="Product Images",
+            enriched={
+                "barcode": "7290000484747",
+                "product_name": "Arak",
+                "brand": "Elite",
+                "origin": "Israel",
+                "ingredients": "",
+                "category": "Drinks",
+                "volume_weight": None,
+            },
+            image_public_url=None,
+        )
+        self.assertEqual(action, "inserted")
+        self.assertEqual(details["volume_weight_action"], "unverified")
+        self.assertIsNone([r for r in mock_sb.rows if r["id"] == null_id][0]["Volume-Weight"])
+
+    def test_green_and_yellow_packaging_protection_all_10_scenarios(self):
+        import numpy as np
+        from PIL import Image
+
+        def _make_studio_pkg(pkg_rgb, bg_rgb=(252, 252, 252), size=(120, 120)):
+            arr = np.zeros((size[1], size[0], 4), dtype=np.uint8)
+            arr[:, :, :3] = bg_rgb
+            arr[:, :, 3] = 255
+            arr[24:96, 24:96, :3] = pkg_rgb
+            return arr
+
+        # 1. Green packaging
+        green_img = Image.fromarray(_make_studio_pkg((34, 177, 76)), "RGBA")
+        out, meta = pipeline.remove_background_with_metadata(green_img)
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["green_detected"])
+        self.assertFalse(meta["yellow_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (34, 177, 76, 255))
+
+        # 2. Bright yellow packaging
+        bright_y = Image.fromarray(_make_studio_pkg((255, 230, 0)), "RGBA")
+        out, meta = pipeline.remove_background_with_metadata(bright_y)
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["yellow_detected"])
+        self.assertFalse(meta["green_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (255, 230, 0, 255))
+
+        # 3. Pale yellow packaging
+        pale_y = Image.fromarray(_make_studio_pkg((252, 246, 198)), "RGBA")
+        out, meta = pipeline.remove_background_with_metadata(pale_y)
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["yellow_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (252, 246, 198, 255))
+
+        # 4. Dark yellow packaging
+        dark_y = Image.fromarray(_make_studio_pkg((170, 145, 20)), "RGBA")
+        out, meta = pipeline.remove_background_with_metadata(dark_y)
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["yellow_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (170, 145, 20, 255))
+
+        # 5. Mustard yellow packaging
+        mustard_y = Image.fromarray(_make_studio_pkg((205, 165, 35)), "RGBA")
+        out, meta = pipeline.remove_background_with_metadata(mustard_y)
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["yellow_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (205, 165, 35, 255))
+
+        # 6. Combined green and yellow packaging
+        combo_arr = _make_studio_pkg((34, 177, 76))
+        combo_arr[24:96, 60:96, :3] = (250, 210, 20)
+        out, meta = pipeline.remove_background_with_metadata(Image.fromarray(combo_arr, "RGBA"))
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["green_detected"])
+        self.assertTrue(meta["yellow_detected"])
+        self.assertTrue(meta["both_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 40]), (34, 177, 76, 255))
+        self.assertEqual(tuple(out_arr[60, 78]), (250, 210, 20, 255))
+
+        # 7. Yellow packaging with white text inside
+        text_arr = _make_studio_pkg((245, 205, 15))
+        text_arr[50:70, 40:80, :3] = (255, 255, 255)
+        out, meta = pipeline.remove_background_with_metadata(Image.fromarray(text_arr, "RGBA"))
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["yellow_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (255, 255, 255, 255))
+
+        # 8. Yellow packaging with genuine transparent cutout window
+        trans_arr = _make_studio_pkg((245, 205, 15))
+        trans_arr[50:70, 50:70, :] = (0, 0, 0, 0)
+        out, meta = pipeline.remove_background_with_metadata(Image.fromarray(trans_arr, "RGBA"))
+        out_arr = np.asarray(out)
+        self.assertTrue(meta["yellow_detected"])
+        self.assertEqual(out_arr[60, 60, 3], 0)  # genuine transparent window preserved
+        self.assertEqual(tuple(out_arr[35, 35]), (245, 205, 15, 255))  # yellow frame intact
+
+        # 9. Yellow packaging against a yellow background (distinguished via border flag & grabCut fallback)
+        y_on_y_arr = _make_studio_pkg((200, 145, 10), bg_rgb=(250, 235, 120))
+        y_on_y_img = Image.fromarray(y_on_y_arr, "RGBA")
+        color_info = pipeline.detect_protected_packaging_colors(y_on_y_arr[:, :, :3])
+        self.assertTrue(color_info["yellow_detected"])
+        self.assertTrue(color_info["yellow_bg_detected"])
+        # Verify reinforcement does NOT absorb yellow background pixels touching the border
+        fake_fg = np.zeros((120, 120), dtype=bool)
+        fake_fg[30:90, 30:90] = True
+        reinforced = pipeline._reinforce_protected_color_mask(fake_fg, color_info)
+        self.assertFalse(bool(reinforced[0, 0]))
+        self.assertTrue(bool(reinforced[60, 60]))
+
+        # 10. Non-yellow and non-green packaging (e.g. blue bag on white studio background)
+        blue_img = Image.fromarray(_make_studio_pkg((30, 90, 210)), "RGBA")
+        out, meta = pipeline.remove_background_with_metadata(blue_img)
+        out_arr = np.asarray(out)
+        self.assertFalse(meta["green_detected"])
+        self.assertFalse(meta["yellow_detected"])
+        self.assertFalse(meta["both_detected"])
+        self.assertEqual(out_arr[0, 0, 3], 0)
+        self.assertEqual(tuple(out_arr[60, 60]), (30, 90, 210, 255))
 
 
 if __name__ == "__main__":

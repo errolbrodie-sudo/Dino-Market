@@ -85,7 +85,8 @@ const PUBLIC_PRODUCT_COLUMNS = [
   '"Items in Stock"',
   '"Items Sold"',
   '"Image Link"',
-  '"Ingredients"'
+  '"Ingredients"',
+  '"Volume-Weight"'
 ].join(',');
 
 /**
@@ -105,7 +106,8 @@ const ADMIN_PRODUCT_COLUMNS = [
   '"Items in Stock"',
   '"Items Sold"',
   '"Image Link"',
-  '"Ingredients"'
+  '"Ingredients"',
+  '"Volume-Weight"'
 ].join(',');
 
 /**
@@ -581,6 +583,7 @@ async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
   const rawCountry = row?.['Country of Origin'] !== null && row?.['Country of Origin'] !== undefined ? String(row['Country of Origin']).trim() : '';
   const rawSupplier = row?.['Supplier'] !== null && row?.['Supplier'] !== undefined ? String(row['Supplier']).trim() : '';
   const rawIngredients = row?.['Ingredients'] !== null && row?.['Ingredients'] !== undefined ? String(row['Ingredients']).trim() : '';
+  const rawVolumeWeight = row?.['Volume-Weight'] !== null && row?.['Volume-Weight'] !== undefined ? String(row['Volume-Weight']).trim() : '';
   const rawImageLink = row?.['Image Link'];
 
   const priceIls = parseNumericPrice(row?.['Price']);
@@ -597,7 +600,7 @@ async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
 
   const regionSlug = mapCountryToRegionSlug(rawCountry);
   const { categorySlug, subcategorySlug } = mapCategoryAndSubcategory(rawCategory, rawTitle);
-  const { sizeLabel, netWeightGrams, unitMeasureType } = extractSizeAndWeight(rawTitle);
+  const { sizeLabel, netWeightGrams, unitMeasureType } = extractSizeAndWeight(rawVolumeWeight || rawTitle);
   const imageResolved = await resolveSupabaseImageLink(rawImageLink, { client });
 
   const missingFields = [];
@@ -686,7 +689,8 @@ async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
     price_per_100_ils: pricePer100,
     compare_at_price_ils: pricing.compareAtPrice,
     discount_percent: pricing.discountPercent,
-    size_label: sizeLabel || `${netWeightGrams}${unitMeasureType === '100ml' ? ' ml' : 'g'}`,
+    size_label: rawVolumeWeight || sizeLabel || '',
+    volume_weight: rawVolumeWeight,
     net_weight_grams: netWeightGrams,
     unit_measure_type: unitMeasureType,
     stock_quantity: stockQuantity,
@@ -1758,6 +1762,7 @@ async function mapSupabaseAdminRowToEditProduct(row, client = null) {
     cost_ils: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
     cost: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
     items_in_stock: mapped.stock_quantity,
+    volume_weight: row?.['Volume-Weight'] !== null && row?.['Volume-Weight'] !== undefined ? String(row['Volume-Weight']).trim() : '',
     image_link: row?.['Image Link'] !== null && row?.['Image Link'] !== undefined ? String(row['Image Link']).trim() : ''
   };
 }
@@ -2083,7 +2088,8 @@ async function adminCreateSupabaseProduct(payload = {}) {
         'Items in Stock': stockInt,
         'Items Sold': 0,
         'Image Link': finalImageLink,
-        Ingredients: String(payload.ingredients || payload.description || '').trim() || null
+        Ingredients: String(payload.ingredients || payload.description || '').trim() || null,
+        'Volume-Weight': String(payload.volume_weight ?? payload.size ?? '').trim() || null
       };
       mockAdminProductStoreForTests.rows.push(newRow);
       invalidateSupabaseCatalogueCache();
@@ -2123,7 +2129,8 @@ async function adminCreateSupabaseProduct(payload = {}) {
       'Items in Stock': stockInt,
       'Items Sold': 0,
       'Image Link': finalImageLink,
-      Ingredients: String(payload.ingredients || payload.description || '').trim() || null
+      Ingredients: String(payload.ingredients || payload.description || '').trim() || null,
+      'Volume-Weight': String(payload.volume_weight ?? payload.size ?? '').trim() || null
     };
 
     let { data, error } = await writeSb
@@ -2294,6 +2301,11 @@ async function adminUpdateSupabaseProduct(id, payload = {}) {
 
     if (payload.ingredients !== undefined) {
       patch.Ingredients = String(payload.ingredients || '').trim() || null;
+    }
+
+    if (payload.volume_weight !== undefined || payload.size !== undefined) {
+      const rawVw = payload.volume_weight !== undefined ? payload.volume_weight : payload.size;
+      patch['Volume-Weight'] = String(rawVw ?? '').trim() || null;
     }
 
     // Image handling: replace only when a new file is uploaded, clear only if explicitly removed, otherwise preserve
