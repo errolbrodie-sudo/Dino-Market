@@ -68,6 +68,8 @@ const {
   findOrderByIdempotencyKey,
   saveOrderToSupabaseAndLocal,
   markOrderEmailDispatched,
+  listAllOrdersMerged,
+  updateOrderStatusAndPayment,
   formatSqliteOrderRow
 } = require('./orders-store');
 
@@ -1111,13 +1113,15 @@ const server = http.createServer(async (req, res) => {
     // 8. MULTI-STEP CHECKOUT & AUTHORITATIVE SERVER-SIDE SUPABASE VALIDATION
     // =========================================================================
     if (pathname === '/api/checkout/place-order' && method === 'POST') {
-      if (!user) {
+      const body = await readJsonBody(req);
+      const guestEmail = sanitizeText(body.email || body.customer_email || '', 120).toLowerCase();
+      const isGuestCheckout = !user && Boolean(guestEmail && guestEmail.includes('@'));
+      if (!user && !isGuestCheckout) {
         return sendJson(res, 401, {
-          error: 'Please sign in or register at Step 1 to complete your purchase. Your basket is preserved!'
+          error: 'Please sign in, register, or provide a valid email address for guest checkout. Your basket is preserved!'
         });
       }
 
-      const body = await readJsonBody(req);
       const testMode = isTestModeEnabled();
 
       // Prevent test payment credentials from being used when test mode is disabled
@@ -1151,9 +1155,13 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      const effectiveEmail = user ? user.email : guestEmail;
+      const effectiveName = sanitizeText(body.recipient_name || (user ? user.full_name : ''), 100);
+      const effectivePhone = sanitizeText(body.phone || (user ? user.phone : ''), 30);
+
       const shippingAddress = {
-        recipient_name: sanitizeText(body.recipient_name || user.full_name, 100),
-        phone: sanitizeText(body.phone || user.phone, 30),
+        recipient_name: effectiveName,
+        phone: effectivePhone,
         city: sanitizeText(body.city || 'Tel Aviv-Yafo', 80),
         zone_code: zoneCode,
         street_address: sanitizeText(body.street_address || '', 150),
@@ -1178,7 +1186,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       const liveProductMap = new Map(liveCat.byId);
-      const rawCartRow = db.prepare('SELECT * FROM carts WHERE user_id = ?').get(user.id);
+      const rawCartRow = user
+        ? db.prepare('SELECT * FROM carts WHERE user_id = ?').get(user.id)
+        : db.prepare('SELECT * FROM carts WHERE session_token = ? AND user_id IS NULL').get(sessionToken);
       const rawCartItems = rawCartRow
         ? db.prepare('SELECT * FROM cart_items WHERE cart_id = ?').all(rawCartRow.id)
         : [];
@@ -1224,7 +1234,7 @@ const server = http.createServer(async (req, res) => {
 
       // Rehydrate cart strictly using verified live Supabase prices & weights
       const verifiedCart = getHydratedCart({
-        userId: user.id,
+        userId: user ? user.id : null,
         sessionToken,
         zoneCode,
         deliveryMethod,
@@ -1302,12 +1312,15 @@ const server = http.createServer(async (req, res) => {
           orderRecord: {
             id: orderId,
             order_number: orderNumber,
-            user_id: user.id,
-            customer_email: user.email,
-            customer_name: shippingAddress.recipient_name || user.full_name,
-            customer_phone: shippingAddress.phone || user.phone || '',
+            user_id: user ? user.id : null,
+            customer_id: user ? user.id : null,
+            customer_email: effectiveEmail,
+            customer_name: shippingAddress.recipient_name || (user ? user.full_name : 'Guest Customer'),
+            customer_phone: shippingAddress.phone || (user ? user.phone : '') || '',
             status: 'confirmed',
+            supabase_status: 'pending',
             payment_status: testMode ? 'test_paid' : 'captured',
+            supabase_payment_status: 'unpaid',
             payment_method: paymentMethod,
             installments,
             transaction_ref: transactionRef,
@@ -1330,12 +1343,15 @@ const server = http.createServer(async (req, res) => {
             created_at: now
           },
           cartItems: verifiedCart.items,
-          saveAddress: Boolean(body.save_address),
+          saveAddress: Boolean(user && body.save_address),
           cartId: verifiedCart.cart_id
         });
       } catch (err) {
         return sendJson(res, 400, { error: err.message || 'Could not complete order.' });
       }
+
+      const persistedOrderId = savedResult.order?.id || orderId;
+      const persistedOrderNumber = savedResult.order?.order_number || orderNumber;
 
       // CRITICAL: Test orders must NEVER reduce actual production inventory or trigger real fulfilment
       if (!testMode) {
@@ -1362,19 +1378,19 @@ const server = http.createServer(async (req, res) => {
         emailResult.error = emailErr.message;
       }
 
-      await markOrderEmailDispatched(orderId, {
+      await markOrderEmailDispatched(persistedOrderId, {
         sent: Boolean(emailResult.sent),
         recipient: emailResult.recipient,
         subject: emailResult.subject,
         deliveryMode: emailResult.delivery_mode
       });
 
-      const createdOrder = formatSqliteOrderRow(db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
-      const freshCart = getHydratedCart({ userId: user.id, sessionToken, productMap: liveProductMap });
+      const createdOrder = formatSqliteOrderRow(db.prepare('SELECT * FROM orders WHERE id = ?').get(persistedOrderId));
+      const freshCart = getHydratedCart({ userId: user ? user.id : null, sessionToken, productMap: liveProductMap });
 
       const confirmationMessage = testMode
-        ? `TEST ORDER ${orderNumber} confirmed! Notification email (${emailResult.subject}) routed to ${emailResult.recipient}. No real card was charged and production stock was not modified.`
-        : `Order ${orderNumber} confirmed! Confirmation email and Israeli Tax Invoice (${taxInvoiceNumber}) sent to ${emailResult.recipient || user.email}.`;
+        ? `TEST ORDER ${persistedOrderNumber} confirmed! Notification email (${emailResult.subject}) routed to ${emailResult.recipient}. No real card was charged and production stock was not modified.`
+        : `Order ${persistedOrderNumber} confirmed! Confirmation email and Israeli Tax Invoice (${taxInvoiceNumber}) sent to ${emailResult.recipient || effectiveEmail}.`;
 
       return sendJson(res, 201, {
         message: confirmationMessage,
@@ -1406,7 +1422,7 @@ const server = http.createServer(async (req, res) => {
         usersStoreSource: authDebug?.usersStore?.source || 'unknown',
         supabaseError: authDebug?.userLookupError || authDebug?.usersStore?.supabaseError || null
       }));
-      if (!user || !['super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(user.role)) {
+      if (!user || !['admin', 'super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(user.role)) {
         return sendJson(res, 403, { error: 'Administrator access required (RBAC Policy Enforcement).' });
       }
 
@@ -1416,12 +1432,7 @@ const server = http.createServer(async (req, res) => {
           fetchAdminSupabaseProducts().catch(() => null)
         ]);
         const products = Array.isArray(adminProducts) && adminProducts.length > 0 ? adminProducts : cat.products;
-        const orders = db.prepare('SELECT * FROM orders ORDER BY created_at DESC').all().map((o) => ({
-          ...o,
-          shipping_address: JSON.parse(o.shipping_address_json || '{}'),
-          items: JSON.parse(o.items_json || '[]'),
-          tracking_history: JSON.parse(o.tracking_history_json || '[]')
-        }));
+        const orders = await listAllOrdersMerged();
         const customers = await listAllUsers();
         const discounts = db.prepare('SELECT * FROM discounts ORDER BY code ASC').all();
         const shippingZones = db.prepare('SELECT * FROM shipping_zones ORDER BY zone_code ASC').all();
@@ -1430,8 +1441,8 @@ const server = http.createServer(async (req, res) => {
         const paymentRow = db.prepare("SELECT value_json FROM store_settings WHERE key = 'payment_config'").get();
 
         const totalRevenue = orders
-          .filter((o) => o.payment_status === 'captured')
-          .reduce((acc, o) => acc + o.total_ils, 0);
+          .filter((o) => ['captured', 'paid'].includes(String(o.payment_status || '').toLowerCase()))
+          .reduce((acc, o) => acc + Number(o.total_ils ?? o.total_amount ?? 0), 0);
 
         const lowStockProducts = products.filter((p) => p.stock_quantity <= p.low_stock_threshold);
 
@@ -1633,31 +1644,32 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
-      // Admin Update Order Delivery Status & Tracking
+      // Admin Update Order Delivery Status, Payment Status & Tracking (syncs to Supabase public.orders)
       if (pathname.startsWith('/api/admin/orders/') && pathname.endsWith('/status') && method === 'PATCH') {
-        const orderId = pathname.replace('/api/admin/orders/', '').replace('/status', '');
+        const orderId = decodeURIComponent(pathname.replace('/api/admin/orders/', '').replace('/status', ''));
         const body = await readJsonBody(req);
-        const nextStatus = sanitizeText(body.status || 'dispatched', 40);
+        const nextStatus = sanitizeText(body.status || '', 40);
+        const nextPaymentStatus = sanitizeText(body.payment_status || '', 40);
         const trackingNumber = sanitizeText(body.tracking_number || '', 60);
 
-        const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
-        if (!order) return sendJson(res, 404, { error: 'Order not found' });
-
-        const history = JSON.parse(order.tracking_history_json || '[]');
-        history.push({
-          status: `Order Status Updated: ${nextStatus.toUpperCase()}`,
-          location: 'Dinu Market Fulfillment / Courier Hub, Israel',
-          timestamp: new Date().toISOString()
+        const updated = await updateOrderStatusAndPayment(orderId, {
+          status: nextStatus || undefined,
+          payment_status: nextPaymentStatus || undefined,
+          tracking_number: trackingNumber || undefined
         });
+        if (!updated) return sendJson(res, 404, { error: 'Order not found' });
 
-        db.prepare(`
-          UPDATE orders
-          SET status = ?, tracking_number = COALESCE(NULLIF(?, ''), tracking_number), tracking_history_json = ?, updated_at = ?
-          WHERE id = ?
-        `).run(nextStatus, trackingNumber, JSON.stringify(history), new Date().toISOString(), orderId);
-
-        logAdminAction(user.email, 'UPDATE_ORDER_STATUS', 'orders', order.order_number, `Status -> ${nextStatus}`);
-        return sendJson(res, 200, { message: `Order ${order.order_number} updated to ${nextStatus}.` });
+        logAdminAction(
+          user.email,
+          'UPDATE_ORDER_STATUS',
+          'orders',
+          updated.order_number || orderId,
+          `Status -> ${updated.status}, Payment -> ${updated.payment_status}`
+        );
+        return sendJson(res, 200, {
+          message: `Order ${updated.order_number || orderId} updated (status: ${updated.status}, payment: ${updated.payment_status}).`,
+          order: updated
+        });
       }
 
       // Admin Process Refund & Credit Invoice

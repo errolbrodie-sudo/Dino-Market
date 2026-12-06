@@ -1,0 +1,9 @@
+{
+  "from": "Dinu Market <orders@dinumarket.co.il>",
+  "to": "errolbrodie@gmail.com",
+  "subject": "ORDER - DM-2026-202473 - Special Price Tester",
+  "is_test_order": true,
+  "order_number": "DM-2026-202473",
+  "generated_at": "2026-12-06T11:49:13.112Z",
+  "text": "ORDER - DM-2026-202473 - Special Price Tester\n=============================================\n*** TEST ORDER — NO ACTUAL PAYMENT CHARGED / NO PRODUCTION INVENTORY REDUCED ***\n\nORDER INFORMATION\nOrder Number:       DM-2026-202473\nOrder Date & Time:  06/12/2026, 13:49:13 (Israel Time)\nOrder Status:       confirmed\nPayment Status:     test_paid (TEST PAYMENT)\nPayment Method:     Bit (Israel) (•••• 4242)\nOrder Type:         TEST ORDER\n\nCUSTOMER INFORMATION\nFull Name:          Special Price Tester\nEmail Address:      sp.shopper.1796557745947@dinumarket.co.il\nTelephone Number:   054-555-0199\nDelivery Address:   Rothschild 10, Tel Aviv, Zone: IL-Z1, Israel\n\n\nORDERED PRODUCTS\n| Barcode | Product Name | Volume-Weight | Quantity | Unit Price (₪) | Total (₪) |\n| 8850206010028 | Healthy Boy Mushroom Soy Sauce 700 ml [Special Price] | 700 ml | 3 | ₪17.50 | ₪52.50 |\n\nORDER FINANCIAL SUMMARY\nProduct Subtotal:   ₪52.50\n\nDelivery Charges:   ₪30.00\nIncluded 18% VAT:   ₪12.58 (already included in prices)\nFinal Order Total:  ₪82.50\nTest Payment Conf.: Simulated sandbox payment approved (TEST-TXN-BIT-F0D5D132)."
+}

@@ -1,0 +1,9 @@
+{
+  "from": "Dinu Market <orders@dinumarket.co.il>",
+  "to": "errolbrodie@gmail.com",
+  "subject": "ORDER - DM-2026-450225 - Dinu Market Administrator",
+  "is_test_order": true,
+  "order_number": "DM-2026-450225",
+  "generated_at": "2026-12-06T12:04:26.151Z",
+  "text": "ORDER - DM-2026-450225 - Dinu Market Administrator\n==================================================\n*** TEST ORDER — NO ACTUAL PAYMENT CHARGED / NO PRODUCTION INVENTORY REDUCED ***\n\nORDER INFORMATION\nOrder Number:       DM-2026-450225\nOrder Date & Time:  06/12/2026, 14:04:25 (Israel Time)\nOrder Status:       confirmed\nPayment Status:     test_paid (TEST PAYMENT)\nPayment Method:     Credit / Debit Card (Sandbox) (•••• 4242)\nOrder Type:         TEST ORDER\n\nCUSTOMER INFORMATION\nFull Name:          Dinu Market Administrator\nEmail Address:      admin@dinumarket.co.il\nTelephone Number:   054-800-1000\nDelivery Address:   Ehud manor, Apt/Floor: 46, Netanya 4265939, Zone: IL-Z1, Israel\n\n\nORDERED PRODUCTS\n| Barcode | Product Name | Volume-Weight | Quantity | Unit Price (₪) | Total (₪) |\n| 748485400716 | Evaporada | — | 1 | ₪18.00 | ₪18.00 |\n\nORDER FINANCIAL SUMMARY\nProduct Subtotal:   ₪18.00\n\nDelivery Charges:   ₪30.00\nIncluded 18% VAT:   ₪7.32 (already included in prices)\nFinal Order Total:  ₪48.00\nTest Payment Conf.: Simulated sandbox payment approved (TEST-TXN-CREDIT_CARD-71AD9E07)."
+}

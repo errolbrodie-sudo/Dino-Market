@@ -1494,10 +1494,17 @@ const app = {
     if (!window.supabase || typeof window.supabase.createClient !== 'function') return;
     try {
       const sbClient = window.supabase.createClient(realtimeCfg.url, realtimeCfg.publishableKey, {
-        auth: { persistSession: false, autoRefreshToken: false }
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true
+        }
       });
+      state.sbClient = sbClient;
+
+      // Subscribe to live product changes on public.products
       state.realtimeChannel = sbClient
-        .channel('dinu-product-lists-live')
+        .channel('dinu-products-live')
         .on(
           'postgres_changes',
           {
@@ -1510,9 +1517,244 @@ const app = {
           }
         )
         .subscribe();
+
+      // Restore any persisted Supabase Auth session & sync public.customers + public.cart_items
+      sbClient.auth
+        .getSession()
+        .then(async ({ data }) => {
+          if (data?.session?.user) {
+            await this.hydrateSupabaseCustomerSession(data.session.user);
+          }
+        })
+        .catch(() => {});
+
+      sbClient.auth.onAuthStateChange(async (event, session) => {
+        if (event === 'SIGNED_IN' && session?.user) {
+          await this.hydrateSupabaseCustomerSession(session.user);
+        } else if (event === 'SIGNED_OUT' && state.user?.auth_provider === 'supabase') {
+          state.user = null;
+          this.updateHeaderState();
+        }
+      });
     } catch (err) {
-      console.warn('Realtime subscription unavailable, falling back to automatic revalidation:', err.message);
+      console.warn('Supabase client initialization warning:', err.message);
     }
+  },
+
+  isSupabaseAuthed() {
+    return Boolean(state.sbClient && state.user && state.user.auth_provider === 'supabase' && state.user.id);
+  },
+
+  readGuestCartStorage() {
+    try {
+      const raw = localStorage.getItem('dinu_guest_cart_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
+  writeGuestCartStorage(items) {
+    try {
+      const minimal = (items || [])
+        .map((it) => ({
+          product_id: String(it.product_id),
+          quantity: Math.max(1, parseInt(it.quantity || 1, 10))
+        }))
+        .filter((it) => it.product_id && it.quantity > 0);
+      localStorage.setItem('dinu_guest_cart_v1', JSON.stringify(minimal));
+    } catch {}
+  },
+
+  clearGuestCartStorage() {
+    try {
+      localStorage.removeItem('dinu_guest_cart_v1');
+    } catch {}
+  },
+
+  buildHydratedCartFromRows(rows) {
+    const prodById = new Map((state.allProducts || []).map((p) => [String(p.id), p]));
+    const items = [];
+    let subtotal = 0;
+    let itemCount = 0;
+
+    for (const r of rows || []) {
+      const prod = prodById.get(String(r.product_id));
+      if (!prod) continue;
+      const qty = Math.max(1, parseInt(r.quantity || 1, 10));
+      const hasSpecial = Boolean(prod.has_special_price && Number(prod.special_price_ils) > 0);
+      const unitPrice = Number(Number(hasSpecial ? prod.special_price_ils : prod.price_ils).toFixed(2));
+      const lineTotal = Number((unitPrice * qty).toFixed(2));
+      subtotal += lineTotal;
+      itemCount += qty;
+      items.push({
+        cart_item_id: String(r.id ?? r.product_id),
+        product_id: String(prod.id),
+        barcode: String(prod.barcode_ean || prod.barcode || ''),
+        volume_weight: String(prod.volume_weight || prod.size_label || ''),
+        title: prod.title || prod.product_name || '',
+        slug: prod.slug || '',
+        vendor_brand: prod.vendor_brand || '',
+        primary_image_url: prod.primary_image_url || PLACEHOLDER_PRODUCT_IMG,
+        variant_code: 'single',
+        variant_label: 'Single Pack',
+        quantity: qty,
+        unit_price_ils: unitPrice,
+        regular_price_ils: Number(prod.regular_price_ils ?? prod.price_ils ?? unitPrice),
+        special_price_ils: hasSpecial ? Number(prod.special_price_ils) : null,
+        has_special_price: hasSpecial,
+        line_total_ils: lineTotal
+      });
+    }
+
+    subtotal = Number(subtotal.toFixed(2));
+    const activeZone =
+      (state.shippingZones || []).find((z) => z.zone_code === state.checkout.zone_code) ||
+      (state.shippingZones || [])[0] ||
+      { standard_rate_ils: 29, locker_rate_ils: 19, free_threshold_ils: 250 };
+    const freeThreshold = Number(activeZone.free_threshold_ils || 250);
+    const qualifiesFree = subtotal >= freeThreshold;
+    const deliveryFee =
+      items.length === 0
+        ? 0
+        : qualifiesFree
+        ? 0
+        : state.checkout.delivery_method === 'locker'
+        ? Number(activeZone.locker_rate_ils || 19)
+        : state.checkout.delivery_method === 'express'
+        ? Number(activeZone.standard_rate_ils || 29) + 15
+        : Number(activeZone.standard_rate_ils || 29);
+    const total = Number((subtotal + deliveryFee).toFixed(2));
+    const vatIncluded = Number((total - total / 1.18).toFixed(2));
+
+    return {
+      items,
+      item_count: itemCount,
+      subtotal_ils: subtotal,
+      discounted_subtotal_ils: subtotal,
+      discount_code: null,
+      discount_amount_ils: 0,
+      shipping_cost_ils: deliveryFee,
+      qualifies_for_free_shipping: qualifiesFree,
+      vat_included_ils: vatIncluded,
+      total_ils: total
+    };
+  },
+
+  async hydrateSupabaseCustomerSession(authUser) {
+    if (!state.sbClient || !authUser?.id) return null;
+    try {
+      const meta = authUser.user_metadata || {};
+      const fallbackName = String(meta.full_name || authUser.email?.split('@')[0] || 'Customer').trim();
+      const fallbackPhone = String(meta.phone || '').trim();
+
+      let { data: profile, error } = await state.sbClient
+        .from('customers')
+        .select('id, full_name, email, phone, default_address, city, postal_code, delivery_notes, role')
+        .eq('id', authUser.id)
+        .maybeSingle();
+
+      if (error || !profile) {
+        const upsertPayload = {
+          id: authUser.id,
+          full_name: fallbackName,
+          email: String(authUser.email || '').toLowerCase(),
+          phone: fallbackPhone || null,
+          role: 'customer'
+        };
+        const up = await state.sbClient
+          .from('customers')
+          .upsert(upsertPayload, { onConflict: 'id' })
+          .select('id, full_name, email, phone, default_address, city, postal_code, delivery_notes, role')
+          .single();
+        profile = up.data || upsertPayload;
+      }
+
+      state.user = {
+        ...profile,
+        auth_provider: 'supabase'
+      };
+
+      // Pre-fill checkout fields from public.customers
+      if (profile.full_name) {
+        const parts = profile.full_name.split(' ');
+        state.checkout.first_name = parts[0] || '';
+        state.checkout.last_name = parts.slice(1).join(' ') || '';
+        state.checkout.recipient_name = profile.full_name;
+      }
+      if (profile.email) state.checkout.email = profile.email;
+      if (profile.phone) state.checkout.phone = profile.phone;
+      if (profile.default_address) state.checkout.street_address = profile.default_address;
+      if (profile.city) state.checkout.city = profile.city;
+      if (profile.postal_code) state.checkout.postal_code = profile.postal_code;
+      if (profile.delivery_notes) state.checkout.delivery_notes = profile.delivery_notes;
+
+      await this.mergeGuestCartToSupabase(authUser.id);
+      await this.loadSupabaseCart(authUser.id);
+
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderHomepageSections();
+      this.renderProductGrid();
+      return state.user;
+    } catch (err) {
+      console.warn('Customer profile hydration warning:', err.message);
+      return null;
+    }
+  },
+
+  async mergeGuestCartToSupabase(customerId) {
+    if (!state.sbClient || !customerId) return;
+    const guestItems = this.readGuestCartStorage();
+    if (guestItems.length === 0) return;
+
+    try {
+      const { data: existingRows } = await state.sbClient
+        .from('cart_items')
+        .select('id, product_id, quantity')
+        .eq('customer_id', customerId);
+
+      const byProd = new Map((existingRows || []).map((r) => [String(r.product_id), r]));
+      for (const gi of guestItems) {
+        const pid = Number(gi.product_id);
+        if (!Number.isInteger(pid) || pid <= 0) continue;
+        const existing = byProd.get(String(pid));
+        const nextQty = (existing ? Number(existing.quantity || 0) : 0) + Math.max(1, parseInt(gi.quantity || 1, 10));
+        if (existing) {
+          await state.sbClient
+            .from('cart_items')
+            .update({ quantity: nextQty, updated_at: new Date().toISOString() })
+            .eq('id', existing.id);
+        } else {
+          await state.sbClient.from('cart_items').insert({
+            customer_id: customerId,
+            product_id: pid,
+            quantity: nextQty
+          });
+        }
+      }
+      this.clearGuestCartStorage();
+    } catch (err) {
+      console.warn('Guest cart merge warning:', err.message);
+    }
+  },
+
+  async loadSupabaseCart(customerId) {
+    if (!state.sbClient || !customerId) return state.cart;
+    try {
+      const { data: rows, error } = await state.sbClient
+        .from('cart_items')
+        .select('id, customer_id, product_id, quantity, updated_at')
+        .eq('customer_id', customerId)
+        .order('updated_at', { ascending: false });
+      if (!error && Array.isArray(rows)) {
+        state.cart = this.buildHydratedCartFromRows(rows);
+      }
+    } catch (err) {
+      console.warn('Load Supabase cart warning:', err.message);
+    }
+    return state.cart;
   },
 
   handleRealtimeCatalogueUpdate() {
@@ -1614,7 +1856,7 @@ const app = {
       if (accLabel) accLabel.textContent = state.user.full_name.split(' ')[0];
       if (accWrap) accWrap.classList.add('has-user');
       if (adminBtn) {
-        if (['super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(state.user.role)) {
+        if (['admin', 'super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(state.user.role)) {
           adminBtn.style.display = 'inline-flex';
         } else {
           adminBtn.style.display = 'none';
@@ -3135,11 +3377,48 @@ const app = {
   // =========================================================================
   async addToCart(productId, variantCode = 'single', quantity = 1) {
     try {
+      const qtyNum = Math.max(1, Number(quantity || 1));
+      if (this.isSupabaseAuthed()) {
+        const pid = Number(productId);
+        const { data: existing } = await state.sbClient
+          .from('cart_items')
+          .select('id, quantity')
+          .eq('customer_id', state.user.id)
+          .eq('product_id', pid)
+          .maybeSingle();
+
+        if (existing) {
+          const { error } = await state.sbClient
+            .from('cart_items')
+            .update({ quantity: Number(existing.quantity || 0) + qtyNum, updated_at: new Date().toISOString() })
+            .eq('id', existing.id);
+          if (error) throw new Error(error.message);
+        } else {
+          const { error } = await state.sbClient.from('cart_items').insert({
+            customer_id: state.user.id,
+            product_id: pid,
+            quantity: qtyNum
+          });
+          if (error) throw new Error(error.message);
+        }
+        await this.loadSupabaseCart(state.user.id);
+        this.updateHeaderState();
+        this.renderCartDrawer();
+        this.renderHomepageSections();
+        this.renderProductGrid();
+        if (state.activeRegionPage) this.renderRegionalPageProducts();
+        showToast('Added to basket');
+        return;
+      }
+
       const res = await apiFetch('/api/cart/items', {
         method: 'POST',
-        body: JSON.stringify({ product_id: productId, variant_code: variantCode, quantity: Number(quantity) })
+        body: JSON.stringify({ product_id: productId, variant_code: variantCode, quantity: qtyNum })
       });
       state.cart = res.cart;
+      if (!state.user) {
+        this.writeGuestCartStorage(state.cart?.items || []);
+      }
       this.updateHeaderState();
       this.renderCartDrawer();
       this.renderHomepageSections();
@@ -3153,11 +3432,43 @@ const app = {
 
   async updateCartItemQuantity(cartItemId, nextQuantity) {
     try {
+      if (this.isSupabaseAuthed()) {
+        const numericId = Number(cartItemId);
+        if (nextQuantity <= 0) {
+          const { error } = await state.sbClient
+            .from('cart_items')
+            .delete()
+            .eq('id', numericId)
+            .eq('customer_id', state.user.id);
+          if (error) throw new Error(error.message);
+        } else {
+          const { error } = await state.sbClient
+            .from('cart_items')
+            .update({ quantity: Number(nextQuantity), updated_at: new Date().toISOString() })
+            .eq('id', numericId)
+            .eq('customer_id', state.user.id);
+          if (error) throw new Error(error.message);
+        }
+        await this.loadSupabaseCart(state.user.id);
+        this.updateHeaderState();
+        this.renderCartDrawer();
+        this.renderHomepageSections();
+        this.renderProductGrid();
+        if (state.activeRegionPage) this.renderRegionalPageProducts();
+        if (document.getElementById('view-checkout').style.display !== 'none') {
+          this.renderCheckoutView();
+        }
+        return;
+      }
+
       const res = await apiFetch(`/api/cart/items/${encodeURIComponent(cartItemId)}`, {
         method: nextQuantity <= 0 ? 'DELETE' : 'PATCH',
         body: JSON.stringify({ quantity: nextQuantity })
       });
       state.cart = res.cart;
+      if (!state.user) {
+        this.writeGuestCartStorage(state.cart?.items || []);
+      }
       this.updateHeaderState();
       this.renderCartDrawer();
       this.renderHomepageSections();
@@ -3528,8 +3839,26 @@ const app = {
   async submitLoginForm(e) {
     e.preventDefault();
     try {
-      const email = document.getElementById('authEmailInput').value;
+      const email = document.getElementById('authEmailInput').value.trim();
       const password = document.getElementById('authPasswordInput').value;
+
+      // Attempt Supabase Auth first when client is initialized
+      if (state.sbClient) {
+        const { data, error } = await state.sbClient.auth.signInWithPassword({ email, password });
+        if (!error && data?.user) {
+          await this.hydrateSupabaseCustomerSession(data.user);
+          this.closeGenericModal();
+          showToast(`Welcome back, ${state.user?.full_name || email}!`);
+          if (state.user?.role === 'admin') {
+            this.switchView('admin');
+          } else if (document.getElementById('view-checkout').style.display !== 'none') {
+            this.renderCheckoutView();
+          }
+          return;
+        }
+      }
+
+      // Fallback to server session auth (e.g., demo accounts)
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password })
@@ -3552,11 +3881,50 @@ const app = {
   async submitRegisterForm(e) {
     e.preventDefault();
     try {
-      const full_name = document.getElementById('regNameInput').value;
-      const email = document.getElementById('regEmailInput').value;
-      const phone = document.getElementById('regPhoneInput').value;
+      const full_name = document.getElementById('regNameInput').value.trim();
+      const email = document.getElementById('regEmailInput').value.trim();
+      const phone = document.getElementById('regPhoneInput').value.trim();
       const password = document.getElementById('regPasswordInput').value;
       const marketing_opt_in = document.getElementById('regMarketingCheck').checked;
+
+      if (state.sbClient) {
+        const { data, error } = await state.sbClient.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { full_name, phone }
+          }
+        });
+        if (error) {
+          throw new Error(error.message);
+        }
+        if (data?.user && data?.session) {
+          await state.sbClient
+            .from('customers')
+            .upsert(
+              {
+                id: data.user.id,
+                full_name,
+                email: email.toLowerCase(),
+                phone: phone || null,
+                role: 'customer'
+              },
+              { onConflict: 'id' }
+            );
+          await this.hydrateSupabaseCustomerSession(data.user);
+          this.closeGenericModal();
+          showToast(`Welcome to Dinu Market, ${full_name}! Your account is ready.`);
+          if (document.getElementById('view-checkout').style.display !== 'none') {
+            this.renderCheckoutView();
+          }
+          return;
+        }
+        if (data?.user && !data?.session) {
+          this.closeGenericModal();
+          showToast('Account created! Please check your email to confirm your address before signing in.');
+          return;
+        }
+      }
 
       const res = await apiFetch('/api/auth/register', {
         method: 'POST',
@@ -3607,14 +3975,17 @@ const app = {
 
   async logout() {
     try {
-      const res = await apiFetch('/api/auth/logout', { method: 'POST' });
+      if (state.sbClient) {
+        await state.sbClient.auth.signOut().catch(() => {});
+      }
+      const res = await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => ({ message: 'Signed out.' }));
       state.user = null;
-      state.cart = res.cart;
+      state.cart = res.cart || this.buildHydratedCartFromRows(this.readGuestCartStorage());
       this.updateHeaderState();
       this.renderCartDrawer();
       this.renderProductGrid();
       this.switchView('storefront');
-      showToast(res.message);
+      showToast(res.message || 'Signed out.');
     } catch (err) {
       showToast(err.message);
     }
@@ -3627,13 +3998,31 @@ const app = {
     const container = document.getElementById('view-checkout');
     if (!container) return;
 
-    const cartRes = await apiFetch(
-      `/api/cart?zone=${encodeURIComponent(state.checkout.zone_code)}&deliveryMethod=${encodeURIComponent(state.checkout.delivery_method)}`
-    );
-    state.cart = cartRes.cart;
+    if (this.isSupabaseAuthed()) {
+      await this.loadSupabaseCart(state.user.id);
+    } else {
+      const cartRes = await apiFetch(
+        `/api/cart?zone=${encodeURIComponent(state.checkout.zone_code)}&deliveryMethod=${encodeURIComponent(state.checkout.delivery_method)}`
+      );
+      state.cart = cartRes.cart;
+    }
     this.updateHeaderState();
 
-    if (state.user) {
+    if (this.isSupabaseAuthed()) {
+      const u = state.user;
+      if (!state.checkout.recipient_name && u.full_name) {
+        const parts = u.full_name.split(' ');
+        state.checkout.first_name = state.checkout.first_name || parts[0] || '';
+        state.checkout.last_name = state.checkout.last_name || parts.slice(1).join(' ') || '';
+        state.checkout.recipient_name = u.full_name;
+      }
+      if (!state.checkout.email && u.email) state.checkout.email = u.email;
+      if (!state.checkout.phone && u.phone) state.checkout.phone = u.phone;
+      if (!state.checkout.street_address && u.default_address) state.checkout.street_address = u.default_address;
+      if (!state.checkout.city && u.city) state.checkout.city = u.city;
+      if (!state.checkout.postal_code && u.postal_code) state.checkout.postal_code = u.postal_code;
+      if (!state.checkout.delivery_notes && u.delivery_notes) state.checkout.delivery_notes = u.delivery_notes;
+    } else if (state.user) {
       try {
         const acc = await apiFetch('/api/account');
         state.accountData.addresses = acc.addresses || [];
@@ -4135,10 +4524,118 @@ const app = {
     if (submitBtn) submitBtn.disabled = true;
 
     try {
+      const fullName =
+        String(
+          state.checkout.recipient_name ||
+            [state.checkout.first_name, state.checkout.last_name].filter(Boolean).join(' ') ||
+            state.user?.full_name ||
+            ''
+        ).trim();
+      const emailVal = String(state.checkout.email || state.user?.email || '').trim().toLowerCase();
+      const phoneVal = String(state.checkout.phone || state.user?.phone || '').trim();
+      const deliveryAddrLine = [
+        [state.checkout.street_address, state.checkout.building_number].filter(Boolean).join(' '),
+        state.checkout.apartment_floor || '',
+        state.checkout.entrance_code ? `Code: ${state.checkout.entrance_code}` : '',
+        state.checkout.postal_code || ''
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .join(', ');
+
+      // Direct Supabase checkout for Supabase Auth logged-in customers (public.orders + public.order_items)
+      if (this.isSupabaseAuthed()) {
+        if (!fullName || !emailVal || !phoneVal || !deliveryAddrLine) {
+          throw new Error('Please complete your name, email, mobile phone, and delivery address.');
+        }
+        const activeItems = state.cart?.items || [];
+        if (activeItems.length === 0) {
+          throw new Error('Your shopping basket is empty.');
+        }
+        const paymentMethodDb =
+          state.checkout.payment_method === 'credit_card' ? 'card' : state.checkout.payment_method || 'card';
+
+        const { data: createdOrderRow, error: ordErr } = await state.sbClient
+          .from('orders')
+          .insert({
+            customer_id: state.user.id,
+            customer_name: fullName,
+            customer_email: emailVal,
+            customer_phone: phoneVal,
+            delivery_address: deliveryAddrLine,
+            city: String(state.checkout.city || '').trim() || null,
+            delivery_notes: String(state.checkout.delivery_notes || '').trim() || null,
+            payment_method: paymentMethodDb,
+            subtotal: Number(Number(state.cart.subtotal_ils || 0).toFixed(2)),
+            delivery_fee: Number(Number(state.cart.shipping_cost_ils || 0).toFixed(2)),
+            total_amount: Number(Number(state.cart.total_ils || 0).toFixed(2)),
+            status: 'pending',
+            payment_status: 'unpaid'
+          })
+          .select('*')
+          .single();
+
+        if (ordErr || !createdOrderRow) {
+          throw new Error(ordErr?.message || 'Could not create order in Supabase.');
+        }
+
+        const itemInserts = activeItems.map((it) => ({
+          order_id: createdOrderRow.id,
+          product_id: Number(it.product_id),
+          barcode: String(it.barcode || '').trim() || null,
+          product_name: String(it.title || it.product_name || 'Product').trim(),
+          quantity: Math.max(1, parseInt(it.quantity || 1, 10)),
+          unit_price: Number(Number(it.unit_price_ils || 0).toFixed(2))
+        }));
+
+        const { error: itemsErr } = await state.sbClient.from('order_items').insert(itemInserts);
+        if (itemsErr) {
+          throw new Error(`Order ${createdOrderRow.order_number} saved, but order items failed: ${itemsErr.message}`);
+        }
+
+        // Clear public.cart_items & localStorage guest cart
+        await state.sbClient.from('cart_items').delete().eq('customer_id', state.user.id);
+        this.clearGuestCartStorage();
+
+        state.checkout.pending_idempotency_key = '';
+        state.checkout.submitting = false;
+        state.cart = this.buildHydratedCartFromRows([]);
+        state.checkout.last_confirmed_order = {
+          ...createdOrderRow,
+          total_ils: Number(createdOrderRow.total_amount || 0),
+          subtotal_ils: Number(createdOrderRow.subtotal || 0),
+          shipping_cost_ils: Number(createdOrderRow.delivery_fee || 0),
+          vat_included_ils: Number((Number(createdOrderRow.total_amount || 0) - Number(createdOrderRow.total_amount || 0) / 1.18).toFixed(2)),
+          tax_invoice_number: createdOrderRow.order_number,
+          transaction_ref: createdOrderRow.order_number,
+          tracking_number: createdOrderRow.order_number,
+          carrier_name: 'Dinu Market Delivery (Israel)',
+          shipping_address: {
+            recipient_name: fullName,
+            phone: phoneVal,
+            street_address: deliveryAddrLine,
+            city: state.checkout.city || '',
+            postal_code: state.checkout.postal_code || '',
+            delivery_notes: state.checkout.delivery_notes || ''
+          },
+          items: activeItems
+        };
+
+        this.updateHeaderState();
+        this.renderCartDrawer();
+        this.renderHomepageSections();
+        this.renderProductGrid();
+        this.renderCheckoutView();
+        showToast(`Order ${createdOrderRow.order_number} confirmed!`);
+        return;
+      }
+
       // Never send sensitive card details (CVV, expiry, raw card number) to server or Supabase
       const safeCheckoutPayload = {
-        recipient_name: state.checkout.recipient_name || [state.checkout.first_name, state.checkout.last_name].filter(Boolean).join(' '),
-        phone: state.checkout.phone,
+        email: emailVal,
+        customer_email: emailVal,
+        recipient_name: fullName,
+        phone: phoneVal,
         city: state.checkout.city,
         zone_code: state.checkout.zone_code,
         street_address: state.checkout.street_address,
@@ -4162,6 +4659,7 @@ const app = {
         method: 'POST',
         body: JSON.stringify(safeCheckoutPayload)
       });
+      this.clearGuestCartStorage();
       state.checkout.pending_idempotency_key = '';
       state.checkout.submitting = false;
       state.cart = res.cart;
@@ -4200,6 +4698,52 @@ const app = {
   // =========================================================================
   // CUSTOMER ACCOUNT PORTAL VIEW (Profile, Addresses, Order History & Tracking)
   // =========================================================================
+  getOrderStatusBadgeStyle(status) {
+    const s = String(status || 'pending').toLowerCase();
+    const styles = {
+      pending: 'background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;',
+      paid: 'background:#DBEAFE;color:#1E40AF;border:1px solid #3B82F6;',
+      preparing: 'background:#EDE9FE;color:#5B21B6;border:1px solid #8B5CF6;',
+      out_for_delivery: 'background:#FFEDD5;color:#9A3412;border:1px solid #F97316;',
+      delivered: 'background:#DCFCE7;color:#166534;border:1px solid #22C55E;',
+      cancelled: 'background:#FEE2E2;color:#991B1B;border:1px solid #EF4444;',
+      confirmed: 'background:#DCFCE7;color:#166534;border:1px solid #22C55E;'
+    };
+    return styles[s] || 'background:#F3F4F6;color:#374151;border:1px solid #D1D5DB;';
+  },
+
+  formatOrderStatusLabel(status) {
+    return String(status || 'pending')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  },
+
+  async reorderOrder(orderNumber) {
+    const ord = (state.accountData?.orders || []).find(
+      (o) => String(o.order_number) === String(orderNumber)
+    );
+    const items = ord?.items || ord?.order_items || [];
+    if (!ord || items.length === 0) {
+      showToast('No items found to reorder for this order.');
+      return;
+    }
+    try {
+      let addedCount = 0;
+      for (const it of items) {
+        const pid = it.product_id;
+        if (!pid) continue;
+        await this.addToCart(pid, it.variant_code || 'single', Math.max(1, parseInt(it.quantity || 1, 10)));
+        addedCount += 1;
+      }
+      if (addedCount > 0) {
+        showToast(`Added ${addedCount} item(s) from ${ord.order_number} to your basket!`);
+        this.toggleCartDrawer(true);
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not reorder items.');
+    }
+  },
+
   async loadAndRenderAccountView() {
     const container = document.getElementById('view-account');
     if (!container) return;
@@ -4210,10 +4754,64 @@ const app = {
     }
 
     try {
-      const data = await apiFetch('/api/account');
-      state.user = data.user;
-      state.accountData.addresses = data.addresses || [];
-      state.accountData.orders = data.orders || [];
+      if (this.isSupabaseAuthed()) {
+        const [{ data: profile }, { data: sbOrders }] = await Promise.all([
+          state.sbClient
+            .from('customers')
+            .select('id, full_name, email, phone, default_address, city, postal_code, delivery_notes, role')
+            .eq('id', state.user.id)
+            .maybeSingle(),
+          state.sbClient
+            .from('orders')
+            .select('*, order_items(*)')
+            .eq('customer_id', state.user.id)
+            .order('created_at', { ascending: false })
+        ]);
+        if (profile) {
+          state.user = { ...profile, auth_provider: 'supabase' };
+        }
+        state.accountData.addresses = [];
+        state.accountData.orders = (sbOrders || []).map((o) => {
+          const items = (o.order_items || []).map((it) => ({
+            ...it,
+            title: it.product_name,
+            unit_price_ils: Number(it.unit_price || 0),
+            line_total_ils: Number(it.line_total ?? Number(it.unit_price || 0) * Number(it.quantity || 1)),
+            variant_label: 'Single Pack'
+          }));
+          return {
+            ...o,
+            total_ils: Number(o.total_amount || 0),
+            subtotal_ils: Number(o.subtotal || 0),
+            shipping_cost_ils: Number(o.delivery_fee || 0),
+            vat_included_ils: Number((Number(o.total_amount || 0) - Number(o.total_amount || 0) / 1.18).toFixed(2)),
+            tax_invoice_number: o.order_number,
+            tracking_number: o.order_number,
+            carrier_name: 'Dinu Market Delivery (Israel)',
+            shipping_address: {
+              recipient_name: o.customer_name,
+              phone: o.customer_phone,
+              street_address: o.delivery_address,
+              city: o.city || '',
+              delivery_notes: o.delivery_notes || ''
+            },
+            items,
+            order_items: items,
+            tracking_history: [
+              {
+                status: `Order Status: ${this.formatOrderStatusLabel(o.status)}`,
+                location: 'Dinu Market Israel',
+                timestamp: o.updated_at || o.created_at
+              }
+            ]
+          };
+        });
+      } else {
+        const data = await apiFetch('/api/account');
+        state.user = data.user;
+        state.accountData.addresses = data.addresses || [];
+        state.accountData.orders = data.orders || [];
+      }
 
       container.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px;">
@@ -4228,21 +4826,39 @@ const app = {
         </div>
 
         <div class="form-grid-2" style="align-items:start;">
-          <!-- Profile & Saved Addresses -->
+          <!-- Profile & Saved Delivery Details (public.customers) -->
           <div>
             <div class="card-panel">
-              <h3>Profile &amp; Account Security</h3>
+              <h3>Profile &amp; Default Delivery Address</h3>
               <form onsubmit="app.saveAccountProfile(event)">
                 <div class="form-field">
-                  <label>Full Name</label>
-                  <input type="text" id="accFullName" value="${escapeHtml(state.user.full_name)}" required />
+                  <label for="accFullName">Full Name</label>
+                  <input type="text" id="accFullName" value="${escapeHtml(state.user.full_name || '')}" required />
                 </div>
                 <div class="form-field">
-                  <label>Mobile Phone</label>
-                  <input type="tel" id="accPhone" value="${escapeHtml(state.user.phone || '')}" />
+                  <label for="accPhone">Mobile Phone</label>
+                  <input type="tel" id="accPhone" value="${escapeHtml(state.user.phone || '')}" placeholder="05X-XXXXXXX" />
                 </div>
                 <div class="form-field">
-                  <label>Change Password (Optional - leave blank to keep current)</label>
+                  <label for="accDefaultAddress">Default Delivery Address</label>
+                  <input type="text" id="accDefaultAddress" value="${escapeHtml(state.user.default_address || '')}" placeholder="Street, Building, Floor, Apt" />
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-field">
+                    <label for="accCity">City</label>
+                    <input type="text" id="accCity" value="${escapeHtml(state.user.city || '')}" placeholder="Tel Aviv-Yafo" />
+                  </div>
+                  <div class="form-field">
+                    <label for="accPostalCode">Postal Code</label>
+                    <input type="text" id="accPostalCode" dir="ltr" value="${escapeHtml(state.user.postal_code || '')}" placeholder="6439602" />
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="accDeliveryNotes">Delivery Notes</label>
+                  <input type="text" id="accDeliveryNotes" value="${escapeHtml(state.user.delivery_notes || '')}" placeholder="Entrance code, ring bell, leave at door..." />
+                </div>
+                <div class="form-field">
+                  <label for="accNewPass">Change Password (Optional - leave blank to keep current)</label>
                   <input type="password" id="accNewPass" minlength="8" placeholder="New password (min 8 chars)" />
                 </div>
                 <label class="filter-check-row" style="margin-bottom:12px;">
@@ -4316,22 +4932,34 @@ const app = {
                               <strong style="color:var(--brand-forest);font-size:0.96rem;">${escapeHtml(o.order_number)}</strong>
                               <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:8px;">${new Date(o.created_at).toLocaleDateString()}</span>
                             </div>
-                            <span class="badge-authentic">${escapeHtml(o.status.toUpperCase())}</span>
+                            <span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:0.74rem;font-weight:800;${this.getOrderStatusBadgeStyle(o.status)}">${escapeHtml(this.formatOrderStatusLabel(o.status))}</span>
                           </div>
                           <div style="font-size:0.84rem;margin-bottom:8px;">
-                            <strong>Total:</strong> ₪${Number(o.total_ils).toFixed(2)} • <strong>Tax Invoice:</strong> ${escapeHtml(o.tax_invoice_number)}<br/>
-                            <strong>Courier Tracking:</strong> <span style="color:var(--brand-green-mid);font-weight:700;">${escapeHtml(o.tracking_number)}</span> (${escapeHtml(o.carrier_name)})
+                            <strong>Total:</strong> ₪${Number(o.total_ils ?? o.total_amount ?? 0).toFixed(2)} • <strong>Payment:</strong> ${escapeHtml(this.formatOrderStatusLabel(o.payment_status || 'unpaid'))}
                           </div>
-                          <div style="font-size:0.8rem;background:var(--surface);padding:8px 10px;border-radius:6px;">
-                            <strong>Tracking Timeline:</strong>
-                            <ul style="margin:4px 0 0;padding-left:18px;">
-                              ${(o.tracking_history || [])
-                                .map((th) => `<li>${escapeHtml(th.status)} - <em>${escapeHtml(th.location)}</em></li>`)
-                                .join('')}
-                            </ul>
-                          </div>
-                          <div style="margin-top:10px;text-align:right;font-size:0.8rem;font-weight:700;color:var(--dm-green);">
-                            Click to view full order details →
+                          ${
+                            (o.items || o.order_items || []).length > 0
+                              ? `<ul style="margin:0 0 10px;padding-left:18px;font-size:0.8rem;color:var(--text-secondary);">
+                                   ${(o.items || o.order_items || [])
+                                     .slice(0, 5)
+                                     .map(
+                                       (it) =>
+                                         `<li>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} — ₪${Number(it.line_total_ils ?? it.line_total ?? Number(it.unit_price_ils ?? it.unit_price ?? 0) * Number(it.quantity || 1)).toFixed(2)}</li>`
+                                     )
+                                     .join('')}
+                                 </ul>`
+                              : ''
+                          }
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;">
+                            <button
+                              type="button"
+                              class="btn-outline"
+                              style="padding:5px 12px;font-size:0.78rem;"
+                              onclick="event.stopPropagation(); app.reorderOrder('${escapeHtml(String(o.order_number))}')"
+                            >↻ Reorder Items</button>
+                            <span style="font-size:0.8rem;font-weight:700;color:var(--dm-green);">
+                              Click to view full order details →
+                            </span>
                           </div>
                         </div>
                       `
@@ -4465,13 +5093,63 @@ const app = {
   async saveAccountProfile(e) {
     e.preventDefault();
     try {
+      const full_name = document.getElementById('accFullName').value.trim();
+      const phone = document.getElementById('accPhone').value.trim();
+      const default_address = (document.getElementById('accDefaultAddress')?.value || '').trim();
+      const city = (document.getElementById('accCity')?.value || '').trim();
+      const postal_code = (document.getElementById('accPostalCode')?.value || '').trim();
+      const delivery_notes = (document.getElementById('accDeliveryNotes')?.value || '').trim();
+      const new_password = document.getElementById('accNewPass').value || undefined;
+      const marketing_opt_in = document.getElementById('accMarketing').checked;
+
+      if (this.isSupabaseAuthed()) {
+        const { data, error } = await state.sbClient
+          .from('customers')
+          .upsert(
+            {
+              id: state.user.id,
+              full_name,
+              email: state.user.email,
+              phone: phone || null,
+              default_address: default_address || null,
+              city: city || null,
+              postal_code: postal_code || null,
+              delivery_notes: delivery_notes || null,
+              role: state.user.role || 'customer',
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'id' }
+          )
+          .select('id, full_name, email, phone, default_address, city, postal_code, delivery_notes, role')
+          .single();
+
+        if (error) throw new Error(error.message);
+
+        if (new_password) {
+          const { error: pwErr } = await state.sbClient.auth.updateUser({ password: new_password });
+          if (pwErr) throw new Error(pwErr.message);
+        }
+
+        state.user = { ...data, auth_provider: 'supabase' };
+        state.checkout.recipient_name = full_name;
+        state.checkout.phone = phone;
+        state.checkout.street_address = default_address;
+        state.checkout.city = city || state.checkout.city;
+        state.checkout.postal_code = postal_code;
+        state.checkout.delivery_notes = delivery_notes;
+
+        this.updateHeaderState();
+        showToast('Profile and delivery details saved to Supabase!');
+        return;
+      }
+
       const res = await apiFetch('/api/account/profile', {
         method: 'PATCH',
         body: JSON.stringify({
-          full_name: document.getElementById('accFullName').value,
-          phone: document.getElementById('accPhone').value,
-          new_password: document.getElementById('accNewPass').value || undefined,
-          marketing_opt_in: document.getElementById('accMarketing').checked
+          full_name,
+          phone,
+          new_password,
+          marketing_opt_in
         })
       });
       state.user = res.user;
@@ -4531,7 +5209,48 @@ const app = {
     }
 
     try {
-      const data = await apiFetch('/api/admin/overview');
+      let data = null;
+      try {
+        data = await apiFetch('/api/admin/overview');
+      } catch (overviewErr) {
+        if (this.isSupabaseAuthed() && state.user?.role === 'admin') {
+          const { data: sbOrders, error: ordErr } = await state.sbClient
+            .from('orders')
+            .select('*, order_items(*)')
+            .order('created_at', { ascending: false });
+          if (ordErr) throw new Error(ordErr.message);
+          const allOrders = (sbOrders || []).map((o) => ({
+            ...o,
+            total_ils: Number(o.total_amount || 0),
+            items: (o.order_items || []).map((it) => ({
+              ...it,
+              title: it.product_name,
+              unit_price_ils: Number(it.unit_price || 0)
+            }))
+          }));
+          const paidRev = allOrders
+            .filter((o) => String(o.payment_status || '').toLowerCase() === 'paid')
+            .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+          data = {
+            kpis: {
+              total_revenue_ils: Number(paidRev.toFixed(2)),
+              total_orders: allOrders.length,
+              total_customers: 0,
+              low_stock_products: (state.allProducts || []).filter((p) => Number(p.stock_quantity || 0) <= 5).length,
+              active_products: (state.allProducts || []).length
+            },
+            products: state.allProducts || [],
+            orders: allOrders,
+            customers: [],
+            discounts: [],
+            shipping_zones: state.shippingZones || [],
+            banners: [],
+            audit_logs: []
+          };
+        } else {
+          throw overviewErr;
+        }
+      }
       state.adminData = data;
       // Clear selection only if the selected product no longer exists in the catalogue
       if (state.adminSelectedProductId) {
@@ -5689,15 +6408,17 @@ const app = {
     }
 
     const orderStatusOptions = [
-      { val: 'Pending Payment', label: isHe ? 'ממתין לתשלום' : 'Pending Payment' },
-      { val: 'Payment Received', label: isHe ? 'התשלום התקבל' : 'Payment Received' },
-      { val: 'Processing', label: isHe ? 'בטיפול' : 'Processing' },
-      { val: 'Packed', label: isHe ? 'נארז' : 'Packed' },
-      { val: 'Dispatched', label: isHe ? 'יצא למשלוח' : 'Dispatched' },
-      { val: 'Out for Delivery', label: isHe ? 'בדרך ללקוח' : 'Out for Delivery' },
-      { val: 'Delivered', label: isHe ? 'נמסר' : 'Delivered' },
-      { val: 'Cancelled', label: isHe ? 'בוטל' : 'Cancelled' },
-      { val: 'Refunded', label: isHe ? 'זוכה' : 'Refunded' }
+      { val: 'pending', label: isHe ? 'ממתין' : 'Pending' },
+      { val: 'paid', label: isHe ? 'שולם' : 'Paid' },
+      { val: 'preparing', label: isHe ? 'בהכנה' : 'Preparing' },
+      { val: 'out_for_delivery', label: isHe ? 'בדרך ללקוח' : 'Out for Delivery' },
+      { val: 'delivered', label: isHe ? 'נמסר' : 'Delivered' },
+      { val: 'cancelled', label: isHe ? 'בוטל' : 'Cancelled' }
+    ];
+    const paymentStatusOptions = [
+      { val: 'unpaid', label: isHe ? 'לא שולם' : 'Unpaid' },
+      { val: 'paid', label: isHe ? 'שולם' : 'Paid' },
+      { val: 'refunded', label: isHe ? 'זוכה' : 'Refunded' }
     ];
 
     const borderSide = isHe ? 'border-right' : 'border-left';
@@ -6388,9 +7109,9 @@ const app = {
         </div>
       </div>
 
-      <!-- Module 2: Orders -->
+      <!-- Module 2: Orders Management (Supabase public.orders + public.order_items) -->
       <div class="card-panel">
-        <h3>${isHe ? `ניהול הזמנות ומשלוחים (${data.orders.length} הזמנות)` : `Order Management &amp; Fulfilment Workflow (${data.orders.length} Orders — All 9 Statuses Supported)`}</h3>
+        <h3>${isHe ? `ניהול הזמנות ומשלוחים (${data.orders.length} הזמנות)` : `Orders Management (${data.orders.length} Orders — Supabase Live)`}</h3>
         ${
           data.orders.length === 0
             ? `<p style="color:var(--text-secondary);">${isHe ? 'טרם בוצעו הזמנות לקוחות. בצעו הזמנה לדוגמה כדי לנהל הזמנות כאן.' : 'No customer orders placed yet. Complete a test checkout (Guest or Signed-In) to manage orders here.'}</p>`
@@ -6399,39 +7120,72 @@ const app = {
                   <tr>
                     <th>${isHe ? 'מס׳ הזמנה' : 'Order #'}</th>
                     <th>${isHe ? 'לקוח' : 'Customer'}</th>
+                    <th>${isHe ? 'פריטים' : 'Items'}</th>
                     <th>${isHe ? 'סה״כ (₪)' : 'Total (₪)'}</th>
-                    <th>${isHe ? 'סטטוס הזמנה' : 'Order Status (Section 11)'}</th>
-                    <th>${isHe ? 'מס׳ מעקב משלוח' : 'Courier Tracking #'}</th>
+                    <th>${isHe ? 'סטטוס הזמנה' : 'Order Status'}</th>
+                    <th>${isHe ? 'סטטוס תשלום' : 'Payment Status'}</th>
                     <th>${isHe ? 'פעולות' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${data.orders
-                    .map(
-                      (o) => `
+                    .map((o) => {
+                      const ordItems = o.order_items || o.items || [];
+                      const normStatus = String(o.status || 'pending').toLowerCase();
+                      const normPay = String(o.payment_status || 'unpaid').toLowerCase();
+                      const totalVal = Number(o.total_amount ?? o.total_ils ?? 0);
+                      return `
                       <tr>
-                        <td dir="ltr"><strong>${escapeHtml(o.order_number)}</strong><br/><span style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml(o.tax_invoice_number)}</span></td>
-                        <td>${escapeHtml(o.customer_name)}<br/><span style="font-size:0.75rem;" dir="ltr">${escapeHtml(o.customer_email)}</span></td>
-                        <td dir="ltr"><strong>₪${Number(o.total_ils).toFixed(2)}</strong><br/><span style="font-size:0.75rem;">${escapeHtml(o.payment_status)}</span></td>
+                        <td dir="ltr">
+                          <strong>${escapeHtml(o.order_number)}</strong><br/>
+                          <span style="font-size:0.74rem;color:var(--text-secondary);">${o.created_at ? new Date(o.created_at).toLocaleString() : ''}</span>
+                        </td>
                         <td>
-                          <select id="admOrdStatus_${escapeHtml(o.id)}" style="padding:4px;">
+                          <strong>${escapeHtml(o.customer_name)}</strong><br/>
+                          <span style="font-size:0.75rem;" dir="ltr">${escapeHtml(o.customer_email)}</span>
+                          ${o.customer_phone ? `<br/><span style="font-size:0.74rem;color:var(--text-secondary);" dir="ltr">${escapeHtml(o.customer_phone)}</span>` : ''}
+                        </td>
+                        <td style="font-size:0.78rem;max-width:240px;">
+                          ${
+                            ordItems.length === 0
+                              ? '—'
+                              : ordItems
+                                  .map(
+                                    (it) =>
+                                      `<div>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} (₪${Number(it.unit_price ?? it.unit_price_ils ?? 0).toFixed(2)})</div>`
+                                  )
+                                  .join('')
+                          }
+                        </td>
+                        <td dir="ltr">
+                          <strong>₪${totalVal.toFixed(2)}</strong>
+                          ${o.stock_deducted ? `<div style="font-size:0.7rem;color:var(--dm-green);font-weight:700;">✓ Stock Deducted</div>` : ''}
+                        </td>
+                        <td>
+                          <select id="admOrdStatus_${escapeHtml(o.id)}" style="padding:4px 6px;">
                             ${orderStatusOptions
-                              .map((st) => `<option value="${escapeHtml(st.val)}" ${o.status === st.val ? 'selected' : ''}>${escapeHtml(st.label)}</option>`)
+                              .map((st) => `<option value="${escapeHtml(st.val)}" ${normStatus === st.val ? 'selected' : ''}>${escapeHtml(st.label)}</option>`)
                               .join('')}
                           </select>
                         </td>
-                        <td><input type="text" id="admOrdTrack_${escapeHtml(o.id)}" dir="ltr" value="${escapeHtml(o.tracking_number)}" style="width:135px;padding:4px;" /></td>
-                        <td style="display:flex;gap:6px;">
+                        <td>
+                          <select id="admOrdPay_${escapeHtml(o.id)}" style="padding:4px 6px;">
+                            ${paymentStatusOptions
+                              .map((ps) => `<option value="${escapeHtml(ps.val)}" ${normPay === ps.val ? 'selected' : ''}>${escapeHtml(ps.label)}</option>`)
+                              .join('')}
+                          </select>
+                        </td>
+                        <td style="display:flex;gap:6px;align-items:center;">
                           <button type="button" class="btn-primary" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminUpdateOrderStatus('${escapeHtml(o.id)}')">${isHe ? 'עדכון' : 'Update'}</button>
                           ${
-                            o.payment_status !== 'refunded' && o.status !== 'Refunded'
+                            normPay !== 'refunded'
                               ? `<button type="button" class="btn-red" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminRefundOrder('${escapeHtml(o.id)}')">${isHe ? 'זיכוי' : 'Refund'}</button>`
                               : ''
                           }
                         </td>
                       </tr>
-                    `
-                    )
+                    `;
+                    })
                     .join('')}
                 </tbody>
               </table>`
@@ -6880,13 +7634,27 @@ const app = {
 
   async adminUpdateOrderStatus(orderId) {
     try {
-      const status = document.getElementById(`admOrdStatus_${orderId}`).value;
-      const tracking_number = document.getElementById(`admOrdTrack_${orderId}`).value;
-      const res = await apiFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status, tracking_number })
-      });
-      showToast(res.message);
+      const status = document.getElementById(`admOrdStatus_${orderId}`)?.value || 'pending';
+      const payment_status = document.getElementById(`admOrdPay_${orderId}`)?.value || undefined;
+      const tracking_number = document.getElementById(`admOrdTrack_${orderId}`)?.value || '';
+
+      if (this.isSupabaseAuthed() && state.user?.role === 'admin') {
+        const patch = { status, updated_at: new Date().toISOString() };
+        if (payment_status) patch.payment_status = payment_status;
+        const { error } = await state.sbClient.from('orders').update(patch).eq('id', orderId);
+        if (error) throw new Error(error.message);
+        showToast(`Order updated (status: ${status}${payment_status ? `, payment: ${payment_status}` : ''}).`);
+      } else {
+        const res = await apiFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status, payment_status, tracking_number })
+        });
+        showToast(res.message);
+      }
+
+      // Refresh catalogue so any automatic DB stock deduction on public.products is reflected immediately
+      const allData = await apiFetch('/api/products?limit=0&refresh=1').catch(() => null);
+      if (allData?.products) state.allProducts = allData.products;
       this.loadAndRenderAdminView();
     } catch (err) {
       showToast(err.message);
@@ -6895,11 +7663,19 @@ const app = {
 
   async adminRefundOrder(orderId) {
     try {
-      const res = await apiFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'Refunded' })
-      });
-      showToast('Order refunded and inventory restored.');
+      if (this.isSupabaseAuthed() && state.user?.role === 'admin') {
+        const { error } = await state.sbClient
+          .from('orders')
+          .update({ status: 'cancelled', payment_status: 'refunded', updated_at: new Date().toISOString() })
+          .eq('id', orderId);
+        if (error) throw new Error(error.message);
+      } else {
+        await apiFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'cancelled', payment_status: 'refunded' })
+        });
+      }
+      showToast('Order marked refunded / cancelled.');
       this.loadAndRenderAdminView();
     } catch (err) {
       showToast(err.message);
