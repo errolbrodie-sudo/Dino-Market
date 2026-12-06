@@ -1,6 +1,6 @@
 /**
  * DINU MARKET: Full-Stack E-Commerce HTTP & REST API Server
- * Product Catalogue Single Source of Truth: Supabase PostgreSQL (`"Product lists"`) + Supabase Storage (`"Product Images"`)
+ * Product Catalogue Single Source of Truth: Supabase PostgreSQL (`products`) + Supabase Storage (`"Product Images"`)
  */
 
 const http = require('node:http');
@@ -63,6 +63,19 @@ const {
   listAllUsers,
   getLastUsersStoreDiagnostic
 } = require('./users-store');
+
+const {
+  findOrderByIdempotencyKey,
+  saveOrderToSupabaseAndLocal,
+  markOrderEmailDispatched,
+  formatSqliteOrderRow
+} = require('./orders-store');
+
+const {
+  isTestModeEnabled,
+  getPublicTestModeConfig,
+  sendOrderNotificationEmail
+} = require('./email-service');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -326,6 +339,7 @@ const server = http.createServer(async (req, res) => {
           banners,
           shipping_zones: shippingZones,
           payment_config: paymentConfig,
+          test_mode: getPublicTestModeConfig(),
           supabase_realtime: getPublicRealtimeConfig(),
           catalogue_meta: {
             source: 'supabase',
@@ -385,7 +399,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // =========================================================================
-    // 2. PREDICTIVE SEARCH ENDPOINT (Backed by Supabase `"Product lists"`)
+    // 2. PREDICTIVE SEARCH ENDPOINT (Backed by Supabase `products`)
     // =========================================================================
     if (method === 'GET' && pathname === '/api/search/predictive') {
       const q = sanitizeText(parsedUrl.searchParams.get('q') || '', 80).toLowerCase();
@@ -1104,24 +1118,30 @@ const server = http.createServer(async (req, res) => {
       }
 
       const body = await readJsonBody(req);
+      const testMode = isTestModeEnabled();
+
+      // Prevent test payment credentials from being used when test mode is disabled
+      if (!testMode && (body.is_test_payment === true || body.use_test_payment === true)) {
+        return sendJson(res, 400, {
+          error: 'Test payment credentials cannot be used for live production transactions.'
+        });
+      }
+
       const zoneCode = sanitizeText(body.zone_code || 'IL-Z1', 16);
       const deliveryMethod = sanitizeText(body.delivery_method || 'standard', 32);
       const paymentMethod = sanitizeText(body.payment_method || 'credit_card', 32);
       const installments = Math.min(6, Math.max(1, parseInt(body.installments || 1, 10)));
-      const cardLast4 = sanitizeText(body.card_last4 || '4242', 4);
+      const rawLast4 = String(body.card_last4 ?? '').replace(/\D/g, '').slice(-4);
+      const cardLast4 = rawLast4 || (testMode ? '4242' : '');
       const idempotencyKey = sanitizeText(body.idempotency_key || crypto.randomUUID(), 80);
 
-      // Duplicate charge prevention check
-      const existingOrder = db.prepare('SELECT * FROM orders WHERE idempotency_key = ?').get(idempotencyKey);
+      // Duplicate order & duplicate email prevention check
+      const existingOrder = await findOrderByIdempotencyKey(idempotencyKey);
       if (existingOrder) {
         return sendJson(res, 200, {
           message: 'Order already processed (Idempotent response).',
-          order: {
-            ...existingOrder,
-            shipping_address: JSON.parse(existingOrder.shipping_address_json || '{}'),
-            items: JSON.parse(existingOrder.items_json || '[]'),
-            tracking_history: JSON.parse(existingOrder.tracking_history_json || '[]')
-          }
+          duplicate_prevented: true,
+          order: existingOrder
         });
       }
 
@@ -1232,122 +1252,141 @@ const server = http.createServer(async (req, res) => {
 
       const now = new Date().toISOString();
       const orderNumber = `DM-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-      const taxInvoiceNumber = `INV-IL-${Math.floor(1000000 + Math.random() * 9000000)}`;
-      const transactionRef = `TXN-${paymentMethod.toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-      const trackingNumber = `HFD-IL-${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const taxInvoiceNumber = testMode
+        ? `TEST-INV-${Math.floor(1000000 + Math.random() * 9000000)}`
+        : `INV-IL-${Math.floor(1000000 + Math.random() * 9000000)}`;
+      const transactionRef = testMode
+        ? `TEST-TXN-${paymentMethod.toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+        : `TXN-${paymentMethod.toUpperCase()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const trackingNumber = testMode
+        ? 'TEST-NO-FULFILMENT'
+        : `HFD-IL-${Math.floor(10000000 + Math.random() * 90000000)}`;
+      const carrierName = testMode
+        ? 'TEST MODE (No real courier or fulfilment triggered)'
+        : deliveryMethod === 'express'
+        ? 'Dinu Express Courier (Same/Next Day)'
+        : deliveryMethod === 'locker'
+        ? 'Boxit / Cheetah Locker Network'
+        : 'HFD Home Courier Israel';
 
-      const trackingHistory = [
-        {
-          status: 'Order Confirmed & Tax Invoice Issued',
-          location: 'Dinu Market Digital Checkout (Israel)',
-          timestamp: now
-        },
-        {
-          status: 'Assigned to Warehouse Picking Queue',
-          location: 'Dinu Market Central Fulfillment Hub, Israel',
-          timestamp: now
-        }
-      ];
+      const trackingHistory = testMode
+        ? [
+            {
+              status: 'TEST ORDER Confirmed (Sandbox Payment — No Real Charge)',
+              location: 'Dinu Market Sandbox Checkout (Israel)',
+              timestamp: now
+            },
+            {
+              status: 'TEST MODE — Production Inventory & Fulfilment Bypassed',
+              location: 'Dinu Market Test Environment',
+              timestamp: now
+            }
+          ]
+        : [
+            {
+              status: 'Order Confirmed & Tax Invoice Issued',
+              location: 'Dinu Market Digital Checkout (Israel)',
+              timestamp: now
+            },
+            {
+              status: 'Assigned to Warehouse Picking Queue',
+              location: 'Dinu Market Central Fulfillment Hub, Israel',
+              timestamp: now
+            }
+          ];
 
-      let orderId;
-      db.exec('BEGIN IMMEDIATE TRANSACTION;');
+      const orderId = crypto.randomUUID();
+      let savedResult;
       try {
-        orderId = crypto.randomUUID();
-        db.prepare(`
-          INSERT INTO orders (
-            id, order_number, user_id, customer_email, customer_name, customer_phone,
-            status, payment_status, payment_method, installments, transaction_ref, idempotency_key,
-            card_last4, tax_invoice_number, zone_code, delivery_method,
-            shipping_address_json, items_json, subtotal_ils, discount_code, discount_amount_ils,
-            shipping_cost_ils, vat_included_ils, total_ils, tracking_number, carrier_name,
-            tracking_history_json, confirmation_email_sent, created_at, updated_at
-          ) VALUES (
-            ?, ?, ?, ?, ?, ?,
-            'confirmed', 'captured', ?, ?, ?, ?,
-            ?, ?, ?, ?,
-            ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?,
-            ?, 1, ?, ?
-          )
-        `).run(
-          orderId,
-          orderNumber,
-          user.id,
-          user.email,
-          shippingAddress.recipient_name,
-          shippingAddress.phone,
-          paymentMethod,
-          installments,
-          transactionRef,
-          idempotencyKey,
-          cardLast4,
-          taxInvoiceNumber,
-          zoneCode,
-          deliveryMethod,
-          JSON.stringify(shippingAddress),
-          JSON.stringify(verifiedCart.items),
-          verifiedCart.subtotal_ils,
-          verifiedCart.discount_code,
-          verifiedCart.discount_amount_ils,
-          verifiedCart.shipping_cost_ils,
-          verifiedCart.vat_included_ils,
-          verifiedCart.total_ils,
-          trackingNumber,
-          deliveryMethod === 'express'
-            ? 'Dinu Express Courier (Same/Next Day)'
-            : deliveryMethod === 'locker'
-            ? 'Boxit / Cheetah Locker Network'
-            : 'HFD Home Courier Israel',
-          JSON.stringify(trackingHistory),
-          now,
-          now
-        );
-
-        if (body.save_address) {
-          db.prepare(`
-            INSERT INTO customer_addresses (id, user_id, label, recipient_name, phone, city, zone_code, street_address, apartment_floor, entrance_code, postal_code, delivery_notes, is_default, created_at)
-            VALUES (?, ?, 'Saved at Checkout', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-          `).run(
-            crypto.randomUUID(),
-            user.id,
-            shippingAddress.recipient_name,
-            shippingAddress.phone,
-            shippingAddress.city,
-            zoneCode,
-            shippingAddress.street_address,
-            shippingAddress.apartment_floor,
-            shippingAddress.entrance_code,
-            shippingAddress.postal_code,
-            shippingAddress.delivery_notes,
-            now
-          );
-        }
-
-        db.prepare('DELETE FROM cart_items WHERE cart_id = ?').run(verifiedCart.cart_id);
-        db.prepare('UPDATE carts SET discount_code = NULL, updated_at = ? WHERE id = ?').run(now, verifiedCart.cart_id);
-
-        db.exec('COMMIT;');
+        savedResult = await saveOrderToSupabaseAndLocal({
+          orderRecord: {
+            id: orderId,
+            order_number: orderNumber,
+            user_id: user.id,
+            customer_email: user.email,
+            customer_name: shippingAddress.recipient_name || user.full_name,
+            customer_phone: shippingAddress.phone || user.phone || '',
+            status: 'confirmed',
+            payment_status: testMode ? 'test_paid' : 'captured',
+            payment_method: paymentMethod,
+            installments,
+            transaction_ref: transactionRef,
+            idempotency_key: idempotencyKey,
+            card_last4: cardLast4,
+            tax_invoice_number: taxInvoiceNumber,
+            zone_code: zoneCode,
+            delivery_method: deliveryMethod,
+            shipping_address: shippingAddress,
+            subtotal_ils: verifiedCart.subtotal_ils,
+            discount_code: verifiedCart.discount_code,
+            discount_amount_ils: verifiedCart.discount_amount_ils,
+            shipping_cost_ils: verifiedCart.shipping_cost_ils,
+            vat_included_ils: verifiedCart.vat_included_ils,
+            total_ils: verifiedCart.total_ils,
+            tracking_number: trackingNumber,
+            carrier_name: carrierName,
+            tracking_history: trackingHistory,
+            is_test_order: testMode,
+            created_at: now
+          },
+          cartItems: verifiedCart.items,
+          saveAddress: Boolean(body.save_address),
+          cartId: verifiedCart.cart_id
+        });
       } catch (err) {
-        db.exec('ROLLBACK;');
         return sendJson(res, 400, { error: err.message || 'Could not complete order.' });
       }
 
-      // Deduct stock in Supabase if server-side service role key is configured
-      await deductSupabaseStockAfterOrder(verifiedCart.items).catch((e) => {
-        console.warn('[Checkout Stock Sync Notice]:', e.message);
+      // CRITICAL: Test orders must NEVER reduce actual production inventory or trigger real fulfilment
+      if (!testMode) {
+        await deductSupabaseStockAfterOrder(verifiedCart.items).catch((e) => {
+          console.warn('[Checkout Stock Sync Notice]:', e.message);
+        });
+      }
+
+      // Send order notification email ONLY AFTER order has been saved
+      let emailResult = {
+        sent: false,
+        delivery_mode: 'failed',
+        recipient: '',
+        subject: '',
+        error: ''
+      };
+      try {
+        emailResult = await sendOrderNotificationEmail({
+          ...savedResult.order,
+          items: verifiedCart.items
+        });
+      } catch (emailErr) {
+        console.warn('[Order Email Error]:', emailErr.message);
+        emailResult.error = emailErr.message;
+      }
+
+      await markOrderEmailDispatched(orderId, {
+        sent: Boolean(emailResult.sent),
+        recipient: emailResult.recipient,
+        subject: emailResult.subject,
+        deliveryMode: emailResult.delivery_mode
       });
 
-      const createdOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+      const createdOrder = formatSqliteOrderRow(db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
       const freshCart = getHydratedCart({ userId: user.id, sessionToken, productMap: liveProductMap });
 
+      const confirmationMessage = testMode
+        ? `TEST ORDER ${orderNumber} confirmed! Notification email (${emailResult.subject}) routed to ${emailResult.recipient}. No real card was charged and production stock was not modified.`
+        : `Order ${orderNumber} confirmed! Confirmation email and Israeli Tax Invoice (${taxInvoiceNumber}) sent to ${emailResult.recipient || user.email}.`;
+
       return sendJson(res, 201, {
-        message: `Order ${orderNumber} confirmed! Confirmation email and Israeli Tax Invoice (${taxInvoiceNumber}) sent to ${user.email}.`,
-        order: {
-          ...createdOrder,
-          shipping_address: JSON.parse(createdOrder.shipping_address_json || '{}'),
-          items: JSON.parse(createdOrder.items_json || '[]'),
-          tracking_history: JSON.parse(createdOrder.tracking_history_json || '[]')
+        message: confirmationMessage,
+        order: createdOrder,
+        email_notification: {
+          sent: Boolean(emailResult.sent),
+          recipient: emailResult.recipient,
+          subject: emailResult.subject,
+          delivery_mode: emailResult.delivery_mode,
+          preview_path: emailResult.email_preview_path || ''
         },
+        supabase_synced: Boolean(savedResult.supabaseSynced),
         cart: freshCart
       });
     }
@@ -1428,7 +1467,7 @@ const server = http.createServer(async (req, res) => {
         }
         const barcode = sanitizeText(parsedUrl.searchParams.get('barcode') || '', 40);
 
-        // STEP 1 (MANDATORY): Check Supabase `"Product lists"` for an existing duplicate barcode
+        // STEP 1 (MANDATORY): Check Supabase `products` for an existing duplicate barcode
         // BEFORE performing ANY external barcode lookup, AI request, or web search.
         try {
           const existingDuplicate = await findDuplicateSupabaseProductByBarcode(barcode);
@@ -1509,7 +1548,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       }
 
-      // Admin Dynamic Prefix Barcode Search against Supabase `"Product lists"` (RBAC Protected)
+      // Admin Dynamic Prefix Barcode Search against Supabase `products` (RBAC Protected)
       if (pathname === '/api/admin/products/search-barcode' && method === 'GET') {
         const rl = checkRateLimit(`${clientIp}:admin-barcode-search`, 120, 60000);
         if (!rl.allowed) {
@@ -1552,7 +1591,7 @@ const server = http.createServer(async (req, res) => {
 
         try {
           const created = await adminCreateSupabaseProduct(body);
-          logAdminAction(user.email, 'CREATE_SUPABASE_PRODUCT', 'Product lists', created.id, `Created ${created.title}`);
+          logAdminAction(user.email, 'CREATE_SUPABASE_PRODUCT', 'products', created.id, `Created ${created.title}`);
           return sendJson(res, 201, { message: `Product "${created.title}" saved to Supabase.`, product: created });
         } catch (err) {
           const errPayload = { error: err.message };
@@ -1572,7 +1611,7 @@ const server = http.createServer(async (req, res) => {
             ...body,
             image_data_url: body.image_data_url ? '[uploaded-image-data-url]' : undefined
           };
-          logAdminAction(user.email, 'UPDATE_SUPABASE_PRODUCT', 'Product lists', prodId, JSON.stringify(auditSummary));
+          logAdminAction(user.email, 'UPDATE_SUPABASE_PRODUCT', 'products', prodId, JSON.stringify(auditSummary));
           return sendJson(res, 200, { message: 'Product updated successfully.', product: updated });
         } catch (err) {
           const errPayload = { error: err.message };
@@ -1587,7 +1626,7 @@ const server = http.createServer(async (req, res) => {
         const prodId = pathname.replace('/api/admin/products/', '');
         try {
           await adminDeleteSupabaseProduct(prodId);
-          logAdminAction(user.email, 'DELETE_SUPABASE_PRODUCT', 'Product lists', prodId, 'Deleted product');
+          logAdminAction(user.email, 'DELETE_SUPABASE_PRODUCT', 'products', prodId, 'Deleted product');
           return sendJson(res, 200, { message: 'Product removed from Supabase.' });
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
@@ -1734,7 +1773,7 @@ if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`===================================================================`);
     console.log(`  DINU MARKET E-Commerce Server listening on http://localhost:${PORT}`);
-    console.log(`  Catalogue Source:    Supabase ("Product lists" + "Product Images")`);
+    console.log(`  Catalogue Source:    Supabase ("products" + "Product Images")`);
     console.log(`  Admin Demo Login:    admin@dinumarket.co.il / AdminDinu2026!`);
     console.log(`  Customer Demo Login: customer@dinumarket.co.il / Customer2026!`);
     console.log(`===================================================================`);

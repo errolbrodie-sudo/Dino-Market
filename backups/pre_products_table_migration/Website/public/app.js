@@ -1,0 +1,7107 @@
+/**
+ * DINU MARKET: Full-Stack Client Application
+ * Implements Navigation (8 Departments, 41 Subcategories, 4 Regions, Excluding Mighty Rewards),
+ * Multi-Language Selector (English, Hebrew, Indian/Hindi, Thai, Sri Lankan/Sinhala, Philippine/Filipino),
+ * Predictive Search, Faceted Catalog, PDP with Front/Back Photo Gallery, Persistent & Merged Basket,
+ * 9-Step Checkout, Customer Account Portal, and 15-Module Administration Dashboard.
+ */
+
+const state = {
+  lang: 'en',
+  langSwitchSeq: 0,
+  activePdpProductId: null,
+  activePolicyModalType: null,
+  activeAuthModalMode: null,
+  userExplicitLang: false,
+  currentView: 'storefront',
+  navigation: [],
+  regions: [],
+  shippingZones: [],
+  paymentConfig: {},
+  user: null,
+  wishlist: JSON.parse(localStorage.getItem('dinu_wishlist') || '[]'),
+  newsletterSubscribers: JSON.parse(localStorage.getItem('dinu_newsletter') || '[{"email":"subscriber@example.co.il","subscribed_at":"2026-11-11T09:00:00Z","explicit_consent":true}]'),
+  promotionalOffers: JSON.parse(localStorage.getItem('dinu_promo_offers') || '[]'),
+  cart: JSON.parse(localStorage.getItem('dinu_cart_fallback') || '{"items":[],"item_count":0,"subtotal_ils":0,"discounted_subtotal_ils":0,"discount_amount_ils":0,"shipping_cost_ils":25,"vat_included_ils":0,"total_ils":0,"zone_name":"Gush Dan & Tel Aviv Metro"}'),
+  products: [],
+  regionProducts: [],
+  allProducts: [],
+  vendors: [],
+  isLoadingProducts: false,
+  isLoadingRegionProducts: false,
+  catalogueError: null,
+  rlsBlockingAnonRead: false,
+  shopPage: 1,
+  shopHasMore: false,
+  shopTotal: 0,
+  regionPage: 1,
+  regionHasMore: false,
+  regionTotal: 0,
+  realtimeChannel: null,
+  realtimeDebounceTimer: null,
+  lastVisibilityRefreshAt: 0,
+  activeRegionPage: null,
+  activeRegionalPage: 'philippines',
+  regionalPageLimit: 24,
+  regionPageFilters: {
+    region: 'philippines',
+    category: '',
+    subcategory: '',
+    vendor: '',
+    size: '',
+    dietary: '',
+    maxPrice: 99999,
+    sort: 'featured'
+  },
+  filters: {
+    category: '',
+    subcategory: '',
+    region: '',
+    tripBox: false,
+    size: '',
+    q: '',
+    vendor: '',
+    dietary: '',
+    inStock: false,
+    onSale: false,
+    authenticOnly: false,
+    maxPrice: 99999,
+    sort: 'featured'
+  },
+  checkout: {
+    is_guest: false,
+    first_name: '',
+    last_name: '',
+    email: '',
+    recipient_name: '',
+    phone: '',
+    country: 'Israel',
+    zone_code: 'IL-Z1',
+    city: 'Tel Aviv-Yafo',
+    street_address: '',
+    building_number: '',
+    apartment_floor: '',
+    entrance_code: '',
+    postal_code: '',
+    delivery_notes: '',
+    delivery_method: 'standard',
+    payment_method: 'credit_card',
+    installments: 1,
+    cardholder_name: '',
+    card_last4: '',
+    card_expiry: '',
+    card_cvv: '',
+    pending_idempotency_key: '',
+    submitting: false,
+    simulate_decline: false,
+    save_address: true,
+    last_confirmed_order: null
+  },
+  testMode: {
+    enabled: false,
+    payment_provider_mode: 'live',
+    order_email_override: '',
+    default_payment: null
+  },
+  accountData: {
+    addresses: [],
+    orders: JSON.parse(localStorage.getItem('dinu_orders_fallback') || '[]')
+  },
+  adminData: null,
+  adminRowDrafts: {}, // { [productId]: { price_ils, cost_ils, stock_quantity } }
+  adminRowSaving: {}, // { [productId]: boolean }
+  adminRowErrors: {}, // { [productId]: string }
+  adminBarcodeSearchOpen: false,
+  adminBarcodeSearchQuery: '',
+  adminBarcodeSearchResults: [],
+  adminBarcodeSearchLoading: false,
+  adminBarcodeSearchError: '',
+  adminBarcodeSearchHasMore: false,
+  adminBarcodeSearchDropdownOpen: false,
+  adminBarcodeSearchActiveIdx: -1,
+  adminBarcodeSearchSeq: 0,
+  adminBarcodeSearchTimer: null,
+  adminBarcodeFilter: null, // null | { id: string, barcode: string, product: object }
+  adminCatalogueScrollTop: 0,
+  adminResetCatalogueScroll: false,
+  adminAddProductOpen: false,
+  adminProductFormMode: null, // null | 'add' | 'edit'
+  adminSelectedProductId: null,
+  adminEditingProductId: null,
+  adminProductSnapshot: null,
+  adminEditReturnScrollY: 0,
+  adminNewProduct: {
+    barcode: '',
+    barcodeVerified: false,
+    verifying: false,
+    loading: false,
+    product_name: '',
+    category: '',
+    country_of_origin: '',
+    barcode_country: '',
+    countrySelectMode: '',
+    worldCountryQuery: '',
+    supplier: '',
+    price: '0.00',
+    cost: '0.00',
+    items_in_stock: '0',
+    volume_weight: '',
+    image_link: '',
+    existing_image_url: '',
+    image_data_url: '',
+    image_file_name: '',
+    remove_image: false,
+    ingredients: '',
+    sources: [],
+    unverified_fields: [],
+    ai_notice: '',
+    error_message: '',
+    saving: false
+  }
+};
+
+const WORLD_COUNTRIES = [
+  'Afghanistan','Albania','Algeria','Andorra','Angola','Antigua and Barbuda','Argentina','Armenia','Australia','Austria','Azerbaijan',
+  'Bahamas','Bahrain','Bangladesh','Barbados','Belarus','Belgium','Belize','Benin','Bhutan','Bolivia','Bosnia and Herzegovina','Botswana','Brazil','Brunei','Bulgaria','Burkina Faso','Burundi',
+  'Cabo Verde','Cambodia','Cameroon','Canada','Central African Republic','Chad','Chile','China','Colombia','Comoros','Congo','Costa Rica','Croatia','Cuba','Cyprus','Czechia',
+  'Denmark','Djibouti','Dominica','Dominican Republic',
+  'Ecuador','Egypt','El Salvador','Equatorial Guinea','Eritrea','Estonia','Eswatini','Ethiopia',
+  'Fiji','Finland','France',
+  'Gabon','Gambia','Georgia','Germany','Ghana','Greece','Grenada','Guatemala','Guinea','Guinea-Bissau','Guyana',
+  'Haiti','Honduras','Hong Kong','Hungary',
+  'Iceland','India','Indonesia','Iran','Iraq','Ireland','Israel','Italy',
+  'Jamaica','Japan','Jordan',
+  'Kazakhstan','Kenya','Kiribati','Kuwait','Kyrgyzstan',
+  'Laos','Latvia','Lebanon','Lesotho','Liberia','Libya','Liechtenstein','Lithuania','Luxembourg',
+  'Madagascar','Malawi','Malaysia','Maldives','Mali','Malta','Marshall Islands','Mauritania','Mauritius','Mexico','Micronesia','Moldova','Monaco','Mongolia','Montenegro','Morocco','Mozambique','Myanmar',
+  'Namibia','Nauru','Nepal','Netherlands','New Zealand','Nicaragua','Niger','Nigeria','North Korea','North Macedonia','Norway',
+  'Oman',
+  'Pakistan','Palau','Palestine','Panama','Papua New Guinea','Paraguay','Peru','Philippines','Poland','Portugal',
+  'Qatar',
+  'Romania','Russia','Rwanda',
+  'Saint Kitts and Nevis','Saint Lucia','Saint Vincent and the Grenadines','Samoa','San Marino','Sao Tome and Principe','Saudi Arabia','Senegal','Serbia','Seychelles','Sierra Leone','Singapore','Slovakia','Slovenia','Solomon Islands','Somalia','South Africa','South Korea','South Sudan','Spain','Sri Lanka','Sudan','Suriname','Sweden','Switzerland','Syria',
+  'Taiwan','Tajikistan','Tanzania','Thailand','Timor-Leste','Togo','Tonga','Trinidad and Tobago','Tunisia','Turkey','Turkmenistan','Tuvalu',
+  'Uganda','Ukraine','United Arab Emirates','United Kingdom','United States','Uruguay','Uzbekistan',
+  'Vanuatu','Vatican City','Venezuela','Vietnam',
+  'Yemen','Zambia','Zimbabwe'
+];
+
+const FOUR_REGION_COUNTRIES = ['India', 'Thailand', 'Sri Lanka', 'Philippines'];
+
+function getCookie(name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = document.cookie.match(new RegExp('(?:^|;\\s*)' + escaped + '=([^;]*)'));
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+function setCookie(name, value, days = 365) {
+  const maxAge = Math.max(0, Math.floor(days * 86400));
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax`;
+}
+
+const KITCHEN_ORDER = ['philippines', 'thailand', 'india', 'sri-lanka'];
+
+const KITCHEN_PATH_TO_SLUG = {
+  '/ph': 'philippines',
+  '/th': 'thailand',
+  '/in': 'india',
+  '/lk': 'sri-lanka'
+};
+
+const KITCHEN_SLUG_TO_PATH = {
+  philippines: '/ph',
+  thailand: '/th',
+  india: '/in',
+  'sri-lanka': '/lk'
+};
+
+const REGION_FLAG_URLS = {
+  philippines: 'images/flags/philippines.png',
+  thailand: 'images/flags/thailand.png',
+  india: 'images/flags/india.svg',
+  'sri-lanka': 'images/flags/sri-lanka.png'
+};
+
+const WHATSAPP_GREETINGS = {
+  philippines: 'Kumusta Dinu, gusto ko pong umorder sa Filipino store:',
+  tl: 'Kumusta Dinu, gusto ko pong umorder sa Filipino store:',
+  thailand: 'สวัสดี Dinu ฉันต้องการสั่งซื้อสินค้าไทย:',
+  th: 'สวัสดี Dinu ฉันต้องการสั่งซื้อสินค้าไทย:',
+  india: 'नमस्ते Dinu, मैं भारतीय ग्रोसरी ऑर्डर करना चाहता/चाहती हूँ:',
+  hi: 'नमस्ते Dinu, मैं भारतीय ग्रोसरी ऑर्डर करना चाहता/चाहती हूँ:',
+  'sri-lanka': 'ආයුබෝවන් Dinu, මට ශ්‍රී ලාංකික භාණ්ඩ ඇණවුම් කිරීමට අවශ්‍යයි:',
+  si: 'ආයුබෝවන් Dinu, මට ශ්‍රී ලාංකික භාණ්ඩ ඇණවුම් කිරීමට අවශ්‍යයි:',
+  he: 'היי דינו, אשמח להזמין משלוח:',
+  en: "Hi Dinu, I'd like to order:"
+};
+
+function getSupportDetails() {
+  const cfg = state.paymentConfig || {};
+  const zone0 = (state.shippingZones && state.shippingZones[0]) || {};
+  const freeZone = (state.shippingZones || []).find((z) => Number(z.free_threshold_ils) > 0) || zone0;
+  return {
+    cutoff: cfg.order_cutoff_time || '14:00',
+    freeThreshold: Number(freeZone.free_threshold_ils || cfg.free_delivery_threshold_ils || 250),
+    email: cfg.support_email || 'support@dinumarket.co.il',
+    phoneDisplay: cfg.support_phone || '054-812-4900',
+    whatsappE164: String(cfg.whatsapp_e164 || '972548124900').replace(/\D/g, '') || '972548124900'
+  };
+}
+
+function getWhatsAppUrl(contextKey, customText) {
+  const { whatsappE164 } = getSupportDetails();
+  const key = contextKey || (state.currentView === 'region' && state.activeRegionPage ? state.activeRegionPage : state.lang) || 'en';
+  const greeting = customText || WHATSAPP_GREETINGS[key] || WHATSAPP_GREETINGS[state.lang] || WHATSAPP_GREETINGS.en;
+  return `https://wa.me/${whatsappE164}?text=${encodeURIComponent(greeting)}`;
+}
+
+const KITCHEN_STOREFRONTS = {
+  philippines: {
+    slug: 'philippines',
+    path: '/ph',
+    name: 'Philippines',
+    nativeName: 'Pilipinas',
+    lang: 'tl',
+    langButtonLabel: 'Filipino',
+    tintClass: 'kitchen-ph',
+    badgeTintClass: 'tint-philippines',
+    softBg: 'var(--dm-ph-soft)',
+    tintColor: 'var(--dm-ph)',
+    cardHeadline: 'Lasang bahay, dito sa Israel.',
+    cardSubcopy: 'Your Sunday sinigang, Lucky Me pancit canton & Silver Swan sawsawan — delivered Friday.',
+    cardCta: 'Mamili sa Filipino store →',
+    heroBadge: 'TINDAHAN NG PINOY · PHILIPPINES',
+    heroTitle: {
+      tl: 'Lasang bahay, dito sa Israel.',
+      en: 'Taste of home, right here in Israel.',
+      he: 'הטעם של הבית בפיליפינים, אצלכם מחר בדלת.'
+    },
+    heroSubcopy: {
+      tl: 'Pang-Sunday sinigang, Lucky Me pancit canton, Silver Swan toyo at paboritong merienda — nasa bodega na sa Israel at ihahatid bukas.',
+      en: 'Your Sunday sinigang, Lucky Me pancit canton, Silver Swan sawsawan and day-off merienda — stocked in Israel and at your door tomorrow.',
+      he: 'כל המוצרים האהובים מהמטבח הפיליפיני — Silver Swan, Lucky Me, חטיפי מריינדה ומרכיבים לסיניגנג במשלוח מהיר לכל הארץ.'
+    },
+    shopBtnLabel: {
+      tl: 'Mamili ngayon',
+      en: 'Shop now',
+      he: 'לקנייה בחנות'
+    },
+    whatsappBtnLabel: {
+      tl: 'Umorder sa WhatsApp',
+      en: 'Order on WhatsApp',
+      he: 'הזמנה בוואטסאפ'
+    },
+    packshots: [],
+    aislesHeading: {
+      tl: 'Mamili ayon sa pasilyo',
+      en: 'Shop the Filipino aisles',
+      he: 'קנייה לפי מחלקות המטבח הפיליפיני'
+    },
+    aisles: [
+      { id: 'pancit', name: 'Pancit & noodles', brands: 'Lucky Me, Payless, bihon & canton', categories: ['instant-foods', 'pantry'] },
+      { id: 'sawsawan', name: 'Sawsawan', brands: 'Silver Swan, Datu Puti, Mang Tomas, UFC', categories: ['sauce-seasoning'] },
+      { id: 'merienda', name: 'Merienda', brands: 'SkyFlakes, Boy Bawang, Regent, Oishi', categories: ['snacks'] },
+      { id: 'ube', name: 'Ube & matamis', brands: 'Ube halaya, halo-halo jars & polvoron', categories: ['sweets'] },
+      { id: 'delata', name: 'De lata & bigas', brands: 'Century Tuna, Argentina, jasmine rice', categories: ['canned-jarred-goods', 'pantry'] },
+      { id: 'sinigang', name: 'Sinigang kit', brands: 'Knorr sampalok, gabi mix & patis', categories: ['sauce-seasoning', 'instant-foods'] }
+    ],
+    favouritesHeading: {
+      tl: 'Mga paborito sa kusina',
+      en: 'Filipino kitchen favourites',
+      he: 'הנמכרים ביותר מהפיליפינים'
+    },
+    giftBand: {
+      eyebrow: 'PADALA CARE PACKAGE · ISRAEL DELIVERY',
+      title: 'Padala box',
+      copy: 'Send a day-off care box packed with Silver Swan, Lucky Me, Boy Bawang and a handwritten note to a friend anywhere in Israel.',
+      cta: 'Send a Padala box →',
+      whatsappText: 'Kumusta Dinu, gusto ko pong magpadala ng Padala gift box sa kaibigan ko sa Israel:'
+    }
+  },
+  thailand: {
+    slug: 'thailand',
+    path: '/th',
+    name: 'Thailand',
+    nativeName: 'ประเทศไทย',
+    lang: 'th',
+    langButtonLabel: 'ไทย',
+    tintClass: 'kitchen-th',
+    badgeTintClass: 'tint-thailand',
+    softBg: 'var(--dm-th-soft)',
+    tintColor: 'var(--dm-th)',
+    cardHeadline: 'รสชาติบ้านเรา ส่งถึงอิสราเอล',
+    cardSubcopy: 'Mama tom yum, Mae Ploy curry pastes, Chaokoh coconut milk & Thai Hom Mali rice.',
+    cardCta: 'เข้าสู่ร้านของชำไทย →',
+    heroBadge: 'ครัวไทยในอิสราเอล · THAILAND',
+    heroTitle: {
+      th: 'รสชาติบ้านเรา ส่งถึงอิสราเอล',
+      en: "Our home's taste, delivered across Israel.",
+      he: 'הטעם האמיתי של תאילנד, מחר אצלכם בדלת.'
+    },
+    heroSubcopy: {
+      th: 'มาม่าต้มยำกุ้ง พริกแกงแม่พลอย กะทิชาวเกาะ น้ำปลาแท้ และข้าวหอมมะลิ พร้อมส่งจากคลังในอิสราเอลถึงหน้าบ้านพรุ่งนี้',
+      en: 'Mama tom yum noodles, Mae Ploy curry pastes, Chaokoh coconut milk and Hom Mali jasmine rice — ready in our Israel warehouse for tomorrow.',
+      he: 'אטריות Mama, משחות קארי Mae Ploy, חלב קוקוס, רוטב דגים ואורז יסמין תאילנדי — במלאי בישראל למשלוח מהיר.'
+    },
+    shopBtnLabel: {
+      th: 'ช้อปสินค้าเลย',
+      en: 'Shop now',
+      he: 'לקנייה בחנות'
+    },
+    whatsappBtnLabel: {
+      th: 'สั่งทาง WhatsApp',
+      en: 'Order on WhatsApp',
+      he: 'הזמנה בוואטסאפ'
+    },
+    packshots: [],
+    aislesHeading: {
+      th: 'เลือกช้อปตามมุมโปรดคนไทย',
+      en: 'Shop the Thai kitchen aisles',
+      he: 'קנייה לפי מחלקות המטבח התאילנדי'
+    },
+    aisles: [
+      { id: 'mama', name: 'Mama & sen lek', brands: 'Mama tom yum, WaiWai, rice stick & glass noodles', categories: ['instant-foods', 'pantry'] },
+      { id: 'gaeng', name: 'Khrueang gaeng & kati', brands: 'Mae Ploy, Lobo, Chaokoh & Aroy-D coconut', categories: ['sauce-seasoning', 'canned-jarred-goods'] },
+      { id: 'nampla', name: 'Nam pla & wok sauces', brands: 'Squid Brand, Healthy Boy, Golden Mountain, Pantai', categories: ['sauce-seasoning'] },
+      { id: 'somtam', name: 'Som tam pantry', brands: 'Palm sugar, tamarind paste, roasted chili & lime', categories: ['pantry', 'sauce-seasoning'] },
+      { id: 'hommali', name: 'Khao hom mali', brands: 'Thai Hom Mali jasmine rice & glutinous sticky rice', categories: ['pantry'] },
+      { id: 'chatramue', name: 'Khanom & Cha Thai', brands: 'ChaTraMue Thai tea, Tao Kae Noi & Koh-Kae', categories: ['drinks', 'snacks'] }
+    ],
+    favouritesHeading: {
+      th: 'สินค้ายอดฮิตประจำครัวไทย',
+      en: 'Thai kitchen favourites',
+      he: 'המועדפים מהמטבח התאילנדי'
+    },
+    giftBand: {
+      eyebrow: 'THAI CARE PACKAGE · ISRAEL DELIVERY',
+      title: 'Klong Khong Fak (Thai Care Box)',
+      copy: 'Send a comfort box of Mama noodles, ChaTraMue Thai tea and crunchy snacks with a note to friends anywhere in Israel.',
+      cta: 'Send a Thai box →',
+      whatsappText: 'สวัสดี Dinu ฉันต้องการส่งกล่องของฝากไทยให้เพื่อนในอิสราเอล:'
+    }
+  },
+  india: {
+    slug: 'india',
+    path: '/in',
+    name: 'India',
+    nativeName: 'भारत',
+    lang: 'hi',
+    langButtonLabel: 'हिन्दी',
+    tintClass: 'kitchen-in',
+    badgeTintClass: 'tint-india',
+    softBg: 'var(--dm-in-soft)',
+    tintColor: 'var(--dm-in)',
+    cardHeadline: 'घर का स्वाद, अब इज़राइल में।',
+    cardSubcopy: "Evening chai with Haldiram's Gorus & Rusky, Lal Qilla 5kg basmati, Gulab Jamun & natural gur.",
+    cardCta: 'भारतीय स्टोर देखें →',
+    heroBadge: 'भारतीय रसोई · INDIA',
+    heroTitle: {
+      hi: 'घर का स्वाद, अब इज़राइल में।',
+      en: 'Taste of home, now in Israel.',
+      he: 'הטעם של הודו, אצלכם בבית כבר מחר.'
+    },
+    heroSubcopy: {
+      hi: 'शाम की चाय के लिए हल्दीराम बिस्किट और रस्क, लाल किला बासमती चावल, गुलाब जामुन और शुद्ध गुड़ — इज़राइल में कल आपके दरवाज़े पर।',
+      en: "Evening chai with Haldiram's Gorus & Rusky atta toast, Lal Qilla 5kg sella basmati, Gulab Jamun and unrefined gur — at your door tomorrow.",
+      he: 'ביסקוויטים וחטיפי Haldiram’s לצ׳אי של אחר הצהריים, אורז בסמטי Lal Qilla 5 ק״ג, גולאב ג׳אמון וג׳אגרי טבעי במשלוח מהיר.'
+    },
+    shopBtnLabel: {
+      hi: 'अभी खरीदें',
+      en: 'Shop now',
+      he: 'לקנייה בחנות'
+    },
+    whatsappBtnLabel: {
+      hi: 'WhatsApp पर ऑर्डर करें',
+      en: 'Order on WhatsApp',
+      he: 'הזמנה בוואטסאפ'
+    },
+    packshots: [],
+    aislesHeading: {
+      hi: 'अपनी पसंद की गली चुनें',
+      en: 'Shop the Indian kitchen aisles',
+      he: 'קנייה לפי מחלקות המטבח ההודי'
+    },
+    aisles: [
+      { id: 'namkeen', name: 'Chai-time & namkeen', brands: "Haldiram's Gorus, Rusky atta toast, Parle-G & bhujia", categories: ['snacks', 'sweets'] },
+      { id: 'mithai', name: 'Mithai & gur', brands: "Haldiram's Gulab Jamun, soan papdi & Flavorz jaggery", categories: ['canned-jarred-goods', 'pantry', 'sweets'] },
+      { id: 'basmati', name: 'Basmati, atta & dal', brands: 'Lal Qilla 5kg sella, chakki atta, toor & chana dal', categories: ['pantry'] },
+      { id: 'masala', name: 'Masala & tadka', brands: 'MDH, Everest, whole garam masala, jeera & hing', categories: ['sauce-seasoning'] },
+      { id: 'achaar', name: 'Achaar, chutney & papad', brands: "Mother's Recipe mango pickle, Lijjat papad & ghee", categories: ['canned-jarred-goods', 'sauce-seasoning'] },
+      { id: 'chai', name: 'Masala chai & sharbat', brands: 'Wagh Bakri, Taj Mahal, Rooh Afza & cardamom tea', categories: ['drinks'] }
+    ],
+    favouritesHeading: {
+      hi: 'भारतीय रसोई की पहली पसंद',
+      en: 'Indian kitchen favourites',
+      he: 'הנמכרים ביותר מהודו'
+    },
+    giftBand: {
+      eyebrow: 'MITHAI & CHAI CARE BOX · ISRAEL DELIVERY',
+      title: 'Mithai & Chai Gift Box',
+      copy: "Send Haldiram's Gulab Jamun, crunchy Gorus cookies and natural jaggery cubes with a personal note anywhere in Israel.",
+      cta: 'Send a Mithai box →',
+      whatsappText: 'नमस्ते Dinu, मैं अपने दोस्त के लिए इज़राइल में मिठाई गिफ्ट बॉक्स भेजना चाहता/चाहती हूँ:'
+    }
+  },
+  'sri-lanka': {
+    slug: 'sri-lanka',
+    path: '/lk',
+    name: 'Sri Lanka',
+    nativeName: 'ශ්‍රී ලංකාව',
+    lang: 'si',
+    langButtonLabel: 'සිංහල',
+    tintClass: 'kitchen-lk',
+    badgeTintClass: 'tint-sri-lanka',
+    softBg: 'var(--dm-lk-soft)',
+    tintColor: 'var(--dm-lk)',
+    cardHeadline: 'ගෙදර රසය, ඊශ්‍රායලයේදී.',
+    cardSubcopy: 'Sunday rice & curry with Maliban biscuits, Ceylon kahata tea, katta sambol & roasted thuna paha.',
+    cardCta: 'ශ්‍රී ලාංකික කඩේට →',
+    heroBadge: 'අපේ ලංකා කඩේ · SRI LANKA',
+    heroTitle: {
+      si: 'ගෙදර රසය, ඊශ්‍රායලයේදී.',
+      en: 'Taste of home, here in Israel.',
+      he: 'הטעם של סרי לנקה, אצלכם בדלת מחר.'
+    },
+    heroSubcopy: {
+      si: 'ඉරිදා බත් සහ ව්‍යංජන සඳහා Maliban බිස්කට්, සිලෝන් තේ, කට්ට සම්බෝල, බැදපු තුනපහ සහ කීරි සම්බා — හෙටම ඔබේ නිවසට.',
+      en: 'Your Sunday rice and curry table — Maliban Lemon Puff, Ceylon kahata tea, katta sambol and roasted curry powder delivered tomorrow.',
+      he: 'תה ציילון אמיתי, ביסקוויטים של Maliban, סמבול, תבליני קארי קלויים וחלב קוקוס מסרי לנקה במשלוח לכל רחבי ישראל.'
+    },
+    shopBtnLabel: {
+      si: 'දැන් මිලදී ගන්න',
+      en: 'Shop now',
+      he: 'לקנייה בחנות'
+    },
+    whatsappBtnLabel: {
+      si: 'WhatsApp මගින් ඇණවුම් කරන්න',
+      en: 'Order on WhatsApp',
+      he: 'הזמנה בוואטסאפ'
+    },
+    packshots: [],
+    aislesHeading: {
+      si: 'අපේ කඩේ අංශ අනුව තෝරන්න',
+      en: 'Shop the Sri Lankan aisles',
+      he: 'קנייה לפי מחלקות המטבח הסרי לנקי'
+    },
+    aisles: [
+      { id: 'shorteats', name: 'Biscuits & short-eats', brands: 'Maliban Lemon Puff, Munchee Cream Cracker & murukku', categories: ['snacks', 'sweets'] },
+      { id: 'samba', name: 'Samba haal & hoppers', brands: 'Keeri Samba, red raw rice, string hopper & appa flour', categories: ['pantry'] },
+      { id: 'thunapaha', name: 'Thuna paha & badapu', brands: 'McCurrie, Wijaya roasted curry powder, goraka & pandan', categories: ['sauce-seasoning'] },
+      { id: 'sambol', name: 'Sambol & moju jars', brands: 'MD katta sambol, seeni sambol, brinjal moju & Maldive fish', categories: ['canned-jarred-goods', 'sauce-seasoning'] },
+      { id: 'polkiri', name: 'Pol kiri & kithul', brands: 'Maggi coconut milk powder, kithul treacle & hakuru', categories: ['pantry', 'sweets'] },
+      { id: 'ceylontea', name: 'Ceylon kahata & EGB', brands: 'Dilmah, Zesta kahata, Elephant House ginger beer & Milo', categories: ['drinks'] }
+    ],
+    favouritesHeading: {
+      si: 'අපේ ජනප්‍රියම භාණ්ඩ',
+      en: 'Sri Lankan kitchen favourites',
+      he: 'המועדפים מסרי לנקה'
+    },
+    giftBand: {
+      eyebrow: 'GEDARA CARE PACKAGE · ISRAEL DELIVERY',
+      title: 'Gedara Tea-Time Box',
+      copy: 'Send Maliban biscuits, Ceylon tea and sweet jaggery treats with a personal note to a friend anywhere in Israel.',
+      cta: 'Send a Gedara box →',
+      whatsappText: 'ආයුබෝවන් Dinu, මට ඊශ්‍රායලයේ මිතුරෙකුට Gedara තෑගි පෙට්ටියක් යැවීමට අවශ්‍යයි:'
+    }
+  }
+};
+
+const I18N_DICTIONARY = {
+  en: {
+    sign_in_register: 'Sign In',
+    admin_dashboard: 'Admin',
+    basket_label: 'Basket',
+    search_placeholder: "Lucky Me, Mama, Haldiram's, Silver Swan, Maliban...",
+    search_btn: 'Search',
+    clear_all_filters: 'Clear all filters',
+    all_4_regions: 'All Products',
+    filter_authentic: 'Warehouse Photographed Items',
+    filter_in_stock: 'In Stock Only',
+    filter_on_sale: 'Special Offers',
+    filter_dept_title: 'Aisle / Category',
+    filter_subcat_title: 'Subcategory',
+    filter_dietary_title: 'Dietary',
+    filter_brand_title: 'Brand',
+    filter_max_price: 'Max Price (₪ ILS):',
+    sort_by_label: 'Sort by:',
+    all_products_heading: 'All Products',
+    add_to_basket: 'Add to Basket',
+    in_basket: 'in basket',
+    in_stock: 'In stock',
+    out_of_stock: 'Out of stock',
+    demo_customer_btn: 'Demo Customer',
+    admin_dashboard_btn: 'Admin Dashboard',
+    whatsapp_label: 'WhatsApp',
+    home_browse_all_btn: 'Browse all products',
+    home_back_in_stock_title: 'Back in stock this week',
+    home_back_in_stock_lead: 'Freshly unpacked at our Israel warehouse — grab them before Friday.',
+    home_view_full_shop_btn: 'View full shop →',
+    footer_tagline: '4 KITCHENS · DELIVERED IN ISRAEL',
+    footer_email_label: 'Email:',
+    footer_phone_label: 'Phone / SMS:',
+    footer_support_hours: '(Sun–Thu, 08:30–18:00)',
+    order_on_whatsapp: 'Order on WhatsApp',
+    footer_care_heading: 'Customer Care & Policies',
+    footer_link_about: 'About Dinu Market',
+    footer_link_contact: 'Contact & Support Hours',
+    footer_link_shipping: 'Israel Delivery Zones & Cutoffs',
+    footer_link_returns: 'Returns & Refunds Policy',
+    footer_link_privacy: 'Privacy & Cookie Policy',
+    footer_link_terms: 'Terms & Conditions',
+    footer_vat_heading: 'VAT, Dietary & Payments',
+    footer_vat_copy: 'All prices are displayed in Israeli New Shekels (₪ ILS) and include 18% Israeli VAT (כולל מע״מ). Browse authentic groceries from four home kitchens.',
+    footer_payments_copy: 'Accepted payments: Visa · Mastercard · American Express · Isracard · Bit · Apple Pay · Google Pay',
+    footer_copyright: '© 2026 Dinu Market Israel Ltd. Domestic delivery across Israel only.',
+    footer_pci_note: 'All prices in ₪ ILS include 18% VAT · PCI-DSS Level 1 tokenized checkout',
+    all_categories_pill: 'All',
+    all_products_btn: 'All Products',
+    categories: {
+      'shop-by-region': 'Shop by Kitchen',
+      sweets: 'Sweets',
+      snacks: 'Snacks',
+      pantry: 'Pantry',
+      drinks: 'Drinks',
+      'canned-jarred-goods': 'Canned & Jarred Goods',
+      'sauce-seasoning': 'Sauce & Seasoning',
+      'instant-foods': 'Instant Foods'
+    },
+    regions: {
+      philippines: 'Philippines',
+      thailand: 'Thailand',
+      india: 'India',
+      'sri-lanka': 'Sri Lanka'
+    }
+  },
+  he: {
+    sign_in_register: 'התחברות',
+    admin_dashboard: 'ניהול',
+    basket_label: 'סל',
+    search_placeholder: 'חיפוש Lucky Me, Mama, Haldiram’s, Silver Swan, Maliban...',
+    search_btn: 'חיפוש',
+    clear_all_filters: 'נקה מסננים',
+    all_4_regions: 'כל 4 המטבחים',
+    filter_authentic: 'מוצרים במלאי מצולם',
+    filter_in_stock: 'במלאי בלבד',
+    filter_on_sale: 'במבצע',
+    filter_dept_title: 'מחלקה',
+    filter_subcat_title: 'תת-קטגוריה',
+    filter_dietary_title: 'תזונה וכשרות',
+    filter_brand_title: 'מותג',
+    filter_max_price: 'מחיר מקסימלי (₪):',
+    sort_by_label: 'מיון לפי:',
+    all_products_heading: 'כל מוצרי Dinu Market',
+    add_to_basket: 'הוסף לסל',
+    in_basket: 'בסל',
+    in_stock: 'במלאי',
+    out_of_stock: 'אזל מהמלאי',
+    demo_customer_btn: 'לקוח לדוגמה',
+    admin_dashboard_btn: 'לוח ניהול',
+    whatsapp_label: 'וואטסאפ',
+    home_browse_all_btn: 'לכל המוצרים',
+    home_back_in_stock_title: 'חזר למלאי השבוע',
+    home_back_in_stock_lead: 'נפרק השבוע במחסן שלנו בישראל — מהרו להזמין לפני סוף השבוע.',
+    home_view_full_shop_btn: 'לכל החנות ←',
+    footer_tagline: '4 מטבחים · משלוחים בכל רחבי ישראל',
+    footer_email_label: 'אימייל:',
+    footer_phone_label: 'טלפון / SMS:',
+    footer_support_hours: '(א׳–ה׳, 08:30–18:00)',
+    order_on_whatsapp: 'הזמנה בוואטסאפ',
+    footer_care_heading: 'שירות לקוחות ומדיניות',
+    footer_link_about: 'אודות דינו מרקט',
+    footer_link_contact: 'יצירת קשר ושעות פעילות',
+    footer_link_shipping: 'אזורי משלוח בישראל וזמני הזמנה',
+    footer_link_returns: 'מדיניות החזרות וביטולים',
+    footer_link_privacy: 'מדיניות פרטיות וקובצי Cookie',
+    footer_link_terms: 'תקנון ותנאי שימוש',
+    footer_vat_heading: 'מע״מ, כשרות ותשלומים',
+    footer_vat_copy: 'כל המחירים באתר מוצגים בשקלים חדשים (₪) וכוללים 18% מע״מ כחוק. מבחר מוצרי מזון אותנטיים מארבעה מטבחים עם סימון תזונתי מלא בעברית.',
+    footer_payments_copy: 'אמצעי תשלום: ויזה · מאסטרקארד · אמריקן אקספרס · ישראכרט · Bit · Apple Pay · Google Pay',
+    footer_copyright: '© 2026 דינו מרקט ישראל בע״מ. משלוחים לכל רחבי ישראל בלבד.',
+    footer_pci_note: 'כל המחירים בש״ח כוללים 18% מע״מ · סליקה מאובטחת בתקן PCI-DSS רמה 1',
+    all_categories_pill: 'הכל',
+    all_products_btn: 'כל המוצרים',
+    categories: {
+      'shop-by-region': 'לפי מטבח',
+      sweets: 'ממתקים וקינוחים',
+      snacks: 'חטיפים מלוחים',
+      pantry: 'מזווה ואורז',
+      drinks: 'משקאות ותה',
+      'canned-jarred-goods': 'שימורים וצנצנות',
+      'sauce-seasoning': 'רטבים ותבלינים',
+      'instant-foods': 'נודלס ואוכל מהיר'
+    },
+    regions: {
+      philippines: 'הפיליפינים',
+      thailand: 'תאילנד',
+      india: 'הודו',
+      'sri-lanka': 'סרי לנקה'
+    }
+  },
+  hi: {
+    sign_in_register: 'साइन इन',
+    admin_dashboard: 'एडमिन',
+    basket_label: 'टोकरी',
+    search_placeholder: 'Haldiram’s, Lal Qilla बासमती, Rusky, Gulab Jamun, गुड़ खोजें...',
+    search_btn: 'खोजें',
+    clear_all_filters: 'सभी फ़िल्टर हटाएं',
+    all_4_regions: 'सभी 4 रसोई',
+    filter_authentic: 'असली स्टोर आइटम',
+    filter_in_stock: 'केवल स्टॉक में',
+    filter_on_sale: 'विशेष छूट',
+    filter_dept_title: 'गली / श्रेणी',
+    filter_subcat_title: 'उप-श्रेणी',
+    filter_dietary_title: 'आहार',
+    filter_brand_title: 'ब्रांड',
+    filter_max_price: 'अधिकतम मूल्य (₪ ILS):',
+    sort_by_label: 'क्रमबद्ध करें:',
+    all_products_heading: 'सभी Dinu Market उत्पाद',
+    add_to_basket: 'टोकरी में डालें',
+    in_basket: 'टोकरी में',
+    in_stock: 'स्टॉक में',
+    out_of_stock: 'स्टॉक समाप्त',
+    categories: {
+      'shop-by-region': 'रसोई के अनुसार',
+      sweets: 'मिठाइयाँ',
+      snacks: 'नाश्ता और स्नैक्स',
+      pantry: 'पैंट्री और अनाज',
+      drinks: 'पेय पदार्थ',
+      'canned-jarred-goods': 'डिब्बाबंद सामान',
+      'sauce-seasoning': 'सॉस और मसाले',
+      'instant-foods': 'इंस्टेंट फूड्स'
+    },
+    regions: {
+      philippines: 'फिलीपींस',
+      thailand: 'थाईलैंड',
+      india: 'भारत',
+      'sri-lanka': 'श्रीलंका'
+    }
+  },
+  th: {
+    sign_in_register: 'เข้าสู่ระบบ',
+    admin_dashboard: 'ผู้ดูแล',
+    basket_label: 'ตะกร้า',
+    search_placeholder: 'ค้นหา มาม่า, แม่พลอย, กะทิชาวเกาะ, ข้าวหอมมะลิ, น้ำปลา...',
+    search_btn: 'ค้นหา',
+    clear_all_filters: 'ล้างตัวกรองทั้งหมด',
+    all_4_regions: 'ครบทั้ง 4 ครัว',
+    filter_authentic: 'สินค้าพร้อมส่งในคลัง',
+    filter_in_stock: 'มีสินค้าเท่านั้น',
+    filter_on_sale: 'โปรโมชั่น',
+    filter_dept_title: 'หมวดหมู่',
+    filter_subcat_title: 'หมวดหมู่ย่อย',
+    filter_dietary_title: 'โภชนาการ',
+    filter_brand_title: 'แบรนด์',
+    filter_max_price: 'ราคาสูงสุด (₪ ILS):',
+    sort_by_label: 'เรียงตาม:',
+    all_products_heading: 'สินค้าทั้งหมด',
+    add_to_basket: 'เพิ่มลงตะกร้า',
+    in_basket: 'ในตะกร้า',
+    in_stock: 'มีสินค้า',
+    out_of_stock: 'สินค้าหมด',
+    categories: {
+      'shop-by-region': 'เลือกตามครัว',
+      sweets: 'ขนมหวาน',
+      snacks: 'ขนมขบเคี้ยว',
+      pantry: 'วัตถุดิบและข้าวสาร',
+      drinks: 'เครื่องดื่มและชา',
+      'canned-jarred-goods': 'อาหารกระป๋อง',
+      'sauce-seasoning': 'ซอสและพริกแกง',
+      'instant-foods': 'บะหมี่กึ่งสำเร็จรูป'
+    },
+    regions: {
+      philippines: 'ฟิลิปปินส์',
+      thailand: 'ไทย',
+      india: 'อินเดีย',
+      'sri-lanka': 'ศรีลังกา'
+    }
+  },
+  si: {
+    sign_in_register: 'පිවිසෙන්න',
+    admin_dashboard: 'පරිපාලක',
+    basket_label: 'බාස්කට්',
+    search_placeholder: 'Maliban, සිලෝන් තේ, සම්බෝල, බාස්මතී සහල් හෝ හකුරු සොයන්න...',
+    search_btn: 'සොයන්න',
+    clear_all_filters: 'සියලු පෙරහන් ඉවත් කරන්න',
+    all_4_regions: 'මුළුතැන්ගෙයි 4ම',
+    filter_authentic: 'ගබඩාවේ ඇති භාණ්ඩ',
+    filter_in_stock: 'තොගයේ ඇති පමණක්',
+    filter_on_sale: 'වට්ටම් සහිත',
+    filter_dept_title: 'අංශය',
+    filter_subcat_title: 'උප කාණ්ඩය',
+    filter_dietary_title: 'ආහාර වර්ගය',
+    filter_brand_title: 'වෙළඳ නාමය',
+    filter_max_price: 'උපරිම මිල (₪ ILS):',
+    sort_by_label: 'පෙළගස්වන්න:',
+    all_products_heading: 'සියලුම භාණ්ඩ',
+    add_to_basket: 'බාස්කට්ටුවට',
+    in_basket: 'බාස්කට්ටුවේ',
+    in_stock: 'තොගයේ ඇත',
+    out_of_stock: 'තොග අවසන්',
+    categories: {
+      'shop-by-region': 'රට අනුව',
+      sweets: 'රසකැවිලි',
+      snacks: 'කෙටි ආහාර',
+      pantry: 'සහල් සහ පිටි',
+      drinks: 'තේ සහ බීම',
+      'canned-jarred-goods': 'ටින් සහ බෝතල් කළ',
+      'sauce-seasoning': 'සෝස් සහ තුනපහ',
+      'instant-foods': 'ක්ෂණික ආහාර'
+    },
+    regions: {
+      philippines: 'පිලිපීනය',
+      thailand: 'තායිලන්තය',
+      india: 'ඉන්දියාව',
+      'sri-lanka': 'ශ්‍රී ලංකාව'
+    }
+  },
+  tl: {
+    sign_in_register: 'Mag-Sign In',
+    admin_dashboard: 'Admin',
+    basket_label: 'Basket',
+    search_placeholder: 'Maghanap ng Lucky Me, Silver Swan, Datu Puti, SkyFlakes, bigas...',
+    search_btn: 'Hanapin',
+    clear_all_filters: 'I-clear ang mga filter',
+    all_4_regions: 'Lahat ng 4 na Kusina',
+    filter_authentic: 'Mga Produktong Nasa Bodega',
+    filter_in_stock: 'May Stock Lamang',
+    filter_on_sale: 'Naka-Sale',
+    filter_dept_title: 'Pasilyo / Kategorya',
+    filter_subcat_title: 'Subkategorya',
+    filter_dietary_title: 'Dietary',
+    filter_brand_title: 'Brand / Tatak',
+    filter_max_price: 'Pinakamataas na Presyo (₪ ILS):',
+    sort_by_label: 'Ayusin ayon sa:',
+    all_products_heading: 'Lahat ng Produkto',
+    add_to_basket: 'Idagdag sa Basket',
+    in_basket: 'sa basket',
+    in_stock: 'May stock',
+    out_of_stock: 'Ubos na',
+    categories: {
+      'shop-by-region': 'Mamili ayon sa Kusina',
+      sweets: 'Ube at Matamis',
+      snacks: 'Merienda at Snacks',
+      pantry: 'Bigas at Pantry',
+      drinks: 'Mga Inumin',
+      'canned-jarred-goods': 'De Lata at Garapon',
+      'sauce-seasoning': 'Sawsawan at Pampalasa',
+      'instant-foods': 'Pancit at Instant Noodles'
+    },
+    regions: {
+      philippines: 'Pilipinas',
+      thailand: 'Thailand',
+      india: 'India',
+      'sri-lanka': 'Sri Lanka'
+    }
+  }
+};
+
+const DEFAULT_LANGUAGE = 'en';
+const SUPPORTED_LANGUAGES = {
+  en: { code: 'en', label: 'English (EN)', short: 'EN', dir: 'ltr' },
+  he: { code: 'he', label: 'עברית (HE)', short: 'עב', dir: 'rtl' },
+  tl: { code: 'tl', label: 'Filipino (TL)', short: 'TL', dir: 'ltr' },
+  th: { code: 'th', label: 'ไทย (TH)', short: 'TH', dir: 'ltr' },
+  hi: { code: 'hi', label: 'हिन्दी (HI)', short: 'HI', dir: 'ltr' },
+  si: { code: 'si', label: 'සිංහල (SI)', short: 'SI', dir: 'ltr' }
+};
+
+function normalizeLanguageCode(rawCode) {
+  const code = String(rawCode || '').trim().toLowerCase();
+  if (code && SUPPORTED_LANGUAGES[code] && I18N_DICTIONARY[code]) {
+    return code;
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+function getStoredLanguage() {
+  try {
+    const lsLang = window.localStorage ? window.localStorage.getItem('dinu_lang') : '';
+    if (lsLang && SUPPORTED_LANGUAGES[lsLang] && I18N_DICTIONARY[lsLang]) {
+      return lsLang;
+    }
+  } catch (err) {
+    console.warn('[LanguageManager] localStorage read failed:', err?.message);
+  }
+  const cookieLang = getCookie('dinu_lang');
+  if (cookieLang && SUPPORTED_LANGUAGES[cookieLang] && I18N_DICTIONARY[cookieLang]) {
+    return cookieLang;
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+function persistLanguage(langCode) {
+  const safeLang = normalizeLanguageCode(langCode);
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem('dinu_lang', safeLang);
+    }
+  } catch (err) {
+    console.warn('[LanguageManager] localStorage write failed:', err?.message);
+  }
+  try {
+    setCookie('dinu_lang', safeLang, 365);
+  } catch (err) {
+    console.warn('[LanguageManager] cookie write failed:', err?.message);
+  }
+  return safeLang;
+}
+
+function t(key) {
+  const lang = normalizeLanguageCode(state.lang);
+  const dict = I18N_DICTIONARY[lang] || I18N_DICTIONARY.en;
+  return dict[key] || I18N_DICTIONARY.en[key] || key;
+}
+
+function getCategoryLabel(cat) {
+  const dict = I18N_DICTIONARY[state.lang] || I18N_DICTIONARY.en;
+  return (dict.categories && dict.categories[cat.slug]) || cat.name;
+}
+
+function getRegionLabel(reg) {
+  const dict = I18N_DICTIONARY[state.lang] || I18N_DICTIONARY.en;
+  return (dict.regions && dict.regions[reg.slug]) || reg.name;
+}
+
+function getProductLocalizedTitle(p) {
+  if (p.i18n && p.i18n[state.lang] && p.i18n[state.lang].title) {
+    return p.i18n[state.lang].title;
+  }
+  return p.title;
+}
+
+function getProductLocalizedDesc(p) {
+  if (p.i18n && p.i18n[state.lang] && p.i18n[state.lang].description) {
+    return p.i18n[state.lang].description;
+  }
+  return p.description;
+}
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showToast(message) {
+  const container = document.getElementById('toastContainer');
+  if (!container) return;
+  const el = document.createElement('div');
+  el.className = 'toast-msg';
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 3800);
+}
+
+const STATIC_FALLBACK_REGIONS = [
+  {
+    name: 'Philippines',
+    name_he: 'הפיליפינים',
+    slug: 'philippines',
+    iso_code: 'PH',
+    flag_emoji: '',
+    hero_headline: 'Lasang bahay, dito sa Israel.',
+    description: 'Your Sunday sinigang, Lucky Me pancit canton, Silver Swan sawsawan and day-off merienda delivered across Israel.',
+    tile_image: 'images/brand/dinu-logo.png'
+  },
+  {
+    name: 'Thailand',
+    name_he: 'תאילנד',
+    slug: 'thailand',
+    iso_code: 'TH',
+    flag_emoji: '',
+    hero_headline: 'รสชาติบ้านเรา ส่งถึงอิสราเอล',
+    description: 'Mama tom yum, Mae Ploy curry pastes, Chaokoh coconut milk and Hom Mali jasmine rice delivered across Israel.',
+    tile_image: 'images/brand/dinu-logo.png'
+  },
+  {
+    name: 'India',
+    name_he: 'הודו',
+    slug: 'india',
+    iso_code: 'IN',
+    flag_emoji: '',
+    hero_headline: 'घर का स्वाद, अब इज़राइल में।',
+    description: "Haldiram's biscuits and Gulab Jamun, Lal Qilla aged basmati rice, Rusky atta toast and natural cane jaggery delivered across Israel.",
+    tile_image: 'images/brand/dinu-logo.png'
+  },
+  {
+    name: 'Sri Lanka',
+    name_he: 'סרי לנקה',
+    slug: 'sri-lanka',
+    iso_code: 'LK',
+    flag_emoji: '',
+    hero_headline: 'ගෙදර රසය, ඊශ්‍රායලයේදී.',
+    description: 'Maliban biscuits, pure Ceylon kahata tea, katta sambol and roasted island curry spices delivered across Israel.',
+    tile_image: 'images/brand/dinu-logo.png'
+  }
+];
+
+const STATIC_FALLBACK_NAVIGATION = [
+  {
+    name: 'Shop by Region',
+    name_he: 'קנייה לפי מדינה',
+    slug: 'shop-by-region',
+    subcategories: STATIC_FALLBACK_REGIONS.map((r) => ({ ...r, is_region: true }))
+  },
+  {
+    name: 'Sweets',
+    name_he: 'ממתקים וקינוחים',
+    slug: 'sweets',
+    subcategories: [
+      { name: 'Chocolates', name_he: 'שוקולדים', slug: 'chocolates' },
+      { name: 'Candy', name_he: 'סוכריות', slug: 'candy' },
+      { name: 'Cookies', name_he: 'עוגיות וביסקוויטים', slug: 'cookies' },
+      { name: 'Jelly', name_he: 'ג׳לי וקינוחי פרי', slug: 'jelly' },
+      { name: 'Cakes', name_he: 'עוגות ומתוקים מסורתיים', slug: 'cakes' },
+      { name: 'Mochi', name_he: 'מוצ׳י', slug: 'mochi' }
+    ]
+  },
+  {
+    name: 'Snacks',
+    name_he: 'חטיפים מלוחים',
+    slug: 'snacks',
+    subcategories: [
+      { name: 'Chips, Crisps & Puffs', name_he: 'צ׳יפס וחטיפים תפוחים', slug: 'chips-crisps-puffs' },
+      { name: 'Crackers & Buns', name_he: 'קרקרים, טוסטים ומאפים', slug: 'crackers-buns' },
+      { name: 'Seafood Snacks', name_he: 'חטיפי ים ואצות', slug: 'seafood-snacks' },
+      { name: 'Nuts & Seeds', name_he: 'אגוזים, קטניות וגרעינים', slug: 'nuts-seeds' }
+    ]
+  },
+  {
+    name: 'Pantry',
+    name_he: 'מזווה ובישול',
+    slug: 'pantry',
+    subcategories: [
+      { name: 'Rice', name_he: 'אורז בסמטי ואורז אסייתי', slug: 'rice' },
+      { name: 'Noodles', name_he: 'אטריות יבשות', slug: 'noodles' },
+      { name: 'Flour', name_he: 'קמחים מיוחדים', slug: 'flour' },
+      { name: 'Sugar', name_he: 'סוכר קנים וג׳אגרי טבעי', slug: 'sugar' }
+    ]
+  },
+  {
+    name: 'Drinks',
+    name_he: 'משקאות ותה',
+    slug: 'drinks',
+    subcategories: [
+      { name: 'Coffee', name_he: 'קפה קר ופחיות קפה', slug: 'coffee' },
+      { name: 'Juice', name_he: 'מיצים ונקטר פירות טרופיים', slug: 'juice' },
+      { name: 'Soy & Milk', name_he: 'משקאות סויה, קוקוס וחלב', slug: 'soy-milk' },
+      { name: 'Tea', name_he: 'תה ירוק, צ׳אי וחליטות', slug: 'tea' },
+      { name: 'Soda', name_he: 'משקאות מוגזים אסייתיים', slug: 'soda' }
+    ]
+  },
+  {
+    name: 'Canned & Jarred Goods',
+    name_he: 'שימורים וצנצנות',
+    slug: 'canned-jarred-goods',
+    subcategories: [
+      { name: 'Canned & Jarred Meats', name_he: 'שימורי בשר ודגים', slug: 'canned-jarred-meats' },
+      { name: 'Canned & Jarred Vegetables', name_he: 'ירקות כבושים ומוחמצים', slug: 'canned-jarred-vegetables' },
+      { name: 'Canned & Jarred Fruits', name_he: 'שימורי פירות ומתוקים בסירופ', slug: 'canned-jarred-fruits' }
+    ]
+  },
+  {
+    name: 'Sauce & Seasoning',
+    name_he: 'רטבים ותבלינים',
+    slug: 'sauce-seasoning',
+    subcategories: [
+      { name: 'Soy Sauces', name_he: 'רוטב סויה', slug: 'soy-sauces' },
+      { name: 'Vinegars', name_he: 'חומץ אורז וחומץ קנים', slug: 'vinegars' },
+      { name: 'Ketchups', name_he: 'קטשופ ורטבי עגבניות', slug: 'ketchups' },
+      { name: 'Hot Sauces', name_he: 'רטבים חריפים ושמן צ׳ילי', slug: 'hot-sauces' },
+      { name: 'Dressings', name_he: 'רטבים לסלט ושומשום', slug: 'dressings' },
+      { name: 'Dipping Sauces', name_he: 'רטבי טבילה וצ׳ילי מתוק', slug: 'dipping-sauces' },
+      { name: 'Spices & Seasonings', name_he: 'משחות קארי, מסאלה ותבלינים', slug: 'spices-seasonings' }
+    ]
+  },
+  {
+    name: 'Instant Foods',
+    name_he: 'אוכל מהיר וראמן',
+    slug: 'instant-foods',
+    subcategories: [
+      { name: 'Instant Noodles & Ramen', name_he: 'ראמן ואטריות להכנה מהירה', slug: 'instant-noodles-ramen' },
+      { name: 'Hot Pot & Meals', name_he: 'ארוחות מוכנות והוט-פוט', slug: 'hot-pot-meals' },
+      { name: 'Soups', name_he: 'מרקים מהירים', slug: 'soups' }
+    ]
+  }
+];
+
+const PLACEHOLDER_PRODUCT_IMG = '/images/brand/product-placeholder.svg';
+
+/**
+ * Product catalogue single source of truth is Supabase (`"Product lists"` + `"Product Images"`).
+ * No hardcoded static product catalogue or product image URLs are stored in frontend source code.
+ */
+try {
+  localStorage.removeItem('dinu_catalog_products');
+} catch {}
+
+function getLocalProducts() {
+  return [];
+}
+
+function saveLocalProducts() {
+  // No-op: Supabase is the authoritative product catalogue store
+}
+
+function renderSkeletonCardsHtml(count = 4) {
+  return Array.from({ length: count })
+    .map(
+      () => `
+      <div class="product-card-skeleton" aria-hidden="true">
+        <div class="skeleton-box" style="height:176px;"></div>
+        <div class="skeleton-box" style="height:14px;width:55%;"></div>
+        <div class="skeleton-box" style="height:20px;width:90%;"></div>
+        <div class="skeleton-box" style="height:36px;width:100%;margin-top:8px;"></div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function recalculateLocalCart() {
+  const cart = state.cart;
+  const items = cart.items || [];
+  let subtotal = 0;
+  let count = 0;
+  items.forEach((it) => {
+    it.line_total_ils = Number((it.unit_price_ils * it.quantity).toFixed(2));
+    subtotal += it.line_total_ils;
+    count += Number(it.quantity);
+  });
+  cart.subtotal_ils = Number(subtotal.toFixed(2));
+  cart.item_count = count;
+  let discount = 0;
+  if (cart.discount_code === 'WELCOME10') {
+    discount = Number((subtotal * 0.1).toFixed(2));
+  } else if (cart.discount_code === 'DINU25' && subtotal >= 200) {
+    discount = 25;
+  }
+  cart.discount_amount_ils = discount;
+  cart.discounted_subtotal_ils = Math.max(0, Number((subtotal - discount).toFixed(2)));
+  const zone = (state.shippingZones || []).find((z) => z.zone_code === state.checkout.zone_code) || {
+    name_en: 'Gush Dan & Tel Aviv Metro',
+    standard_rate_ils: 25,
+    express_rate_ils: 45,
+    locker_rate_ils: 15,
+    free_threshold_ils: 250
+  };
+  cart.zone_name = zone.name_en;
+  let ship = zone.standard_rate_ils || 25;
+  if (state.checkout.delivery_method === 'express') ship = zone.express_rate_ils || 45;
+  if (state.checkout.delivery_method === 'locker') ship = zone.locker_rate_ils || 15;
+  if (zone.free_threshold_ils > 0 && cart.discounted_subtotal_ils >= zone.free_threshold_ils && state.checkout.delivery_method !== 'express') {
+    ship = 0;
+    cart.qualifies_for_free_shipping = true;
+  } else {
+    cart.qualifies_for_free_shipping = false;
+  }
+  if (cart.discount_code === 'FREESHIP') ship = 0;
+  cart.shipping_cost_ils = count === 0 ? 0 : ship;
+  cart.total_ils = count === 0 ? 0 : Number((cart.discounted_subtotal_ils + cart.shipping_cost_ils).toFixed(2));
+  cart.vat_included_ils = Number(((cart.total_ils * 18) / 118).toFixed(2));
+  localStorage.setItem('dinu_cart_fallback', JSON.stringify(cart));
+  return cart;
+}
+
+async function apiFetch(url, options = {}) {
+  try {
+    if (window.location.protocol === 'file:') {
+      throw new Error('local-mode');
+    }
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const httpErr = new Error(data.error || `Request failed (${res.status})`);
+      httpErr.isHttpError = true;
+      httpErr.status = res.status;
+      httpErr.data = data;
+      throw httpErr;
+    }
+    return data;
+  } catch (err) {
+    if (err && err.isHttpError) {
+      throw err;
+    }
+    const prods = getLocalProducts();
+    const defaultZones = [
+      { zone_code: 'IL-Z1', name_en: 'Gush Dan & Tel Aviv Metro', name_he: 'גוש דן ותל אביב', standard_rate_ils: 25, express_rate_ils: 45, locker_rate_ils: 15, free_threshold_ils: 250, estimated_days: '1–2 business days (Israel Only)' },
+      { zone_code: 'IL-Z2', name_en: 'Sharon, Central & Shfela', name_he: 'השרון, מרכז והשפלה', standard_rate_ils: 29, express_rate_ils: 49, locker_rate_ils: 19, free_threshold_ils: 250, estimated_days: '1–3 business days (Israel Only)' },
+      { zone_code: 'IL-Z3', name_en: 'Jerusalem, Haifa & North', name_he: 'ירושלים, חיפה והצפון', standard_rate_ils: 32, express_rate_ils: 55, locker_rate_ils: 19, free_threshold_ils: 280, estimated_days: '2–3 business days (Israel Only)' },
+      { zone_code: 'IL-Z4', name_en: 'Beersheba & South', name_he: 'באר שבע והדרום', standard_rate_ils: 35, express_rate_ils: 59, locker_rate_ils: 22, free_threshold_ils: 300, estimated_days: '2–4 business days (Israel Only)' }
+    ];
+    if (url.startsWith('/api/bootstrap')) {
+      if (!state.shippingZones || state.shippingZones.length === 0) state.shippingZones = defaultZones;
+      return {
+        navigation: STATIC_FALLBACK_NAVIGATION,
+        regions: STATIC_FALLBACK_REGIONS,
+        shipping_zones: state.shippingZones,
+        payment_config: {
+          order_cutoff_time: '14:00',
+          support_email: 'support@dinumarket.co.il',
+          support_phone: '054-812-4900',
+          whatsapp_e164: '972548124900'
+        },
+        user: state.user,
+        cart: recalculateLocalCart()
+      };
+    }
+    if (url.startsWith('/api/products?')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      let list = prods.filter((p) => (p.status || 'active') === 'active');
+      const cat = qs.get('category');
+      const sub = qs.get('subcategory');
+      const reg = qs.get('region');
+      const size = qs.get('size');
+      const q = (qs.get('q') || '').toLowerCase();
+      const vendor = qs.get('vendor');
+      const dietary = qs.get('dietary');
+      const inStock = qs.get('inStock') === 'true';
+      const onSale = qs.get('onSale') === 'true';
+      const maxPrice = Number(qs.get('maxPrice') || 150);
+      const sort = qs.get('sort') || 'featured';
+      if (cat) list = list.filter((p) => p.category_slug === cat);
+      if (sub) list = list.filter((p) => p.subcategory_slug === sub);
+      if (reg) list = list.filter((p) => p.region_slug === reg);
+      if (size) list = list.filter((p) => (p.size_label || '') === size);
+      if (vendor) list = list.filter((p) => p.vendor_brand === vendor);
+      if (dietary) list = list.filter((p) => (p.dietary_tags || []).some((d) => (d ?? '').toLowerCase().includes((dietary ?? '').toLowerCase())));
+      if (inStock) list = list.filter((p) => p.stock_quantity > 0);
+      if (onSale) list = list.filter((p) => p.discount_percent > 0 || p.compare_at_price_ils);
+      if (q) list = list.filter((p) => (p.title ?? '').toLowerCase().includes(q) || (p.title_he || '').includes(q) || (p.vendor_brand ?? '').toLowerCase().includes(q) || (p.barcode_ean || '').includes(q));
+      list = list.filter((p) => p.price_ils <= maxPrice);
+      if (sort === 'price-asc') list.sort((a, b) => a.price_ils - b.price_ils);
+      else if (sort === 'price-desc') list.sort((a, b) => b.price_ils - a.price_ils);
+      else if (sort === 'newest') list.sort((a, b) => (b.is_new_arrival || 0) - (a.is_new_arrival || 0));
+      else if (sort === 'title-asc') list.sort((a, b) => a.title.localeCompare(b.title));
+      else list.sort((a, b) => (b.sales_count || 0) - (a.sales_count || 0));
+      const vendors = [...new Set(prods.map((p) => p.vendor_brand))];
+      return { products: list, facets: { vendors } };
+    }
+    if (url.startsWith('/api/products/')) {
+      const slug = decodeURIComponent(url.replace('/api/products/', '').split('/')[0]);
+      const product = prods.find((p) => p.slug === slug) || prods[0];
+      const region = STATIC_FALLBACK_REGIONS.find((r) => r.slug === product.region_slug) || STATIC_FALLBACK_REGIONS[0];
+      const related_products = prods.filter((p) => p.slug !== product.slug && p.region_slug === product.region_slug).slice(0, 4);
+      const savedReviews = JSON.parse(localStorage.getItem('dinu_reviews_' + slug) || '[]');
+      if (options.method === 'POST' && url.endsWith('/reviews')) {
+        const body = JSON.parse(options.body || '{}');
+        savedReviews.unshift({
+          author_name: state.user?.full_name || 'Verified Customer',
+          rating: Number(body.rating || 5),
+          title: body.title,
+          body: body.body,
+          is_verified_purchase: true
+        });
+        localStorage.setItem('dinu_reviews_' + slug, JSON.stringify(savedReviews));
+        return { ok: true };
+      }
+      return { product, region, reviews: savedReviews, related_products };
+    }
+    if (url.startsWith('/api/search/predictive')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      const q = (qs.get('q') || '').toLowerCase();
+      return {
+        products: prods.filter((p) => (p.title ?? '').toLowerCase().includes(q) || (p.vendor_brand ?? '').toLowerCase().includes(q) || (p.barcode_ean || '').includes(q)),
+        categories: STATIC_FALLBACK_NAVIGATION.filter((c) => (c.name ?? '').toLowerCase().includes(q)),
+        regions: STATIC_FALLBACK_REGIONS.filter((r) => (r.name ?? '').toLowerCase().includes(q))
+      };
+    }
+    if (url === '/api/cart/items' && options.method === 'POST') {
+      const body = JSON.parse(options.body || '{}');
+      const p = prods.find((x) => x.id === body.product_id || x.slug === body.product_id);
+      if (!p) throw new Error('Product not found');
+      const qty = Math.max(1, Number(body.quantity || 1));
+      if (qty > p.stock_quantity) throw new Error(`Only ${p.stock_quantity} in stock`);
+      const existing = state.cart.items.find((i) => i.product_id === p.id && i.variant_code === (body.variant_code || 'single'));
+      if (existing) {
+        existing.quantity = Math.min(p.stock_quantity, existing.quantity + qty);
+      } else {
+        state.cart.items.push({
+          cart_item_id: 'ci-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          product_id: p.id,
+          sku: p.sku,
+          title: p.title,
+          primary_image_url: p.primary_image_url.replace(/^\//, ''),
+          variant_code: body.variant_code || 'single',
+          variant_label: 'Single Pack (' + (p.size_label || '1x') + ')',
+          unit_price_ils: p.price_ils,
+          quantity: qty,
+          line_total_ils: Number((p.price_ils * qty).toFixed(2))
+        });
+      }
+      return { cart: recalculateLocalCart(), message: `Added ${p.title} to your basket` };
+    }
+    if (url.startsWith('/api/cart/items/')) {
+      const id = decodeURIComponent(url.replace('/api/cart/items/', ''));
+      if (options.method === 'DELETE') {
+        state.cart.items = state.cart.items.filter((i) => i.cart_item_id !== id);
+      } else {
+        const body = JSON.parse(options.body || '{}');
+        const item = state.cart.items.find((i) => i.cart_item_id === id);
+        if (item) item.quantity = Number(body.quantity);
+      }
+      return { cart: recalculateLocalCart() };
+    }
+    if (url === '/api/cart/discount') {
+      const body = JSON.parse(options.body || '{}');
+      const code = (body.code || '').toUpperCase().trim();
+      if (!['WELCOME10', 'DINU25', 'FREESHIP'].includes(code)) {
+        throw new Error('Invalid or expired promotional code');
+      }
+      state.cart.discount_code = code;
+      return { cart: recalculateLocalCart(), message: `Promo code ${code} applied!` };
+    }
+    if (url.startsWith('/api/cart')) {
+      return { cart: recalculateLocalCart() };
+    }
+    if (url === '/api/auth/login') {
+      const body = JSON.parse(options.body || '{}');
+      const isAdmin = body.email && body.email.toLowerCase().includes('admin');
+      state.user = {
+        id: isAdmin ? 'usr-admin' : 'usr-cust',
+        email: body.email,
+        full_name: isAdmin ? 'Dinu Market Administrator' : 'Maya Shapira',
+        phone: '052-555-7890',
+        role: isAdmin ? 'super_admin' : 'customer'
+      };
+      return { user: state.user, cart: recalculateLocalCart(), message: `Signed in as ${state.user.full_name}` };
+    }
+    if (url === '/api/auth/register') {
+      const body = JSON.parse(options.body || '{}');
+      state.user = {
+        id: 'usr-' + Date.now(),
+        email: body.email,
+        full_name: body.full_name,
+        phone: body.phone,
+        role: 'customer',
+        marketing_opt_in: !!body.marketing_opt_in
+      };
+      return { user: state.user, cart: recalculateLocalCart(), message: `Welcome to DINU MARKET, ${state.user.full_name}!` };
+    }
+    if (url === '/api/auth/logout') {
+      state.user = null;
+      return { cart: recalculateLocalCart(), message: 'Signed out' };
+    }
+    if (url === '/api/checkout/place-order') {
+      const body = JSON.parse(options.body || '{}');
+      if (body.country && body.country !== 'Israel') {
+        throw new Error('DINU MARKET delivers within Israel only. International shipping outside Israel is not available.');
+      }
+      if (body.card_last4 === '0000') {
+        throw new Error('Payment declined by issuing bank. Order was not marked as paid.');
+      }
+      // Atomic stock check & deduction
+      state.cart.items.forEach((ci) => {
+        const p = prods.find((x) => x.id === ci.product_id);
+        if (p) {
+          if (p.stock_quantity < ci.quantity) throw new Error(`Insufficient stock for ${p.title}`);
+          p.stock_quantity -= ci.quantity;
+        }
+      });
+      saveLocalProducts(prods);
+      const ord = {
+        id: 'ord-' + Date.now(),
+        order_number: 'DM-IL-' + Math.floor(100000 + Math.random() * 900000),
+        tax_invoice_number: 'INV-IL-' + Math.floor(10000 + Math.random() * 90000),
+        transaction_ref: 'TXN-PCI-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
+        customer_name: body.recipient_name || `${body.first_name || ''} ${body.last_name || ''}`.trim() || state.user?.full_name || 'Guest Customer',
+        customer_email: body.email || state.user?.email || 'customer@dinumarket.co.il',
+        customer_phone: body.phone,
+        status: 'Payment Received',
+        payment_status: 'captured',
+        payment_method: body.payment_method || 'credit_card',
+        installments: Number(body.installments || 1),
+        card_last4: body.card_last4 || '4242',
+        zone_code: body.zone_code || 'IL-Z1',
+        delivery_method: body.delivery_method || 'standard',
+        shipping_address: {
+          first_name: body.first_name || '',
+          last_name: body.last_name || '',
+          recipient_name: body.recipient_name || `${body.first_name || ''} ${body.last_name || ''}`.trim(),
+          phone: body.phone,
+          country: 'Israel',
+          city: body.city,
+          street_address: `${body.street_address} ${body.building_number || ''}`.trim(),
+          apartment_floor: body.apartment_floor || '',
+          postal_code: body.postal_code || ''
+        },
+        items: [...state.cart.items],
+        subtotal_ils: state.cart.subtotal_ils,
+        discount_amount_ils: state.cart.discount_amount_ils,
+        shipping_cost_ils: state.cart.shipping_cost_ils,
+        vat_included_ils: state.cart.vat_included_ils,
+        total_ils: state.cart.total_ils,
+        carrier_name: 'HFD Domestic Courier Israel',
+        tracking_number: 'IL-TRK-' + Math.floor(1000000 + Math.random() * 9000000),
+        created_at: new Date().toISOString()
+      };
+      state.accountData.orders.unshift(ord);
+      localStorage.setItem('dinu_orders_fallback', JSON.stringify(state.accountData.orders));
+      state.cart.items = [];
+      state.cart.discount_code = '';
+      recalculateLocalCart();
+      return { order: ord, cart: state.cart, message: `Order ${ord.order_number} confirmed!` };
+    }
+    if (url === '/api/account') {
+      return {
+        user: state.user,
+        addresses: state.accountData.addresses,
+        orders: state.accountData.orders
+      };
+    }
+    // Admin product endpoints must strictly use live Supabase data — never fall back to local mock products
+    if (url.startsWith('/api/admin/overview') || url.startsWith('/api/admin/products') || url.startsWith('/api/admin/barcode-lookup')) {
+      throw err;
+    }
+    if (url.startsWith('/api/admin/orders/') && url.endsWith('/status')) {
+      const id = decodeURIComponent(url.replace('/api/admin/orders/', '').replace('/status', ''));
+      const body = JSON.parse(options.body || '{}');
+      const ord = state.accountData.orders.find((o) => o.id === id);
+      if (ord) {
+        ord.status = body.status;
+        if (body.tracking_number) ord.tracking_number = body.tracking_number;
+        localStorage.setItem('dinu_orders_fallback', JSON.stringify(state.accountData.orders));
+      }
+      return { message: `Order status updated to ${body.status}` };
+    }
+    throw err;
+  }
+}
+
+const app = {
+  async init() {
+    try {
+      const arrivalsEl = document.getElementById('newArrivalsGrid');
+      if (arrivalsEl) arrivalsEl.innerHTML = renderSkeletonCardsHtml(4);
+
+      const boot = await apiFetch('/api/bootstrap');
+      state.navigation = boot.navigation || STATIC_FALLBACK_NAVIGATION;
+      const rawRegions = boot.regions && boot.regions.length > 0 ? boot.regions : STATIC_FALLBACK_REGIONS;
+      state.regions = KITCHEN_ORDER.map(
+        (slug) => rawRegions.find((r) => r.slug === slug) || STATIC_FALLBACK_REGIONS.find((r) => r.slug === slug)
+      ).filter(Boolean);
+      state.shippingZones = boot.shipping_zones || [];
+      state.paymentConfig = boot.payment_config || {};
+      state.testMode = boot.test_mode || {
+        enabled: false,
+        payment_provider_mode: 'live',
+        order_email_override: '',
+        default_payment: null
+      };
+      if (state.testMode.enabled && state.testMode.default_payment) {
+        const dp = state.testMode.default_payment;
+        state.checkout.payment_method = dp.payment_method || 'credit_card';
+        state.checkout.cardholder_name = dp.cardholder_name || 'Test Customer';
+        state.checkout.card_last4 = dp.card_last4 || '4242';
+        state.checkout.card_expiry = dp.card_expiry || '12/29';
+        state.checkout.card_cvv = dp.card_cvv || '123';
+        state.checkout.installments = dp.installments || 1;
+      } else {
+        state.checkout.cardholder_name = '';
+        state.checkout.card_last4 = '';
+        state.checkout.card_expiry = '';
+        state.checkout.card_cvv = '';
+      }
+      state.user = boot.user || null;
+      state.cart = boot.cart || state.cart;
+      state.rlsBlockingAnonRead = Boolean(boot.catalogue_meta?.rls_blocking_anon_read);
+      state.catalogueError = boot.catalogue_meta?.error || null;
+
+      const allData = await apiFetch('/api/products?limit=0');
+      state.allProducts = allData.products || [];
+      state.catalogueError = allData.catalogue_error || state.catalogueError;
+      state.rlsBlockingAnonRead = Boolean(allData.rls_blocking_anon_read || state.rlsBlockingAnonRead);
+
+      const storedLang = getStoredLanguage();
+      state.lang = storedLang;
+      state.userExplicitLang = true;
+
+      this.syncLiveDeliveryBanner();
+      this.setLanguage(state.lang, false);
+
+      // Keep language synchronized across browser tabs if changed in another tab
+      window.addEventListener('storage', (ev) => {
+        if (ev.key === 'dinu_lang' && ev.newValue) {
+          const synced = normalizeLanguageCode(ev.newValue);
+          if (synced !== state.lang) {
+            this.setLanguage(synced, false);
+          }
+        }
+      });
+      this.syncHeaderHeight();
+      const headerEl = document.querySelector('.site-header');
+      if (headerEl && typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => this.syncHeaderHeight()).observe(headerEl);
+      }
+      window.addEventListener('resize', () => {
+        this.syncHeaderHeight();
+        if (state.currentView === 'admin') {
+          this.syncAdminCatalogueScrollContainer();
+        }
+      });
+      await this.loadProducts();
+
+      this.applyLocationRoute(window.location.pathname, false);
+      window.addEventListener('popstate', () => {
+        this.applyLocationRoute(window.location.pathname, false);
+      });
+
+      this.initSupabaseRealtime(boot.supabase_realtime);
+
+      document.addEventListener('visibilitychange', () => {
+        if (state.currentView === 'admin' && (state.adminAddProductOpen || state.adminProductFormMode)) {
+          return;
+        }
+        if (document.visibilityState === 'visible' && Date.now() - state.lastVisibilityRefreshAt > 15_000) {
+          state.lastVisibilityRefreshAt = Date.now();
+          this.handleRealtimeCatalogueUpdate();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        const sc = document.querySelector('.search-container');
+        const dd = document.getElementById('predictiveDropdown');
+        if (sc && dd && !sc.contains(e.target)) {
+          dd.style.display = 'none';
+        }
+        const lc = document.getElementById('langPillContainer');
+        const lm = document.getElementById('langMenuPopover');
+        const lb = document.getElementById('langPillBtn');
+        if (lc && lm && !lc.contains(e.target)) {
+          lm.style.display = 'none';
+          if (lb) lb.setAttribute('aria-expanded', 'false');
+        }
+        const abs = document.getElementById('adminBarcodeSearchWrap');
+        if (abs && state.adminBarcodeSearchDropdownOpen && !abs.contains(e.target)) {
+          this.closeAdminBarcodeDropdown();
+        }
+      });
+    } catch (err) {
+      console.error('Initialization error:', err);
+    }
+  },
+
+  initSupabaseRealtime(realtimeCfg) {
+    if (!realtimeCfg || !realtimeCfg.url || !realtimeCfg.publishableKey) return;
+    if (!window.supabase || typeof window.supabase.createClient !== 'function') return;
+    try {
+      const sbClient = window.supabase.createClient(realtimeCfg.url, realtimeCfg.publishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+      state.realtimeChannel = sbClient
+        .channel('dinu-product-lists-live')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: realtimeCfg.table || 'Product lists'
+          },
+          () => {
+            this.handleRealtimeCatalogueUpdate();
+          }
+        )
+        .subscribe();
+    } catch (err) {
+      console.warn('Realtime subscription unavailable, falling back to automatic revalidation:', err.message);
+    }
+  },
+
+  handleRealtimeCatalogueUpdate() {
+    if (state.realtimeDebounceTimer) clearTimeout(state.realtimeDebounceTimer);
+    state.realtimeDebounceTimer = setTimeout(async () => {
+      try {
+        await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => {});
+        const [allData, cartData] = await Promise.all([
+          apiFetch('/api/products?limit=0&refresh=1'),
+          apiFetch('/api/cart')
+        ]);
+        state.allProducts = allData.products || [];
+        state.catalogueError = allData.catalogue_error || null;
+        state.rlsBlockingAnonRead = Boolean(allData.rls_blocking_anon_read);
+        if (cartData?.cart) {
+          state.cart = cartData.cart;
+          this.updateHeaderState();
+          this.renderCartDrawer();
+        }
+        this.renderHomepageSections();
+        if (state.currentView === 'shop') {
+          await this.loadProducts({ refresh: true });
+        } else if (state.currentView === 'region' && state.activeRegionPage) {
+          await this.loadRegionalCatalogProducts({ refresh: true });
+        } else if (state.currentView === 'admin' && !state.adminAddProductOpen && !state.adminProductFormMode) {
+          await this.loadAndRenderAdminView();
+        }
+      } catch (e) {
+        console.warn('Catalogue refresh skipped:', e.message);
+      }
+    }, 450);
+  },
+
+  applyLocationRoute(pathname, scrollToTop = true) {
+    const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
+    if (KITCHEN_PATH_TO_SLUG[cleanPath]) {
+      this.openRegionalPage(KITCHEN_PATH_TO_SLUG[cleanPath], false);
+      return;
+    }
+    if (cleanPath === '/shop') {
+      this.switchView('shop', scrollToTop, false);
+      return;
+    }
+    state.activeRegionPage = null;
+    this.switchView('storefront', scrollToTop, false);
+  },
+
+  syncLiveDeliveryBanner() {
+    const { cutoff, freeThreshold, email, phoneDisplay, whatsappE164 } = getSupportDetails();
+    const cutDesk = document.getElementById('liveCutoffDesktop');
+    const cutMob = document.getElementById('liveCutoffMobile');
+    const freeEl = document.getElementById('liveFreeThresh');
+    if (cutDesk) cutDesk.textContent = cutoff;
+    if (cutMob) cutMob.textContent = cutoff;
+    if (freeEl) freeEl.textContent = String(freeThreshold);
+
+    const footerEmail = document.getElementById('footerSupportEmail');
+    if (footerEmail) {
+      footerEmail.textContent = email;
+      footerEmail.href = `mailto:${email}`;
+    }
+    const footerPhone = document.getElementById('footerSupportPhone');
+    if (footerPhone) {
+      footerPhone.textContent = phoneDisplay;
+      footerPhone.href = `tel:+${whatsappE164}`;
+    }
+  },
+
+  syncWhatsAppLinks() {
+    const contextKey = state.currentView === 'region' && state.activeRegionPage ? state.activeRegionPage : state.lang;
+    const url = getWhatsAppUrl(contextKey);
+    ['headerWhatsappBtn', 'homeWhatsappBandBtn', 'footerWhatsappLink', 'mobileFloatingWhatsapp'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.href = url;
+    });
+  },
+
+  syncHeaderHeight() {
+    const headerEl = document.querySelector('.site-header');
+    if (headerEl) {
+      const h = Math.round(headerEl.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--site-header-height', `${h}px`);
+      }
+    }
+  },
+
+  updateHeaderState() {
+    const countEl = document.getElementById('headerCartCount');
+    const totalEl = document.getElementById('headerCartTotal');
+    const accLabel = document.getElementById('accountHeaderLabel');
+    const accWrap = document.getElementById('accountMenuWrap');
+    const adminBtn = document.getElementById('adminHeaderBtn');
+
+    if (countEl) countEl.textContent = state.cart.item_count || 0;
+    if (totalEl) totalEl.textContent = `₪${Number(state.cart.total_ils || 0).toFixed(2)}`;
+
+    if (state.user) {
+      if (accLabel) accLabel.textContent = state.user.full_name.split(' ')[0];
+      if (accWrap) accWrap.classList.add('has-user');
+      if (adminBtn) {
+        if (['super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(state.user.role)) {
+          adminBtn.style.display = 'inline-flex';
+        } else {
+          adminBtn.style.display = 'none';
+        }
+      }
+    } else {
+      if (accLabel) accLabel.textContent = t('sign_in_register');
+      if (accWrap) accWrap.classList.remove('has-user');
+      if (adminBtn) adminBtn.style.display = 'none';
+    }
+  },
+
+  toggleLanguageMenu(e) {
+    if (e) e.stopPropagation();
+    const menu = document.getElementById('langMenuPopover');
+    const btn = document.getElementById('langPillBtn');
+    if (!menu) return;
+    const isOpen = menu.style.display === 'flex';
+    menu.style.display = isOpen ? 'none' : 'flex';
+    if (btn) btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+  },
+
+  updateLanguagePillUi() {
+    const lang = normalizeLanguageCode(state.lang);
+    const meta = SUPPORTED_LANGUAGES[lang] || SUPPORTED_LANGUAGES.en;
+    const pillLbl = document.getElementById('langPillLabel');
+    if (pillLbl) {
+      if (lang === 'he') {
+        pillLbl.innerHTML = `<span lang="he" dir="rtl">עב</span> · EN`;
+      } else {
+        pillLbl.innerHTML = `${escapeHtml(meta.short)} · <span lang="he" dir="rtl">עב</span>`;
+      }
+    }
+    const menu = document.getElementById('langMenuPopover');
+    if (menu) {
+      menu.querySelectorAll('button[data-lang]').forEach((optBtn) => {
+        const isCurrent = optBtn.getAttribute('data-lang') === lang;
+        optBtn.classList.toggle('active', isCurrent);
+        optBtn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+      });
+    }
+  },
+
+  setLanguage(langCode, persist = true) {
+    const seq = ++state.langSwitchSeq;
+    const safeLang = normalizeLanguageCode(langCode);
+    const meta = SUPPORTED_LANGUAGES[safeLang] || SUPPORTED_LANGUAGES.en;
+    const isRtl = meta.dir === 'rtl';
+
+    state.lang = safeLang;
+    if (persist) {
+      state.userExplicitLang = true;
+      persistLanguage(safeLang);
+    }
+
+    document.documentElement.lang = safeLang;
+    document.documentElement.dir = meta.dir;
+    if (document.body) {
+      document.body.setAttribute('data-lang', safeLang);
+      document.body.setAttribute('dir', meta.dir);
+    }
+
+    const sel = document.getElementById('langSelector');
+    if (sel && sel.value !== safeLang) sel.value = safeLang;
+
+    const menu = document.getElementById('langMenuPopover');
+    const btn = document.getElementById('langPillBtn');
+    if (menu) menu.style.display = 'none';
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+
+    this.updateLanguagePillUi();
+
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.getAttribute('data-i18n');
+      if (key) {
+        el.textContent = t(key);
+        el.setAttribute('lang', safeLang);
+        el.setAttribute('dir', meta.dir);
+      }
+    });
+
+    const backInStockSec = document.getElementById('backInStockSection');
+    if (backInStockSec) backInStockSec.setAttribute('dir', meta.dir);
+    const siteFooter = document.getElementById('siteFooter');
+    if (siteFooter) siteFooter.setAttribute('dir', meta.dir);
+
+    const searchInput = document.getElementById('globalSearchInput');
+    if (searchInput) {
+      searchInput.placeholder = t('search_placeholder');
+      searchInput.dir = meta.dir;
+    }
+    const mobSearchInput = document.getElementById('mobileSearchInput');
+    if (mobSearchInput) {
+      mobSearchInput.placeholder = t('search_placeholder');
+      mobSearchInput.dir = meta.dir;
+    }
+    document.querySelectorAll('.search-submit-btn').forEach((sb) => {
+      sb.setAttribute('aria-label', t('search_btn'));
+    });
+
+    const safeRender = (label, fn) => {
+      if (seq !== state.langSwitchSeq) return;
+      try {
+        fn();
+      } catch (err) {
+        console.error(`[LanguageManager] Failed to update ${label} for "${safeLang}":`, err);
+      }
+    };
+
+    safeRender('WhatsApp links', () => this.syncWhatsAppLinks());
+    safeRender('header', () => this.updateHeaderState());
+    safeRender('navigation', () => this.renderNavigation());
+    safeRender('header kitchen pills', () => this.renderHeaderKitchenPills());
+    safeRender('homepage sections', () => this.renderHomepageSections());
+    safeRender('region strip', () => this.renderRegionStrip());
+    safeRender('filter dropdowns', () => this.populateFilterDropdowns());
+    safeRender('product grid', () => this.renderProductGrid());
+    safeRender('cart drawer', () => this.renderCartDrawer());
+
+    if (state.currentView === 'region' && state.activeRegionPage) {
+      safeRender('regional page', () => this.renderRegionalPage());
+    }
+    if (state.currentView === 'checkout') {
+      safeRender('checkout view', () => this.renderCheckoutView());
+    }
+    if (state.currentView === 'account') {
+      safeRender('account view', () => {
+        if (typeof this.renderAccountView === 'function') {
+          this.renderAccountView();
+        } else {
+          this.loadAndRenderAccountView();
+        }
+      });
+    }
+    if (state.currentView === 'admin' && state.adminData) {
+      safeRender('admin view', () => this.renderAdminViewFromData(state.adminData));
+    }
+
+    // Re-render any currently open modal so active pop-ups immediately reflect the new language
+    const pdpBd = document.getElementById('pdpModalBackdrop');
+    if (pdpBd && pdpBd.style.display === 'flex' && state.activePdpProductId) {
+      safeRender('PDP modal', () => this.openPdpModal(state.activePdpProductId));
+    }
+    const genericBd = document.getElementById('genericModalBackdrop');
+    if (genericBd && genericBd.style.display === 'flex') {
+      if (state.activePolicyModalType) {
+        safeRender('policy modal', () => this.showPolicyModal(state.activePolicyModalType));
+      } else if (state.activeAuthModalMode) {
+        safeRender('auth modal', () => this.openAuthModal(state.activeAuthModalMode));
+      }
+    }
+
+    if (isRtl) {
+      document.documentElement.classList.add('is-rtl');
+    } else {
+      document.documentElement.classList.remove('is-rtl');
+    }
+  },
+
+  setKitchenViewLang(langCode) {
+    this.setLanguage(langCode, true);
+  },
+
+  toggleMobileSearch() {
+    const drawer = document.getElementById('mobileSearchDrawer');
+    if (!drawer) return;
+    const isHidden = drawer.style.display === 'none' || !drawer.style.display;
+    drawer.style.display = isHidden ? 'block' : 'none';
+    this.syncHeaderHeight();
+    if (isHidden) {
+      document.getElementById('mobileSearchInput')?.focus();
+    }
+  },
+
+  handleMobileSearchSubmit(e) {
+    e.preventDefault();
+    const input = document.getElementById('mobileSearchInput');
+    const q = (input?.value || '').trim();
+    const globalInput = document.getElementById('globalSearchInput');
+    if (globalInput) globalInput.value = q;
+    const drawer = document.getElementById('mobileSearchDrawer');
+    if (drawer) drawer.style.display = 'none';
+    state.filters.tripBox = false;
+    state.filters.q = q;
+    this.switchView('shop', true);
+    this.loadProducts();
+  },
+
+  renderHeaderKitchenPills() {
+    const slot = document.getElementById('headerKitchenPillsSlot');
+    if (!slot) return;
+    const regionPillsHtml = KITCHEN_ORDER.map((slug) => {
+      const k = KITCHEN_STOREFRONTS[slug];
+      const isActive = state.currentView === 'region' && state.activeRegionPage === slug;
+      return `
+        <button
+          type="button"
+          class="kitchen-nav-pill ${isActive ? 'active-' + slug : ''}"
+          onclick="app.openRegionalPage('${escapeHtml(slug)}')"
+        >
+          <img src="${escapeHtml(REGION_FLAG_URLS[slug])}" alt="" class="region-btn-flag" />
+          <span>${escapeHtml(k.name)}</span>
+        </button>
+      `;
+    }).join('');
+
+    const allProductsBtnHtml = `
+      <a
+        href="/shop"
+        class="kitchen-nav-pill"
+        onclick="event.preventDefault(); app.openShopView();"
+      >
+        <span dir="${state.lang === 'he' ? 'rtl' : 'ltr'}">${escapeHtml(t('all_products_btn'))}</span>
+      </a>
+    `;
+
+    slot.innerHTML = regionPillsHtml + allProductsBtnHtml;
+  },
+
+  renderNavigation() {
+    const mobileContainer = document.getElementById('mobileNavContainer');
+    if (!mobileContainer) return;
+
+    const activeDepts = state.navigation.filter((c) => c.slug !== 'shop-by-region');
+
+    mobileContainer.innerHTML = `
+      <div style="margin-bottom:16px;border-bottom:1px solid var(--dm-line);padding-bottom:14px;display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="pill-control" style="justify-content:flex-start;" onclick="app.navigateToHome(); app.toggleMobileDrawer(false);">Home</button>
+        <button type="button" class="pill-control" style="justify-content:flex-start;" onclick="app.openShopView(); app.toggleMobileDrawer(false);">Full Shop (/shop)</button>
+        <button type="button" class="pill-control" style="justify-content:flex-start;" onclick="app.openTripBoxCollection(); app.toggleMobileDrawer(false);">Israeli Travellers Trip Box</button>
+        <button type="button" class="pill-control" style="justify-content:flex-start;" onclick="app.handleAccountClick(); app.toggleMobileDrawer(false);">Account / Sign In</button>
+      </div>
+      <div style="margin-bottom:16px;border-bottom:1px solid var(--dm-line);padding-bottom:14px;">
+        <div style="font-family:var(--dm-font-display);font-weight:800;font-size:0.86rem;letter-spacing:0.6px;text-transform:uppercase;color:var(--dm-muted);margin-bottom:10px;">Four Home Kitchens</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          ${KITCHEN_ORDER.map((slug) => {
+            const k = KITCHEN_STOREFRONTS[slug];
+            return `
+              <button
+                type="button"
+                class="${k.tintClass}"
+                style="min-height:48px;border-radius:16px;border:1px solid rgba(28,26,23,0.08);font-family:var(--dm-font-display);font-weight:800;font-size:0.95rem;cursor:pointer;padding:10px 12px;text-align:left;display:flex;align-items:center;gap:8px;"
+                onclick="app.openRegionalPage('${escapeHtml(slug)}'); app.toggleMobileDrawer(false);"
+              >
+                <img src="${escapeHtml(REGION_FLAG_URLS[slug])}" alt="" class="region-btn-flag" />
+                <span>${escapeHtml(k.name)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+      <div>
+        <div style="font-family:var(--dm-font-display);font-weight:800;font-size:0.86rem;letter-spacing:0.6px;text-transform:uppercase;color:var(--dm-muted);margin-bottom:8px;">Shop Aisles</div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          ${activeDepts
+            .map(
+              (cat) => `
+              <button
+                type="button"
+                style="min-height:44px;text-align:left;background:none;border:none;border-radius:12px;padding:8px 10px;font-weight:700;color:var(--dm-ink);cursor:pointer;"
+                onclick="app.selectCategory('${escapeHtml(cat.slug)}'); app.toggleMobileDrawer(false);"
+              >
+                ${escapeHtml(getCategoryLabel(cat))}
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  scrollToSection(sectionId) {
+    this.switchView('storefront', false);
+    setTimeout(() => {
+      const sectionEl = document.getElementById(sectionId);
+      if (!sectionEl) return;
+      const headerEl = document.querySelector('.site-header');
+      const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+      const targetTop = sectionEl.getBoundingClientRect().top + window.scrollY - headerHeight - 18;
+      window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }, 60);
+  },
+
+  // =========================================================================
+  // HOMEPAGE SECTIONS: 4-KITCHEN PICKER + BACK IN STOCK THIS WEEK
+  // =========================================================================
+  renderHomepageSections() {
+    this.renderKitchenPicker();
+    this.renderNewArrivals();
+  },
+
+  renderKitchenPicker() {
+    const grid = document.getElementById('kitchenPickerGrid');
+    if (!grid) return;
+
+    grid.innerHTML = KITCHEN_ORDER.map((slug) => {
+      const k = KITCHEN_STOREFRONTS[slug];
+      const shots = k.packshots.slice(0, 3);
+      return `
+        <article
+          class="kitchen-card ${k.tintClass}"
+          role="link"
+          tabindex="0"
+          onclick="app.openRegionalPage('${escapeHtml(k.slug)}')"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openRegionalPage('${escapeHtml(k.slug)}');}"
+        >
+          <div>
+            <span class="kitchen-badge-pill" style="color:${k.tintColor};">${escapeHtml(k.name)}</span>
+            <h3 class="kitchen-card-title" lang="${escapeHtml(k.lang)}">${escapeHtml(k.cardHeadline)}</h3>
+            <p class="kitchen-card-sub">${escapeHtml(k.cardSubcopy)}</p>
+            <span class="kitchen-card-cta" lang="${escapeHtml(k.lang)}">${escapeHtml(k.cardCta)}</span>
+          </div>
+          <div class="kitchen-packshots-row" aria-hidden="true">
+            ${shots
+              .map(
+                (src) => `
+                <div class="kitchen-packshot-well">
+                  <img src="${escapeHtml(src)}" alt="" loading="lazy" />
+                </div>
+              `
+              )
+              .join('')}
+          </div>
+        </article>
+      `;
+    }).join('');
+  },
+
+  renderProductCardHtml(p) {
+    const isUnassigned = !p.region_slug || p.region_slug === 'unassigned' || !KITCHEN_STOREFRONTS[p.region_slug];
+    const kitchenCfg = isUnassigned ? null : KITCHEN_STOREFRONTS[p.region_slug];
+    const reg = isUnassigned ? null : state.regions.find((r) => r.slug === p.region_slug);
+    const countryName = isUnassigned ? (p.raw_country || 'Imported') : reg ? getRegionLabel(reg) : kitchenCfg.name;
+    const badgeClass = kitchenCfg ? kitchenCfg.badgeTintClass : '';
+    const isHeBadge = state.lang === 'he' && Boolean(reg?.name_he);
+    const inCartItem = (state.cart.items || []).find(
+      (ci) => String(ci.product_id) === String(p.id) && ci.variant_code === 'single'
+    );
+    const localizedTitle = getProductLocalizedTitle(p);
+    const isHeTitle = state.lang === 'he' && Boolean(p.title_he);
+    const hasGenuineDiscount = p.compare_at_price_ils && Number(p.compare_at_price_ils) > Number(p.price_ils);
+    const sizeBadge = String(p.volume_weight || '').trim();
+    const imgUrl = p.primary_image_url || PLACEHOLDER_PRODUCT_IMG;
+    const barcodeText = String(p.barcode || p.barcode_ean || '').trim();
+
+    return `
+      <article class="product-card" data-product-id="${escapeHtml(String(p.id))}">
+        <div class="product-card-media" onclick="app.openPdpModal('${escapeHtml(p.slug)}')">
+          <span class="country-pill-badge ${escapeHtml(badgeClass)}" lang="${isHeBadge ? 'he' : 'en'}" dir="${isHeBadge ? 'rtl' : 'ltr'}">${escapeHtml(countryName)}</span>
+          ${
+            hasGenuineDiscount
+              ? `<span class="badge-sale" lang="en" dir="ltr">SAVE ${p.discount_percent}%</span>`
+              : ''
+          }
+          <img
+            src="${escapeHtml(imgUrl)}"
+            alt="${escapeHtml(localizedTitle)}"
+            loading="lazy"
+            decoding="async"
+            onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';"
+          />
+        </div>
+        ${
+          barcodeText
+            ? `<div class="product-card-barcode" lang="en" dir="ltr" style="font-size:12px;color:var(--dm-muted);margin:6px 0 2px;font-weight:600;">Barcode: ${escapeHtml(barcodeText)}</div>`
+            : ''
+        }
+
+        <div class="product-card-body">
+          <div class="product-meta-top" lang="en" dir="ltr">
+            <span>${escapeHtml(p.vendor_brand || '')}</span>
+            <span>${escapeHtml(sizeBadge)}</span>
+          </div>
+          <h3 class="product-title" lang="${isHeTitle ? 'he' : 'en'}" dir="${isHeTitle ? 'rtl' : 'ltr'}" onclick="app.openPdpModal('${escapeHtml(p.slug)}')">${escapeHtml(localizedTitle)}</h3>
+
+          <div class="product-card-footer">
+            <div lang="en" dir="ltr">
+              <div>
+                <span class="price-current">₪${Number(p.price_ils).toFixed(2)}</span>
+                ${
+                  hasGenuineDiscount
+                    ? `<span class="price-compare">₪${Number(p.compare_at_price_ils).toFixed(2)}</span>`
+                    : ''
+                }
+              </div>
+              ${
+                p.price_per_100_ils
+                  ? `<div class="price-unit">₪${Number(p.price_per_100_ils).toFixed(2)} / ${escapeHtml(p.unit_measure_type || '100g')}</div>`
+                  : ''
+              }
+            </div>
+
+            ${
+              inCartItem
+                ? `
+                  <div class="inline-qty-stepper" onclick="event.stopPropagation()">
+                    <button type="button" class="qty-step-btn" onclick="app.updateCartItemQuantity('${escapeHtml(inCartItem.cart_item_id)}', ${inCartItem.quantity - 1})" aria-label="Decrease quantity">−</button>
+                    <span>${inCartItem.quantity}</span>
+                    <button type="button" class="qty-step-btn" onclick="app.updateCartItemQuantity('${escapeHtml(inCartItem.cart_item_id)}', ${inCartItem.quantity + 1})" aria-label="Increase quantity">+</button>
+                  </div>
+                `
+                : `
+                  <button
+                    type="button"
+                    class="add-circle-btn"
+                    onclick="event.stopPropagation(); app.addToCart('${escapeHtml(String(p.id))}', 'single', 1)"
+                    aria-label="${escapeHtml(t('add_to_basket'))}: ${escapeHtml(localizedTitle)}"
+                    title="${escapeHtml(t('add_to_basket'))}"
+                  >+</button>
+                `
+            }
+          </div>
+        </div>
+      </article>
+    `;
+  },
+
+  renderNewArrivals() {
+    const grid = document.getElementById('newArrivalsGrid');
+    if (!grid) return;
+    if (state.catalogueError && state.allProducts.length === 0) {
+      grid.innerHTML = `
+        <div class="catalogue-error-banner">
+          <h3 style="margin:0 0 8px;">Product catalogue temporarily unavailable</h3>
+          <p style="margin:0 0 14px;color:var(--dm-text-2);">${escapeHtml(state.catalogueError)}</p>
+          <button type="button" class="pill-control" onclick="app.handleRealtimeCatalogueUpdate()">Try again</button>
+        </div>
+      `;
+      return;
+    }
+    const allProds = (state.allProducts || []).filter((p) => p.status !== 'archived');
+    if (allProds.length === 0) {
+      grid.innerHTML = `
+        <div class="catalog-empty-state" style="grid-column:1 / -1;">
+          <h3>${state.lang === 'he' ? 'הקטלוג מתעדכן כעת' : 'New shipment arriving on our shelves'}</h3>
+          <p class="catalog-empty-copy">${state.lang === 'he' ? 'מוצרים חדשים יתווספו אוטומטית ממאגר המוצרים שלנו. להזמנה מהירה שלחו לנו הודעה בוואטסאפ.' : 'Products added to our live catalogue appear here automatically. Message us on WhatsApp if you need anything right away.'}</p>
+          <div class="catalog-empty-actions">
+            <a href="${escapeHtml(getWhatsAppUrl())}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp">${escapeHtml(t('order_on_whatsapp'))}</a>
+          </div>
+        </div>
+      `;
+      return;
+    }
+    const arrivals = allProds.filter((p) => p.is_new_arrival);
+    arrivals.sort((a, b) => (a.region_slug === 'philippines' ? -1 : b.region_slug === 'philippines' ? 1 : 0));
+    const list = (arrivals.length >= 4 ? arrivals : allProds).slice(0, 4);
+    grid.innerHTML = list.map((p) => this.renderProductCardHtml(p, 'new')).join('');
+  },
+
+  // =========================================================================
+  // WISHLIST & PROMO FLOW HANDLERS
+  // =========================================================================
+  toggleWishlist(productId) {
+    const idx = state.wishlist.indexOf(productId);
+    if (idx >= 0) {
+      state.wishlist.splice(idx, 1);
+      showToast('Removed from saved items.');
+    } else {
+      state.wishlist.push(productId);
+      showToast('Saved to your list.');
+    }
+    localStorage.setItem('dinu_wishlist', JSON.stringify(state.wishlist));
+    this.updateHeaderState();
+    this.renderHomepageSections();
+    this.renderProductGrid();
+    if (state.activeRegionPage) {
+      this.renderRegionalPageProducts();
+    }
+  },
+
+  openShopView() {
+    state.filters.tripBox = false;
+    this.switchView('shop', true);
+    this.loadProducts();
+  },
+
+  openTripBoxCollection() {
+    this.resetAllFilters(false);
+    state.filters.tripBox = true;
+    this.switchView('shop', true);
+    this.loadProducts();
+  },
+
+  openGiftBoxFlow(kitchenSlug) {
+    const k = kitchenSlug && KITCHEN_STOREFRONTS[kitchenSlug] ? KITCHEN_STOREFRONTS[kitchenSlug] : null;
+    const title = k ? k.giftBand.title : 'Send a Dinu Gift & Care Box';
+    const desc = k
+      ? k.giftBand.copy
+      : 'Pack snacks and pantry favourites from all four kitchens with a free handwritten note — delivered to any door or pickup locker in Israel.';
+    const waHref = k
+      ? getWhatsAppUrl(k.slug, k.giftBand.whatsappText)
+      : getWhatsAppUrl('en', "Hi Dinu, I'd like to send a Gift Box with a handwritten note in Israel:");
+
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close modal">×</button>
+      <div style="padding-right:42px;">
+        <div style="font-size:13px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:var(--dm-chili);margin-bottom:8px;">
+          GIFT &amp; CARE PACKAGES · ISRAEL DELIVERY
+        </div>
+        <h3 style="font-size:1.85rem;margin:0 0 10px;">${escapeHtml(title)}</h3>
+        <p style="color:var(--dm-text-2);margin:0 0 20px;">${escapeHtml(desc)}</p>
+        <div style="background:var(--dm-cream);border:1px solid var(--dm-line);border-radius:20px;padding:18px;margin-bottom:22px;font-size:0.95rem;">
+          <strong>How it works:</strong>
+          <ol style="margin:8px 0 0;padding-left:20px;color:var(--dm-text-2);line-height:1.6;">
+            <li>Pick snacks, sweets, noodles or tea in your basket — or message us your budget (from ₪95) on WhatsApp.</li>
+            <li>Enter your friend's Israeli address and write your personal note in "Delivery Instructions" at checkout.</li>
+            <li>Order by ${escapeHtml(getSupportDetails().cutoff)} and we deliver it tomorrow with no price tag inside.</li>
+          </ol>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;">
+          <button type="button" class="btn-primary btn-cta-lg" onclick="app.closeGenericModal(); app.openShopView();">
+            Build box in shop →
+          </button>
+          <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp btn-cta-lg">
+            Order gift box on WhatsApp
+          </a>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+  },
+
+  // =========================================================================
+  // KITCHEN STOREFRONTS (/ph, /th, /in, /lk) — ONE DATA-DRIVEN TEMPLATE
+  // =========================================================================
+  openRegionalPage(regionSlug, pushUrl = true) {
+    const normalized = KITCHEN_STOREFRONTS[regionSlug] ? regionSlug : 'philippines';
+    state.activeRegionPage = normalized;
+    state.activeRegionalPage = normalized;
+    state.regionPage = 1;
+    state.regionPageFilters = {
+      region: normalized,
+      category: '',
+      subcategory: '',
+      vendor: '',
+      size: '',
+      dietary: '',
+      maxPrice: 99999,
+      sort: 'featured'
+    };
+
+    const k = KITCHEN_STOREFRONTS[normalized];
+    // Preserve the user's selected global language — never force-override it when opening a kitchen page
+    this.updateLanguagePillUi();
+
+    this.switchView('region', true, pushUrl);
+    this.renderRegionalPage();
+  },
+
+  scrollToRegionCatalog() {
+    const sectionEl = document.getElementById('regionCatalogSection');
+    if (!sectionEl) return;
+    const headerEl = document.querySelector('.site-header');
+    const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+    const targetTop = sectionEl.getBoundingClientRect().top + window.scrollY - headerHeight - 18;
+    window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+  },
+
+  renderRegionalPage() {
+    const container = document.getElementById('view-region');
+    if (!container) return;
+    const slug = state.activeRegionPage || 'philippines';
+    const k = KITCHEN_STOREFRONTS[slug] || KITCHEN_STOREFRONTS.philippines;
+
+    if (typeof state.regionPageFilters.region === 'undefined') {
+      state.regionPageFilters.region = slug;
+    }
+
+    const activeLang = normalizeLanguageCode(state.lang);
+    const activeDir = SUPPORTED_LANGUAGES[activeLang]?.dir || 'ltr';
+    const heroTitle = k.heroTitle[activeLang] || k.heroTitle.en || k.heroTitle[k.lang];
+    const shopLabel = k.shopBtnLabel[activeLang] || k.shopBtnLabel.en;
+    const waLabel = k.whatsappBtnLabel[activeLang] || k.whatsappBtnLabel.en;
+    const waKitchenUrl = getWhatsAppUrl(k.slug);
+    const waGiftUrl = getWhatsAppUrl(k.slug, k.giftBand.whatsappText);
+
+    const departments = state.navigation.filter((c) => c.slug !== 'shop-by-region');
+    const selectedCat = state.regionPageFilters.category || '';
+    const foundCat = state.navigation.find((c) => c.slug === selectedCat);
+    const subcats = foundCat && !foundCat.slug.includes('region') ? foundCat.subcategories : [];
+    const selectedReg = state.regionPageFilters.region;
+    const maxPriceVal = Number(state.regionPageFilters.maxPrice || 150);
+
+    const indiaBannerHtml =
+      slug === 'india'
+        ? `
+      <section class="india-secondary-banner region-secondary-banner" dir="ltr" aria-label="Desh Ka Swaad — Premium Packaged Indian Foods">
+        <img
+          src="/images/banners/India-Banner.jpeg?v=20261125ban1"
+          alt="Desh Ka Swaad — Premium Packaged Indian Foods"
+          class="region-banner-full-img"
+          loading="eager"
+        />
+      </section>
+    `
+        : '';
+
+    const phBannerHtml =
+      slug === 'philippines'
+        ? `
+      <section class="ph-secondary-banner region-secondary-banner" dir="ltr" aria-label="Lasang Pinoy — Premium Packaged Filipino Foods">
+        <img
+          src="/images/banners/Philippine-Banner.jpeg?v=20261125ban1"
+          alt="Lasang Pinoy — Premium Packaged Filipino Foods"
+          class="region-banner-full-img"
+          loading="eager"
+        />
+      </section>
+    `
+        : '';
+
+    const lkBannerHtml =
+      slug === 'sri-lanka'
+        ? `
+      <section class="lk-secondary-banner region-secondary-banner" dir="ltr" aria-label="Lanka Swaadaya — Premium Packaged Sri Lankan Foods">
+        <img
+          src="/images/banners/Sri-Lanka-Banner.jpeg?v=20261125ban1"
+          alt="Lanka Swaadaya — Premium Packaged Sri Lankan Foods"
+          class="region-banner-full-img"
+          loading="eager"
+        />
+      </section>
+    `
+        : '';
+
+    const thBannerHtml =
+      slug === 'thailand'
+        ? `
+      <section class="th-secondary-banner region-secondary-banner" dir="ltr" aria-label="Premium Packaged Thai Foods">
+        <img
+          src="/images/banners/Thailand-Banner.jpeg?v=20261125ban1"
+          alt="Premium Packaged Thai Foods"
+          class="region-banner-full-img"
+          loading="eager"
+        />
+      </section>
+    `
+        : '';
+
+    const topBannerSlot = document.getElementById('regionTopBannerSlot');
+    if (topBannerSlot) {
+      topBannerSlot.innerHTML = `${indiaBannerHtml}${phBannerHtml}${lkBannerHtml}${thBannerHtml}`;
+      topBannerSlot.style.display = 'block';
+    }
+
+    container.innerHTML = `
+      <!-- Regional Product Catalogue with Centralized Category Buttons -->
+      <section id="regionCatalogSection" aria-label="${escapeHtml(k.name)} Product Catalogue">
+        <div id="regCategoryPillsContainer" class="category-pills-bar" role="navigation" aria-label="Product Categories"></div>
+
+        <div class="catalog-layout">
+          <section aria-label="Product Catalogue Results">
+            <div class="catalog-toolbar">
+              <div>
+                <strong id="regActiveCatalogHeading" class="catalog-active-heading">All Products</strong>
+                <span id="regCatalogCountBadge" class="catalog-count-meta"></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <label for="regSortOrderSelect" style="font-size:14px;font-weight:600;">${escapeHtml(t('sort_by_label'))}</label>
+                <select id="regSortOrderSelect" class="select-control" onchange="state.regionPageFilters.sort=this.value; app.loadRegionalCatalogProducts();">
+                  <option value="featured" ${state.regionPageFilters.sort === 'featured' ? 'selected' : ''}>Most Popular</option>
+                  <option value="price-asc" ${state.regionPageFilters.sort === 'price-asc' ? 'selected' : ''}>Price: Low to High (₪)</option>
+                  <option value="price-desc" ${state.regionPageFilters.sort === 'price-desc' ? 'selected' : ''}>Price: High to Low (₪)</option>
+                  <option value="newest" ${state.regionPageFilters.sort === 'newest' ? 'selected' : ''}>Back in Stock / Newest</option>
+                  <option value="title-asc" ${state.regionPageFilters.sort === 'title-asc' ? 'selected' : ''}>Alphabetical (A–Z)</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="regProductGridContainer" class="product-grid catalog-product-grid"></div>
+          </section>
+        </div>
+      </section>
+    `;
+
+    this.renderRegionalCatalogStrip();
+    this.renderCategoryPillsBars();
+    this.loadRegionalCatalogProducts();
+    this.syncHeaderHeight();
+  },
+
+  renderCategoryPillsBars() {
+    const departments = state.navigation.filter((c) => c.slug !== 'shop-by-region');
+
+    const shopCatContainer = document.getElementById('shopCategoryPillsContainer');
+    if (shopCatContainer) {
+      const activeShopCat = state.filters.category || '';
+      const allShopBtn = `
+        <button
+          type="button"
+          class="category-filter-pill ${!activeShopCat ? 'active' : ''}"
+          onclick="app.selectShopCategoryPill('')"
+        >
+          ${escapeHtml(t('all_categories_pill'))}
+        </button>
+      `;
+      const shopBtns = departments
+        .map(
+          (cat) => `
+          <button
+            type="button"
+            class="category-filter-pill ${activeShopCat === cat.slug ? 'active' : ''}"
+            onclick="app.selectShopCategoryPill('${escapeHtml(cat.slug)}')"
+          >
+            ${escapeHtml(getCategoryLabel(cat))}
+          </button>
+        `
+        )
+        .join('');
+      shopCatContainer.innerHTML = allShopBtn + shopBtns;
+    }
+
+    const regCatContainer = document.getElementById('regCategoryPillsContainer');
+    if (regCatContainer) {
+      const activeRegCat = state.regionPageFilters.category || '';
+      const allRegBtn = `
+        <button
+          type="button"
+          class="category-filter-pill ${!activeRegCat ? 'active' : ''}"
+          onclick="app.selectRegionalCategoryPill('')"
+        >
+          ${escapeHtml(t('all_categories_pill'))}
+        </button>
+      `;
+      const regBtns = departments
+        .map(
+          (cat) => `
+          <button
+            type="button"
+            class="category-filter-pill ${activeRegCat === cat.slug ? 'active' : ''}"
+            onclick="app.selectRegionalCategoryPill('${escapeHtml(cat.slug)}')"
+          >
+            ${escapeHtml(getCategoryLabel(cat))}
+          </button>
+        `
+        )
+        .join('');
+      regCatContainer.innerHTML = allRegBtn + regBtns;
+    }
+  },
+
+  selectShopCategoryPill(catSlug) {
+    state.filters.tripBox = false;
+    state.filters.category = catSlug && state.filters.category === catSlug ? '' : catSlug;
+    state.filters.subcategory = '';
+    this.renderCategoryPillsBars();
+    this.loadProducts();
+  },
+
+  selectRegionalCategoryPill(catSlug) {
+    state.regionPageFilters.category = catSlug && state.regionPageFilters.category === catSlug ? '' : catSlug;
+    state.regionPageFilters.subcategory = '';
+    this.renderCategoryPillsBars();
+    this.loadRegionalCatalogProducts();
+  },
+
+  renderRegionalCatalogStrip() {
+    const container = document.getElementById('regRegionPillsContainer');
+    if (!container) return;
+    const activeReg = state.regionPageFilters.region;
+    const allPill = `
+      <button type="button" class="region-pill ${!activeReg ? 'active' : ''}" onclick="app.selectRegionalCatalogRegion('')">
+        ${escapeHtml(t('all_4_regions'))}
+      </button>
+    `;
+    const pills = KITCHEN_ORDER.map((slug) => {
+      const reg = state.regions.find((r) => r.slug === slug) || { slug, name: KITCHEN_STOREFRONTS[slug].name };
+      return `
+        <button
+          type="button"
+          data-kitchen="${escapeHtml(slug)}"
+          class="region-pill ${activeReg === slug ? 'active' : ''}"
+          onclick="app.selectRegionalCatalogRegion('${escapeHtml(slug)}')"
+        >
+          <img src="${escapeHtml(REGION_FLAG_URLS[slug])}" alt="" class="region-btn-flag" />
+          <span>${escapeHtml(getRegionLabel(reg))}</span>
+        </button>
+      `;
+    }).join('');
+    container.innerHTML = allPill + pills;
+  },
+
+  selectRegionalCatalogRegion(regionSlug) {
+    state.regionPageFilters.region = regionSlug;
+    const regSelect = document.getElementById('regFilterRegionSelect');
+    if (regSelect) regSelect.value = regionSlug;
+    this.renderRegionalCatalogStrip();
+    this.loadRegionalCatalogProducts();
+  },
+
+  onRegionalDepartmentChange(catSlug) {
+    state.regionPageFilters.category = catSlug;
+    state.regionPageFilters.subcategory = '';
+    const subSelect = document.getElementById('regFilterSubcategorySelect');
+    if (subSelect) {
+      const found = state.navigation.find((c) => c.slug === catSlug);
+      const subs = found && !found.slug.includes('region') ? found.subcategories : [];
+      subSelect.innerHTML =
+        `<option value="">All Subcategories</option>` +
+        subs.map((s) => `<option value="${escapeHtml(s.slug)}">${escapeHtml(s.name)}</option>`).join('');
+    }
+    this.applyRegionalCatalogFilters();
+  },
+
+  resetRegionalCatalogFilters(reload = true) {
+    const defaultRegion = state.activeRegionPage || 'philippines';
+    state.regionPage = 1;
+    state.regionPageFilters = {
+      region: defaultRegion,
+      category: '',
+      subcategory: '',
+      vendor: '',
+      size: '',
+      dietary: '',
+      maxPrice: 99999,
+      sort: 'featured'
+    };
+    if (document.getElementById('regFilterRegionSelect')) document.getElementById('regFilterRegionSelect').value = defaultRegion;
+    if (document.getElementById('regFilterCategorySelect')) document.getElementById('regFilterCategorySelect').value = '';
+    if (document.getElementById('regFilterSubcategorySelect')) {
+      document.getElementById('regFilterSubcategorySelect').innerHTML = '<option value="">All Subcategories</option>';
+    }
+    if (document.getElementById('regFilterSizeSelect')) document.getElementById('regFilterSizeSelect').value = '';
+    if (document.getElementById('regFilterDietarySelect')) document.getElementById('regFilterDietarySelect').value = '';
+    if (document.getElementById('regFilterVendorSelect')) document.getElementById('regFilterVendorSelect').value = '';
+    if (document.getElementById('regFilterMaxPriceRange')) document.getElementById('regFilterMaxPriceRange').value = '99999';
+    if (document.getElementById('regMaxPriceLabel')) document.getElementById('regMaxPriceLabel').textContent = '₪99999';
+    if (document.getElementById('regSortOrderSelect')) document.getElementById('regSortOrderSelect').value = 'featured';
+
+    this.renderRegionalCatalogStrip();
+    if (reload) this.loadRegionalCatalogProducts();
+  },
+
+  applyRegionalCatalogFilters() {
+    const regSelect = document.getElementById('regFilterRegionSelect');
+    state.regionPage = 1;
+    state.regionPageFilters.region = regSelect ? regSelect.value : (state.regionPageFilters.region ?? '');
+    state.regionPageFilters.category = document.getElementById('regFilterCategorySelect')?.value || '';
+    state.regionPageFilters.subcategory = document.getElementById('regFilterSubcategorySelect')?.value || '';
+    state.regionPageFilters.size = document.getElementById('regFilterSizeSelect')?.value || '';
+    state.regionPageFilters.dietary = document.getElementById('regFilterDietarySelect')?.value || '';
+    state.regionPageFilters.vendor = document.getElementById('regFilterVendorSelect')?.value || '';
+    state.regionPageFilters.maxPrice = Number(document.getElementById('regFilterMaxPriceRange')?.value || 99999);
+    state.regionPageFilters.sort = document.getElementById('regSortOrderSelect')?.value || 'featured';
+    this.renderRegionalCatalogStrip();
+    this.loadRegionalCatalogProducts();
+  },
+
+  async loadRegionalCatalogProducts({ append = false, refresh = false } = {}) {
+    const f = state.regionPageFilters;
+    const grid = document.getElementById('regProductGridContainer');
+    if (!append) {
+      state.regionPage = 1;
+      if (grid && !refresh) grid.innerHTML = renderSkeletonCardsHtml(4);
+    }
+    state.isLoadingRegionProducts = true;
+
+    const params = new URLSearchParams();
+    if (f.category) params.set('category', f.category);
+    if (f.subcategory) params.set('subcategory', f.subcategory);
+    if (f.region) params.set('region', f.region);
+    if (f.vendor) params.set('vendor', f.vendor);
+    if (f.size) params.set('size', f.size);
+    if (f.dietary) params.set('dietary', f.dietary);
+    params.set('maxPrice', String(f.maxPrice || 99999));
+    params.set('sort', f.sort || 'featured');
+    params.set('page', String(state.regionPage));
+    params.set('limit', '24');
+    if (refresh) params.set('refresh', '1');
+
+    const data = await apiFetch(`/api/products?${params.toString()}`);
+    state.isLoadingRegionProducts = false;
+    state.catalogueError = data.catalogue_error || null;
+    const prods = data.products || [];
+    state.regionProducts = append ? [...state.regionProducts, ...prods] : prods;
+    state.regionHasMore = Boolean(data.has_more);
+    state.regionTotal = Number(data.total ?? state.regionProducts.length);
+
+    this.renderRegionalPageProducts();
+  },
+
+  loadMoreRegionalProducts() {
+    if (state.isLoadingRegionProducts || !state.regionHasMore) return;
+    state.regionPage += 1;
+    this.loadRegionalCatalogProducts({ append: true });
+  },
+
+  renderRegionalPageProducts() {
+    const grid = document.getElementById('regProductGridContainer');
+    const heading = document.getElementById('regActiveCatalogHeading');
+    const countBadge = document.getElementById('regCatalogCountBadge');
+    if (!grid) return;
+
+    const f = state.regionPageFilters;
+    const parts = [];
+    if (f.category) {
+      const cat = state.navigation.find((c) => c.slug === f.category);
+      if (cat) parts.push(getCategoryLabel(cat));
+    }
+    if (f.subcategory) parts.push(f.subcategory.replace(/-/g, ' '));
+    if (f.region) {
+      const reg = state.regions.find((r) => r.slug === f.region) || {
+        slug: f.region,
+        name: KITCHEN_STOREFRONTS[f.region]?.name || f.region
+      };
+      parts.push(getRegionLabel(reg));
+    }
+    if (f.dietary) parts.push(f.dietary);
+    if (f.size) parts.push(`Size: ${f.size}`);
+
+    const list = state.regionProducts || [];
+    const totalCount = state.regionTotal || list.length;
+    if (heading) heading.textContent = parts.length > 0 ? parts.join(' · ') : t('all_products_heading');
+    if (countBadge) countBadge.textContent = `(${totalCount} items)`;
+
+    if (state.catalogueError && list.length === 0) {
+      grid.innerHTML = `
+        <div class="catalogue-error-banner">
+          <h3 style="margin:0 0 8px;">Unable to load kitchen catalogue</h3>
+          <p style="margin:0 0 14px;color:var(--dm-text-2);">${escapeHtml(state.catalogueError)}</p>
+          <button type="button" class="pill-control" onclick="app.loadRegionalCatalogProducts({ refresh: true })">Retry</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (list.length === 0) {
+      grid.innerHTML = `
+        <div class="catalog-empty-state">
+          <h3>No matching items in this category</h3>
+          <p class="catalog-empty-copy">Select another category above or message us on WhatsApp if you're looking for a specific brand.</p>
+          <div class="catalog-empty-actions">
+            <a href="${escapeHtml(getWhatsAppUrl(f.region || state.activeRegionPage))}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp">Ask on WhatsApp</a>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const loadMoreHtml = state.regionHasMore
+      ? `<div class="catalogue-load-more-row">
+           <button type="button" class="pill-control btn-cta-secondary" onclick="app.loadMoreRegionalProducts()">Load more products (${list.length} of ${totalCount})</button>
+         </div>`
+      : '';
+
+    grid.innerHTML = list.map((p) => this.renderProductCardHtml(p, 'regcat')).join('') + loadMoreHtml;
+  },
+
+  renderRegionStrip() {
+    const container = document.getElementById('regionPillsContainer');
+    if (!container) return;
+    const allPill = `
+      <button type="button" class="region-pill ${!state.filters.region && !state.filters.tripBox ? 'active' : ''}" onclick="app.selectRegion('')">
+        ${escapeHtml(t('all_4_regions'))}
+      </button>
+    `;
+    const pills = KITCHEN_ORDER.map((slug) => {
+      const reg = state.regions.find((r) => r.slug === slug) || { slug, name: KITCHEN_STOREFRONTS[slug].name };
+      return `
+        <button
+          type="button"
+          data-kitchen="${escapeHtml(slug)}"
+          class="region-pill ${state.filters.region === slug ? 'active' : ''}"
+          onclick="app.selectRegion('${escapeHtml(slug)}')"
+        >
+          <img src="${escapeHtml(REGION_FLAG_URLS[slug])}" alt="" class="region-btn-flag" />
+          <span>${escapeHtml(getRegionLabel(reg))}</span>
+        </button>
+      `;
+    }).join('');
+    container.innerHTML = allPill + pills;
+  },
+
+  populateFilterDropdowns() {
+    this.renderCategoryPillsBars();
+    const catSelect = document.getElementById('filterCategorySelect');
+    if (!catSelect) return;
+    const departments = state.navigation.filter((c) => c.slug !== 'shop-by-region');
+    catSelect.innerHTML =
+      `<option value="">All Categories</option>` +
+      departments.map((d) => `<option value="${escapeHtml(d.slug)}">${escapeHtml(getCategoryLabel(d))}</option>`).join('');
+  },
+
+  onDepartmentSelectChange(catSlug) {
+    state.filters.tripBox = false;
+    state.filters.category = catSlug;
+    state.filters.subcategory = '';
+    const subSelect = document.getElementById('filterSubcategorySelect');
+    if (subSelect) {
+      const found = state.navigation.find((c) => c.slug === catSlug);
+      const subs = found && !found.slug.includes('region') ? found.subcategories : [];
+      subSelect.innerHTML =
+        `<option value="">All Subcategories</option>` +
+        subs.map((s) => `<option value="${escapeHtml(s.slug)}">${escapeHtml(s.name)}</option>`).join('');
+    }
+    this.applyCatalogFilters();
+  },
+
+  selectCategory(catSlug) {
+    state.filters.tripBox = false;
+    this.switchView('shop', true);
+    if (catSlug === 'shop-by-region') {
+      state.filters.category = '';
+      state.filters.subcategory = '';
+    } else {
+      state.filters.category = catSlug;
+      state.filters.subcategory = '';
+    }
+    const catSelect = document.getElementById('filterCategorySelect');
+    if (catSelect) catSelect.value = state.filters.category;
+    this.onDepartmentSelectChange(state.filters.category);
+  },
+
+  selectSubcategory(catSlug, subSlug) {
+    state.filters.tripBox = false;
+    this.switchView('shop', true);
+    state.filters.category = catSlug;
+    state.filters.subcategory = subSlug;
+    const catSelect = document.getElementById('filterCategorySelect');
+    if (catSelect) catSelect.value = catSlug;
+    this.onDepartmentSelectChange(catSlug);
+    const subSelect = document.getElementById('filterSubcategorySelect');
+    if (subSelect) subSelect.value = subSlug;
+    this.applyCatalogFilters();
+  },
+
+  selectRegion(regionSlug, switchToShop = false) {
+    state.filters.tripBox = false;
+    if (switchToShop || state.currentView !== 'shop') {
+      this.switchView('shop', true);
+    }
+    state.filters.region = regionSlug;
+    const regSelect = document.getElementById('filterRegionSelect');
+    if (regSelect) regSelect.value = regionSlug;
+    this.renderRegionStrip();
+    this.loadProducts();
+  },
+
+  filterByAuthenticInventory() {
+    this.resetAllFilters(false);
+    state.filters.authenticOnly = true;
+    this.switchView('shop', true);
+    this.loadProducts();
+  },
+
+  filterByOnSale() {
+    this.resetAllFilters(false);
+    state.filters.onSale = true;
+    this.switchView('shop', true);
+    this.loadProducts();
+  },
+
+  resetAllFilters(reload = true) {
+    state.shopPage = 1;
+    state.filters = {
+      category: '',
+      subcategory: '',
+      region: '',
+      tripBox: false,
+      q: '',
+      vendor: '',
+      size: '',
+      dietary: '',
+      inStock: false,
+      onSale: false,
+      authenticOnly: false,
+      maxPrice: 99999,
+      sort: 'featured'
+    };
+    if (document.getElementById('filterRegionSelect')) document.getElementById('filterRegionSelect').value = '';
+    if (document.getElementById('filterCategorySelect')) document.getElementById('filterCategorySelect').value = '';
+    if (document.getElementById('filterSubcategorySelect')) {
+      document.getElementById('filterSubcategorySelect').innerHTML = '<option value="">All Subcategories</option>';
+    }
+    if (document.getElementById('filterSizeSelect')) document.getElementById('filterSizeSelect').value = '';
+    if (document.getElementById('filterDietarySelect')) document.getElementById('filterDietarySelect').value = '';
+    if (document.getElementById('filterVendorSelect')) document.getElementById('filterVendorSelect').value = '';
+    if (document.getElementById('filterMaxPriceRange')) document.getElementById('filterMaxPriceRange').value = '99999';
+    if (document.getElementById('maxPriceLabel')) document.getElementById('maxPriceLabel').textContent = '₪99999';
+    if (document.getElementById('sortOrderSelect')) document.getElementById('sortOrderSelect').value = 'featured';
+    if (document.getElementById('globalSearchInput')) document.getElementById('globalSearchInput').value = '';
+    if (document.getElementById('mobileSearchInput')) document.getElementById('mobileSearchInput').value = '';
+
+    this.renderRegionStrip();
+    this.renderNavigation();
+    if (reload) this.loadProducts();
+  },
+
+  applyCatalogFilters() {
+    state.shopPage = 1;
+    state.filters.tripBox = false;
+    const regSelect = document.getElementById('filterRegionSelect');
+    state.filters.region = regSelect ? regSelect.value : (state.filters.region || '');
+    state.filters.category = document.getElementById('filterCategorySelect')?.value || '';
+    state.filters.subcategory = document.getElementById('filterSubcategorySelect')?.value || '';
+    state.filters.size = document.getElementById('filterSizeSelect')?.value || '';
+    state.filters.dietary = document.getElementById('filterDietarySelect')?.value || '';
+    state.filters.vendor = document.getElementById('filterVendorSelect')?.value || '';
+    state.filters.maxPrice = Number(document.getElementById('filterMaxPriceRange')?.value || 99999);
+    state.filters.sort = document.getElementById('sortOrderSelect')?.value || 'featured';
+    this.renderRegionStrip();
+    this.renderNavigation();
+    this.loadProducts();
+  },
+
+  async loadProducts({ append = false, refresh = false } = {}) {
+    const grid = document.getElementById('productGridContainer');
+    if (!append) {
+      state.shopPage = 1;
+      if (grid && !refresh && state.currentView === 'shop') {
+        grid.innerHTML = renderSkeletonCardsHtml(8);
+      }
+    }
+    state.isLoadingProducts = true;
+
+    const params = new URLSearchParams();
+    if (state.filters.category) params.set('category', state.filters.category);
+    if (state.filters.subcategory) params.set('subcategory', state.filters.subcategory);
+    if (state.filters.region) params.set('region', state.filters.region);
+    if (state.filters.q) params.set('q', state.filters.q);
+    if (state.filters.vendor) params.set('vendor', state.filters.vendor);
+    if (state.filters.size) params.set('size', state.filters.size);
+    if (state.filters.dietary) params.set('dietary', state.filters.dietary);
+    if (state.filters.inStock) params.set('inStock', 'true');
+    if (state.filters.onSale) params.set('onSale', 'true');
+    if (state.filters.authenticOnly) params.set('authenticOnly', 'true');
+    params.set('maxPrice', String(state.filters.maxPrice || 99999));
+    params.set('sort', state.filters.sort);
+    params.set('page', String(state.shopPage));
+    params.set('limit', '24');
+    if (refresh) params.set('refresh', '1');
+
+    const data = await apiFetch(`/api/products?${params.toString()}`);
+    state.isLoadingProducts = false;
+    state.catalogueError = data.catalogue_error || null;
+    let prods = data.products || [];
+    if (state.filters.tripBox) {
+      prods = prods.filter((p) => p.region_slug === 'india' || p.region_slug === 'thailand');
+    }
+    state.products = append ? [...state.products, ...prods] : prods;
+    state.shopHasMore = Boolean(data.has_more) && !state.filters.tripBox;
+    state.shopTotal = state.filters.tripBox ? state.products.length : Number(data.total ?? state.products.length);
+
+    this.renderProductGrid();
+  },
+
+  loadMoreShopProducts() {
+    if (state.isLoadingProducts || !state.shopHasMore) return;
+    state.shopPage += 1;
+    this.loadProducts({ append: true });
+  },
+
+  renderProductGrid() {
+    const grid = document.getElementById('productGridContainer');
+    const heading = document.getElementById('activeCatalogHeading');
+    const countBadge = document.getElementById('catalogCountBadge');
+    if (!grid) return;
+
+    const parts = [];
+    if (state.filters.tripBox) parts.push('Israeli Travellers Trip Box (India & Thailand)');
+    if (state.filters.authenticOnly) parts.push(t('filter_authentic'));
+    if (state.filters.category) {
+      const cat = state.navigation.find((c) => c.slug === state.filters.category);
+      if (cat) parts.push(getCategoryLabel(cat));
+    }
+    if (state.filters.subcategory) parts.push(state.filters.subcategory.replace(/-/g, ' '));
+    if (state.filters.region) {
+      const reg = state.regions.find((r) => r.slug === state.filters.region);
+      if (reg) parts.push(getRegionLabel(reg));
+    }
+    if (state.filters.dietary) parts.push(state.filters.dietary);
+    if (state.filters.size) parts.push(`Size: ${state.filters.size}`);
+    if (state.filters.q) parts.push(`Search: "${state.filters.q}"`);
+
+    const totalCount = state.shopTotal || state.products.length;
+    if (heading) heading.textContent = parts.length > 0 ? parts.join(' · ') : t('all_products_heading');
+    if (countBadge) countBadge.textContent = `(${totalCount} items)`;
+
+    this.renderCategoryPillsBars();
+
+    if (state.catalogueError && state.products.length === 0) {
+      grid.innerHTML = `
+        <div class="catalogue-error-banner">
+          <h3 style="margin:0 0 8px;">Unable to load product catalogue</h3>
+          <p style="margin:0 0 14px;color:var(--dm-text-2);">${escapeHtml(state.catalogueError)}</p>
+          <button type="button" class="pill-control" onclick="app.loadProducts({ refresh: true })">Retry</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.products.length === 0) {
+      grid.innerHTML = `
+        <div class="catalog-empty-state">
+          <h3>No matching items in this category</h3>
+          <p class="catalog-empty-copy">Select another category above or message us on WhatsApp if you're looking for a specific brand.</p>
+          <div class="catalog-empty-actions">
+            <a href="${escapeHtml(getWhatsAppUrl())}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp">Ask on WhatsApp</a>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const loadMoreHtml = state.shopHasMore
+      ? `<div class="catalogue-load-more-row">
+           <button type="button" class="pill-control btn-cta-secondary" onclick="app.loadMoreShopProducts()">Load more products (${state.products.length} of ${totalCount})</button>
+         </div>`
+      : '';
+
+    grid.innerHTML = state.products.map((p) => this.renderProductCardHtml(p, 'cat')).join('') + loadMoreHtml;
+  },
+
+  // =========================================================================
+  // PREDICTIVE LIVE SEARCH
+  // =========================================================================
+  async handlePredictiveInput(val) {
+    const dd = document.getElementById('predictiveDropdown');
+    if (!dd) return;
+    const q = (val || '').trim();
+    if (q.length < 2) {
+      dd.style.display = 'none';
+      return;
+    }
+
+    try {
+      const data = await apiFetch(`/api/search/predictive?q=${encodeURIComponent(q)}`);
+      let html = '';
+
+      if (data.categories?.length > 0 || data.regions?.length > 0) {
+        html += `<div class="predictive-section-title">Kitchens &amp; Aisles</div>`;
+        (data.regions || []).forEach((r) => {
+          html += `
+            <div class="predictive-item" onclick="app.openRegionalPage('${escapeHtml(r.slug)}'); document.getElementById('predictiveDropdown').style.display='none';">
+              <span><strong>${escapeHtml(getRegionLabel(r))} Kitchen</strong></span>
+              <span style="font-size:0.84rem;font-weight:700;color:var(--dm-green);">Open storefront →</span>
+            </div>
+          `;
+        });
+        (data.categories || []).forEach((c) => {
+          html += `
+            <div class="predictive-item" onclick="app.selectCategory('${escapeHtml(c.parent_slug || c.slug)}'); document.getElementById('predictiveDropdown').style.display='none';">
+              <span><strong>${escapeHtml(getCategoryLabel(c))}</strong></span>
+              <span style="font-size:0.84rem;font-weight:700;color:var(--dm-green);">View aisle →</span>
+            </div>
+          `;
+        });
+      }
+
+      html += `<div class="predictive-section-title">Products</div>`;
+      if (!data.products || data.products.length === 0) {
+        html += `<div style="padding:10px;font-size:0.9rem;color:var(--dm-text-2);">No instant matches for "${escapeHtml(q)}" — message us on WhatsApp to check our shelf.</div>`;
+      } else {
+        data.products.forEach((p) => {
+          const searchSize = String(p.volume_weight || '').trim();
+          html += `
+            <div class="predictive-item" onclick="app.openPdpModal('${escapeHtml(p.slug)}'); document.getElementById('predictiveDropdown').style.display='none';">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <img src="${escapeHtml(p.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" />
+                <div>
+                  <div style="font-weight:600;font-size:0.92rem;color:var(--dm-ink);">${escapeHtml(p.title)}</div>
+                  <div style="font-size:0.8rem;color:var(--dm-muted);">${escapeHtml(p.vendor_brand)}${searchSize ? ` · ${escapeHtml(searchSize)}` : ''}</div>
+                </div>
+              </div>
+              <div style="text-align:right;flex-shrink:0;">
+                <div style="font-family:var(--dm-font-display);font-weight:800;color:var(--dm-ink);">₪${Number(p.price_ils).toFixed(2)}</div>
+              </div>
+            </div>
+          `;
+        });
+      }
+
+      dd.innerHTML = html;
+      dd.style.display = 'block';
+    } catch (e) {
+      console.error(e);
+    }
+  },
+
+  handleSearchSubmit(e) {
+    e.preventDefault();
+    const input = document.getElementById('globalSearchInput');
+    const dd = document.getElementById('predictiveDropdown');
+    if (dd) dd.style.display = 'none';
+    state.filters.tripBox = false;
+    state.filters.q = (input?.value || '').trim();
+    this.switchView('shop', true);
+    this.loadProducts();
+  },
+
+  // =========================================================================
+  // PRODUCT DETAIL MODAL (PDP WITH CLICK-TO-ZOOM + FRONT & BACK PHOTOS)
+  // =========================================================================
+  async openPdpModal(slug) {
+    state.activePdpProductId = slug;
+    try {
+      const data = await apiFetch(`/api/products/${encodeURIComponent(slug)}`);
+      const p = data.product;
+      const reg = data.region;
+      const kitchenCfg = KITCHEN_STOREFRONTS[p.region_slug] || KITCHEN_STOREFRONTS.india;
+      const related = data.related_products || [];
+      const isWished = (state.wishlist || []).includes(p.id);
+      const hasGenuineDiscount = p.compare_at_price_ils && Number(p.compare_at_price_ils) > Number(p.price_ils);
+
+      const backdrop = document.getElementById('pdpModalBackdrop');
+      const content = document.getElementById('pdpModalContent');
+
+      const redLabelsHtml = (p.red_labels || [])
+        .map((lbl) => `<span class="il-red-label">${escapeHtml(lbl)}</span>`)
+        .join(' ');
+
+      const dietaryHtml = (p.dietary_tags || [])
+        .map(
+          (tag) =>
+            `<span style="background:var(--dm-cream);color:var(--dm-green);border:1px solid var(--dm-line-strong);padding:4px 12px;border-radius:999px;font-size:13px;font-weight:700;">${escapeHtml(tag)}</span>`
+        )
+        .join(' ');
+
+      const nutritionEntries = Object.entries(p.nutrition || {});
+
+      content.innerHTML = `
+        <button type="button" class="modal-close-btn" onclick="app.closePdpModal()" aria-label="Close Product Modal">×</button>
+
+        <div style="font-size:14px;color:var(--dm-muted);margin-bottom:14px;padding-right:48px;">
+          Dinu Market / ${escapeHtml(reg?.name || kitchenCfg.name)} / ${escapeHtml(data.category?.name || p.category_slug)}
+        </div>
+
+        <div class="form-grid-2" style="gap:28px;align-items:start;">
+          <div>
+            <div class="pdp-zoom-container" onclick="this.classList.toggle('zoomed')" title="Click to toggle 2x zoom">
+              <img id="pdpMainImage" src="${escapeHtml(p.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(p.title)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" />
+              <span class="pdp-zoom-hint">Click packet to zoom</span>
+            </div>
+            ${
+              p.barcode || p.barcode_ean
+                ? `<div lang="en" dir="ltr" style="font-size:13px;color:var(--dm-muted);margin:8px 0 4px;font-weight:600;">Barcode: ${escapeHtml(String(p.barcode || p.barcode_ean))}</div>`
+                : ''
+            }
+            ${
+              p.secondary_image_url
+                ? `
+                  <div style="display:flex;gap:10px;align-items:center;">
+                    <button type="button" class="pill-control" style="flex:1;font-size:0.84rem;" onclick="document.getElementById('pdpMainImage').src='${escapeHtml(p.primary_image_url)}'">
+                      Front packet
+                    </button>
+                    <button type="button" class="pill-control" style="flex:1;font-size:0.84rem;" onclick="document.getElementById('pdpMainImage').src='${escapeHtml(p.secondary_image_url)}'">
+                      Back Hebrew nutrition label
+                    </button>
+                  </div>
+                `
+                : ''
+            }
+            <div style="margin-top:16px;">
+              <h4 style="margin-top:0;">Nutrition per 100g / 100ml (<span lang="he" dir="rtl">סימון תזונתי</span>)</h4>
+              ${
+                nutritionEntries.length > 0
+                  ? `<table class="data-table">
+                      <tbody>
+                        ${nutritionEntries
+                          .map(
+                            ([kName, vVal]) =>
+                              `<tr><td><strong>${escapeHtml(kName.replace(/_/g, ' ').toUpperCase())}</strong></td><td>${escapeHtml(vVal)}</td></tr>`
+                          )
+                          .join('')}
+                      </tbody>
+                    </table>`
+                  : `<p style="font-size:14px;color:var(--dm-muted);">Full nutritional table printed on packaging.</p>`
+              }
+            </div>
+          </div>
+
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <span class="kitchen-badge-pill" style="color:${kitchenCfg.tintColor};margin-bottom:0;">${escapeHtml(reg?.name || kitchenCfg.name)}</span>
+              <span style="font-weight:700;font-size:14px;color:var(--dm-green);text-transform:uppercase;">${escapeHtml(p.vendor_brand)}</span>
+              <span style="font-size:14px;color:var(--dm-muted);">SKU: ${escapeHtml(p.sku)}</span>
+            </div>
+
+            <h2 style="font-size:1.65rem;margin-bottom:6px;">${escapeHtml(getProductLocalizedTitle(p))}</h2>
+            ${
+              p.title_he
+                ? `<div lang="he" dir="rtl" style="font-size:1rem;color:var(--dm-text-2);margin-bottom:12px;">${escapeHtml(p.title_he)}</div>`
+                : ''
+            }
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+              ${dietaryHtml}
+              ${redLabelsHtml}
+            </div>
+
+            <div style="background:var(--dm-cream);padding:16px;border-radius:18px;border:1px solid var(--dm-line);margin-bottom:16px;">
+              <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">
+                <span id="pdpDynamicPrice" style="font-family:var(--dm-font-display);font-size:1.85rem;font-weight:800;color:var(--dm-ink);">₪${Number(p.price_ils).toFixed(2)}</span>
+                ${
+                  hasGenuineDiscount
+                    ? `<span style="text-decoration:line-through;color:var(--dm-muted);font-size:1rem;">₪${Number(p.compare_at_price_ils).toFixed(2)}</span>`
+                    : ''
+                }
+              </div>
+              <div style="font-size:14px;color:var(--dm-muted);margin-top:4px;">
+                Includes 18% VAT (<span lang="he" dir="rtl">כולל מע״מ</span>) · ₪${Number(p.price_per_100_ils).toFixed(2)} per ${escapeHtml(p.unit_measure_type)}${p.volume_weight || p.size_label ? ` · Net: ${escapeHtml(p.volume_weight || p.size_label)}` : ''}
+              </div>
+            </div>
+
+            <p style="font-size:16px;color:var(--dm-text-2);margin-bottom:16px;">${escapeHtml(getProductLocalizedDesc(p))}</p>
+
+            <div class="form-field">
+              <label for="pdpVariantSelect">Pack size</label>
+              <select
+                id="pdpVariantSelect"
+                onchange="const mult = this.options[this.selectedIndex].dataset.mult; document.getElementById('pdpDynamicPrice').textContent = '₪' + (${Number(p.price_ils)} * Number(mult)).toFixed(2);"
+              >
+                ${(p.variants || [])
+                  .map(
+                    (v) =>
+                      `<option value="${escapeHtml(v.code)}" data-mult="${v.multiplier}">${escapeHtml(v.label)} — ₪${(p.price_ils * v.multiplier).toFixed(2)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap;">
+              <input type="number" id="pdpQtyInput" value="1" min="1" max="99" aria-label="Quantity" style="width:76px;min-height:48px;padding:10px;border:1.5px solid var(--dm-line-strong);border-radius:999px;font-weight:700;text-align:center;" />
+              <button
+                type="button"
+                class="btn-primary btn-cta-lg"
+                style="flex:1;"
+                onclick="app.addToCart('${escapeHtml(String(p.id))}', document.getElementById('pdpVariantSelect').value, document.getElementById('pdpQtyInput').value)"
+              >
+                ${escapeHtml(t('add_to_basket'))}
+              </button>
+              <button
+                type="button"
+                class="pill-control"
+                style="min-height:48px;"
+                onclick="app.toggleWishlist('${escapeHtml(String(p.id))}'); app.openPdpModal('${escapeHtml(p.slug)}');"
+              >
+                ${isWished ? 'Saved' : 'Save'}
+              </button>
+            </div>
+
+            <div style="margin-top:18px;font-size:14px;color:var(--dm-text-2);border-top:1px solid var(--dm-line);padding-top:12px;line-height:1.6;">
+              <div><strong>Ingredients:</strong> ${escapeHtml(p.ingredients || 'See package label.')}</div>
+              ${
+                p.allergens?.length > 0
+                  ? `<div style="color:var(--dm-chili);"><strong>Allergens:</strong> ${escapeHtml(p.allergens.join(', '))}</div>`
+                  : `<div><strong>Allergens:</strong> None declared (see package label).</div>`
+              }
+              <div><strong>Importer (Israel):</strong> ${escapeHtml(p.importer_israel)}</div>
+              <div><strong>Storage:</strong> ${escapeHtml(p.storage_instructions)}</div>
+            </div>
+          </div>
+        </div>
+
+        ${
+          related.length > 0
+            ? `
+              <div style="margin-top:22px;border-top:1px solid var(--dm-line);padding-top:16px;">
+                <h4>More from this kitchen</h4>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
+                  ${related
+                    .map(
+                      (rp) => `
+                      <div style="border:1px solid var(--dm-line);border-radius:16px;padding:12px;cursor:pointer;background:var(--dm-white);" onclick="app.openPdpModal('${escapeHtml(rp.slug)}')">
+                        <div style="height:110px;background:var(--dm-well);border-radius:12px;padding:8px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;">
+                          <img src="${escapeHtml(rp.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(rp.title)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" style="max-width:100%;max-height:100%;object-fit:contain;" />
+                        </div>
+                        <div style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:4px;">${escapeHtml(rp.title)}</div>
+                        <div style="font-family:var(--dm-font-display);font-weight:800;color:var(--dm-ink);font-size:15px;">₪${Number(rp.price_ils).toFixed(2)}</div>
+                      </div>
+                    `
+                    )
+                    .join('')}
+                </div>
+              </div>
+            `
+            : ''
+        }
+      `;
+
+      backdrop.style.display = 'flex';
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  closePdpModal() {
+    state.activePdpProductId = null;
+    const backdrop = document.getElementById('pdpModalBackdrop');
+    if (backdrop) backdrop.style.display = 'none';
+  },
+
+  async submitProductReview(e, slug) {
+    e.preventDefault();
+    try {
+      const rating = document.getElementById('reviewRatingInput').value;
+      const title = document.getElementById('reviewTitleInput').value;
+      const body = document.getElementById('reviewBodyInput').value;
+      await apiFetch(`/api/products/${encodeURIComponent(slug)}/reviews`, {
+        method: 'POST',
+        body: JSON.stringify({ rating, title, body })
+      });
+      showToast('Thank you! Your review has been recorded.');
+      this.openPdpModal(slug);
+      this.loadProducts();
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  // =========================================================================
+  // PERSISTENT SHOPPING BASKET OPERATIONS
+  // =========================================================================
+  async addToCart(productId, variantCode = 'single', quantity = 1) {
+    try {
+      const res = await apiFetch('/api/cart/items', {
+        method: 'POST',
+        body: JSON.stringify({ product_id: productId, variant_code: variantCode, quantity: Number(quantity) })
+      });
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderHomepageSections();
+      this.renderProductGrid();
+      if (state.activeRegionPage) this.renderRegionalPageProducts();
+      showToast(res.message || 'Added to basket');
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async updateCartItemQuantity(cartItemId, nextQuantity) {
+    try {
+      const res = await apiFetch(`/api/cart/items/${encodeURIComponent(cartItemId)}`, {
+        method: nextQuantity <= 0 ? 'DELETE' : 'PATCH',
+        body: JSON.stringify({ quantity: nextQuantity })
+      });
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderHomepageSections();
+      this.renderProductGrid();
+      if (state.activeRegionPage) this.renderRegionalPageProducts();
+      if (document.getElementById('view-checkout').style.display !== 'none') {
+        this.renderCheckoutView();
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async applyPromoCode(e) {
+    e.preventDefault();
+    const input = document.getElementById('cartPromoInput');
+    const code = (input?.value || '').trim();
+    try {
+      const res = await apiFetch('/api/cart/discount', {
+        method: 'POST',
+        body: JSON.stringify({ code })
+      });
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      if (document.getElementById('view-checkout').style.display !== 'none') {
+        this.renderCheckoutView();
+      }
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  toggleCartDrawer(open) {
+    const bd = document.getElementById('cartDrawerBackdrop');
+    if (!bd) return;
+    if (open) {
+      this.renderCartDrawer();
+      bd.style.display = 'flex';
+    } else {
+      bd.style.display = 'none';
+    }
+  },
+
+  toggleMobileDrawer(open) {
+    const bd = document.getElementById('mobileDrawerBackdrop');
+    if (bd) bd.style.display = open ? 'flex' : 'none';
+  },
+
+  renderCartDrawer() {
+    const barEl = document.getElementById('cartFreeShippingBar');
+    const itemsEl = document.getElementById('cartDrawerItems');
+    const footerEl = document.getElementById('cartDrawerFooter');
+    if (!itemsEl) return;
+
+    const cart = state.cart;
+    const { freeThreshold } = getSupportDetails();
+    const subtotal = Number(cart.discounted_subtotal_ils ?? cart.subtotal_ils ?? 0);
+    const remainingForFree = Math.max(0, Number((freeThreshold - subtotal).toFixed(2)));
+
+    if (barEl) {
+      barEl.innerHTML = `
+        <div>Domestic Delivery Across Israel Only · All Prices Include 18% VAT (₪ ILS)</div>
+        <div style="font-size:13px;color:var(--dm-green);margin-top:3px;">
+          ${
+            freeThreshold > 0
+              ? remainingForFree <= 0 && (cart.item_count || 0) > 0
+                ? `Unlocked free standard delivery across Gush Dan (over ₪${freeThreshold})`
+                : `Add ₪${remainingForFree.toFixed(2)} more for free delivery over ₪${freeThreshold}`
+              : ''
+          }
+        </div>
+      `;
+    }
+
+    if (!cart.items || cart.items.length === 0) {
+      itemsEl.innerHTML = `
+        <div class="cart-empty-state">
+          <h4 style="font-size:1.25rem;margin-bottom:8px;">Your basket is empty</h4>
+          <p style="font-size:15px;color:var(--dm-text-2);margin-bottom:20px;">
+            Mix groceries from the Philippines, Thailand, India and Sri Lanka in one basket — delivered tomorrow across Israel.
+          </p>
+          <button type="button" class="btn-primary" onclick="app.toggleCartDrawer(false)">Continue shopping</button>
+        </div>
+      `;
+      footerEl.innerHTML = '';
+      return;
+    }
+
+    itemsEl.innerHTML = cart.items
+      .map(
+        (item) => `
+        <div class="cart-line-item">
+          <img src="${escapeHtml(item.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" />
+          <div>
+            <div style="font-weight:600;font-size:15px;line-height:1.3;">${escapeHtml(item.title)}</div>
+            <div style="font-size:14px;color:var(--dm-muted);margin:2px 0 8px;">${escapeHtml(item.variant_label)} · ₪${Number(item.unit_price_ils).toFixed(2)}</div>
+            <div class="inline-qty-stepper" style="height:38px;">
+              <button type="button" class="qty-step-btn" style="height:38px;width:34px;" onclick="app.updateCartItemQuantity('${escapeHtml(item.cart_item_id)}', ${item.quantity - 1})" aria-label="Decrease quantity">−</button>
+              <span>${item.quantity}</span>
+              <button type="button" class="qty-step-btn" style="height:38px;width:34px;" onclick="app.updateCartItemQuantity('${escapeHtml(item.cart_item_id)}', ${item.quantity + 1})" aria-label="Increase quantity">+</button>
+            </div>
+          </div>
+          <div class="cart-line-end">
+            <div style="font-family:var(--dm-font-display);font-weight:800;color:var(--dm-ink);">₪${Number(item.line_total_ils).toFixed(2)}</div>
+            <button type="button" style="background:none;border:none;color:var(--dm-chili);font-size:14px;font-weight:600;cursor:pointer;margin-top:8px;min-height:36px;padding:0;" onclick="app.updateCartItemQuantity('${escapeHtml(item.cart_item_id)}', 0)">Remove</button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    footerEl.innerHTML = `
+      <form onsubmit="app.applyPromoCode(event)" style="display:flex;gap:8px;margin-bottom:12px;">
+        <input
+          type="text"
+          id="cartPromoInput"
+          placeholder="Promo code (WELCOME10, DINU25)"
+          value="${escapeHtml(cart.discount_code || '')}"
+          style="flex:1;min-height:44px;padding:8px 14px;border:1.5px solid var(--dm-line-strong);border-radius:999px;font-size:14px;background:var(--dm-white);"
+        />
+        <button type="submit" class="pill-control">Apply</button>
+      </form>
+
+      <div style="font-size:15px;display:flex;flex-direction:column;gap:6px;margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;">
+          <span>Subtotal (${cart.item_count} items):</span>
+          <strong>₪${Number(cart.subtotal_ils).toFixed(2)}</strong>
+        </div>
+        ${
+          cart.discount_amount_ils > 0
+            ? `<div style="display:flex;justify-content:space-between;color:var(--dm-chili);">
+                 <span>Discount (${escapeHtml(cart.discount_code)}):</span>
+                 <strong>−₪${Number(cart.discount_amount_ils).toFixed(2)}</strong>
+               </div>`
+            : ''
+        }
+        <div style="display:flex;justify-content:space-between;">
+          <span>Delivery (${escapeHtml(cart.zone_name || 'Israel')}):</span>
+          <strong>${cart.shipping_cost_ils === 0 ? '<span style="color:var(--dm-green);">FREE (₪0.00)</span>' : '₪' + Number(cart.shipping_cost_ils).toFixed(2)}</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:1.1rem;border-top:1px solid var(--dm-line);padding-top:10px;margin-top:4px;color:var(--dm-ink);">
+          <strong>Total (incl. 18% VAT):</strong>
+          <strong style="font-family:var(--dm-font-display);">₪${Number(cart.total_ils).toFixed(2)}</strong>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="btn-primary btn-cta-lg" style="width:100%;" onclick="app.toggleCartDrawer(false); app.switchView('checkout');">
+          Proceed to Checkout →
+        </button>
+        <button type="button" class="pill-control" style="width:100%;" onclick="app.toggleCartDrawer(false)">
+          Continue Shopping
+        </button>
+      </div>
+    `;
+  },
+
+  // =========================================================================
+  // VIEW ROUTING (/, /shop, /ph, /th, /in, /lk, Checkout, Account, Admin)
+  // =========================================================================
+  navigateToHome() {
+    state.activeRegionPage = null;
+    this.switchView('storefront', true);
+  },
+
+  switchView(viewName, scrollToTop = true, pushUrl = true) {
+    state.currentView = viewName;
+    document.body.setAttribute('data-view', viewName);
+    ['storefront', 'shop', 'region', 'checkout', 'account', 'admin'].forEach((v) => {
+      const el = document.getElementById(`view-${v}`);
+      if (el) el.style.display = v === viewName ? 'block' : 'none';
+    });
+
+    // Step 5 Header #3: On kitchen pages, swap the search bar for the four kitchen pills
+    const searchSlot = document.getElementById('headerSearchSlot');
+    const pillsSlot = document.getElementById('headerKitchenPillsSlot');
+    const topBannerSlot = document.getElementById('regionTopBannerSlot');
+    if (viewName === 'region') {
+      if (searchSlot) searchSlot.style.display = 'none';
+      if (pillsSlot) {
+        pillsSlot.style.display = 'flex';
+        this.renderHeaderKitchenPills();
+      }
+      if (topBannerSlot) topBannerSlot.style.display = 'block';
+    } else {
+      if (searchSlot) searchSlot.style.display = 'block';
+      if (pillsSlot) pillsSlot.style.display = 'none';
+      if (topBannerSlot) {
+        topBannerSlot.style.display = 'none';
+        topBannerSlot.innerHTML = '';
+      }
+    }
+
+    if (pushUrl && window.location.protocol !== 'file:') {
+      let targetPath = '/';
+      if (viewName === 'shop') targetPath = '/shop';
+      else if (viewName === 'region' && state.activeRegionPage) {
+        targetPath = KITCHEN_SLUG_TO_PATH[state.activeRegionPage] || '/ph';
+      }
+      if (['storefront', 'shop', 'region'].includes(viewName) && window.location.pathname !== targetPath) {
+        try {
+          window.history.pushState({ view: viewName, region: state.activeRegionPage }, '', targetPath);
+        } catch {}
+      }
+    }
+
+    this.syncWhatsAppLinks();
+    this.syncHeaderHeight();
+
+    if (viewName === 'checkout') this.renderCheckoutView();
+    if (viewName === 'account') this.loadAndRenderAccountView();
+    if (viewName === 'admin') {
+      this.loadAndRenderAdminView();
+    }
+    if (scrollToTop) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  },
+
+  handleAccountClick() {
+    if (state.user) {
+      this.switchView('account');
+    } else {
+      this.openAuthModal('login');
+    }
+  },
+
+  switchCustomerAccount() {
+    this.openAuthModal('login');
+  },
+
+  togglePasswordVisibility(inputId, btnEl) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const isHidden = input.type === 'password';
+    input.type = isHidden ? 'text' : 'password';
+    if (btnEl) {
+      btnEl.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+      btnEl.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+      btnEl.textContent = isHidden ? 'Hide' : 'Show';
+    }
+  },
+
+  // =========================================================================
+  // AUTHENTICATION MODAL & DEMO QUICK LOGINS
+  // =========================================================================
+  openAuthModal(mode = 'login') {
+    state.activeAuthModalMode = mode;
+    state.activePolicyModalType = null;
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close modal">×</button>
+      <div class="auth-modal-head">
+        <img src="images/brand/dinu-logo.png" alt="Dinu Market" class="auth-modal-logo" />
+        <h3 style="margin:8px 0 4px;">${mode === 'register' ? 'Create Your Dinu Market Account' : 'Sign In to Dinu Market'}</h3>
+        <p style="font-size:14px;color:var(--dm-text-2);margin:0;">
+          Any items currently in your basket are automatically kept when you sign in.
+        </p>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-bottom:16px;">
+        <button type="button" class="${mode === 'login' ? 'btn-primary' : 'pill-control'}" style="flex:1;" onclick="app.openAuthModal('login')">Sign In</button>
+        <button type="button" class="${mode === 'register' ? 'btn-primary' : 'pill-control'}" style="flex:1;" onclick="app.openAuthModal('register')">Register</button>
+        <button type="button" class="${mode === 'reset' ? 'btn-primary' : 'pill-control'}" style="flex:1;" onclick="app.openAuthModal('reset')">Reset Password</button>
+      </div>
+
+      ${
+        mode === 'login'
+          ? `
+            <form onsubmit="app.submitLoginForm(event)">
+              <div class="form-field">
+                <label>Email Address</label>
+                <input type="email" id="authEmailInput" required placeholder="customer@dinumarket.co.il" value="customer@dinumarket.co.il" />
+              </div>
+              <div class="form-field">
+                <label for="authPasswordInput">Password</label>
+                <div class="password-input-wrap">
+                  <input type="password" id="authPasswordInput" required placeholder="••••••••" value="Customer2026!" />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                    onclick="app.togglePasswordVisibility('authPasswordInput', this)"
+                  >Show</button>
+                </div>
+              </div>
+              <button type="submit" class="btn-primary btn-cta-lg" style="width:100%;">Sign In &amp; Sync Basket</button>
+            </form>
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--dm-line);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="pill-control" onclick="app.quickDemoLogin('customer')">Demo Customer</button>
+              <button type="button" class="pill-control" onclick="app.quickDemoLogin('admin')">Admin Dashboard</button>
+            </div>
+          `
+          : mode === 'register'
+          ? `
+            <form onsubmit="app.submitRegisterForm(event)">
+              <div class="form-field">
+                <label>Full Name</label>
+                <input type="text" id="regNameInput" required placeholder="e.g., Yael Mizrahi" />
+              </div>
+              <div class="form-field">
+                <label>Email Address</label>
+                <input type="email" id="regEmailInput" required placeholder="yael@example.co.il" />
+              </div>
+              <div class="form-field">
+                <label>Israeli Mobile Phone (for Courier SMS)</label>
+                <input type="tel" id="regPhoneInput" required placeholder="054-123-4567" />
+              </div>
+              <div class="form-field">
+                <label for="regPasswordInput">Password (Min. 8 characters, hashed with scrypt)</label>
+                <div class="password-input-wrap">
+                  <input type="password" id="regPasswordInput" required minlength="8" placeholder="At least 8 characters" />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    aria-label="Show password"
+                    aria-pressed="false"
+                    onclick="app.togglePasswordVisibility('regPasswordInput', this)"
+                  >Show</button>
+                </div>
+              </div>
+              <label class="filter-check-row" style="margin-bottom:14px;">
+                <input type="checkbox" id="regMarketingCheck" />
+                <span style="font-size:0.8rem;">Opt-in to promotional offers (Unchecked by default per Israeli Section 30A Privacy Law)</span>
+              </label>
+              <button type="submit" class="btn-primary" style="width:100%;padding:12px;">Create Account &amp; Preserve Basket</button>
+            </form>
+          `
+          : `
+            <form onsubmit="app.requestPasswordResetCode(event)" style="margin-bottom:14px;">
+              <div class="form-field">
+                <label>Step 1: Enter Account Email to Receive 6-Digit Reset OTP</label>
+                <div style="display:flex;gap:8px;">
+                  <input type="email" id="resetEmailInput" required placeholder="customer@dinumarket.co.il" value="customer@dinumarket.co.il" style="flex:1;" />
+                  <button type="submit" class="btn-outline" style="padding:8px 12px;font-size:0.8rem;">Send Code</button>
+                </div>
+              </div>
+            </form>
+            <form onsubmit="app.confirmPasswordReset(event)">
+              <div class="form-field">
+                <label>Step 2: 6-Digit Verification Code</label>
+                <input type="text" id="resetCodeInput" required placeholder="Enter 6-digit code" />
+              </div>
+              <div class="form-field">
+                <label>New Password (Min. 8 characters)</label>
+                <input type="password" id="resetNewPassInput" required minlength="8" placeholder="New strong password" />
+              </div>
+              <button type="submit" class="btn-primary" style="width:100%;padding:12px;">Reset Password</button>
+            </form>
+          `
+      }
+    `;
+    bd.style.display = 'flex';
+  },
+
+  closeGenericModal() {
+    state.activePolicyModalType = null;
+    state.activeAuthModalMode = null;
+    const bd = document.getElementById('genericModalBackdrop');
+    if (bd) bd.style.display = 'none';
+  },
+
+  async submitLoginForm(e) {
+    e.preventDefault();
+    try {
+      const email = document.getElementById('authEmailInput').value;
+      const password = document.getElementById('authPasswordInput').value;
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      });
+      state.user = res.user;
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderProductGrid();
+      this.closeGenericModal();
+      showToast(res.message);
+      if (document.getElementById('view-checkout').style.display !== 'none') {
+        this.renderCheckoutView();
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async submitRegisterForm(e) {
+    e.preventDefault();
+    try {
+      const full_name = document.getElementById('regNameInput').value;
+      const email = document.getElementById('regEmailInput').value;
+      const phone = document.getElementById('regPhoneInput').value;
+      const password = document.getElementById('regPasswordInput').value;
+      const marketing_opt_in = document.getElementById('regMarketingCheck').checked;
+
+      const res = await apiFetch('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ full_name, email, phone, password, marketing_opt_in })
+      });
+      state.user = res.user;
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderProductGrid();
+      this.closeGenericModal();
+      showToast(res.message);
+      if (document.getElementById('view-checkout').style.display !== 'none') {
+        this.renderCheckoutView();
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async quickDemoLogin(role) {
+    try {
+      const credentials =
+        role === 'admin'
+          ? { email: 'admin@dinumarket.co.il', password: 'AdminDinu2026!' }
+          : { email: 'customer@dinumarket.co.il', password: 'Customer2026!' };
+
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(credentials)
+      });
+      state.user = res.user;
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderProductGrid();
+      this.closeGenericModal();
+      showToast(res.message);
+      if (role === 'admin') {
+        this.switchView('admin');
+      } else if (document.getElementById('view-checkout').style.display !== 'none') {
+        this.renderCheckoutView();
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async logout() {
+    try {
+      const res = await apiFetch('/api/auth/logout', { method: 'POST' });
+      state.user = null;
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderProductGrid();
+      this.switchView('storefront');
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  // =========================================================================
+  // SECTIONS 9, 10, 11, 12: ISRAEL-ONLY CHECKOUT (GUEST CHECKOUT + CUSTOMER ACCOUNTS)
+  // =========================================================================
+  async renderCheckoutView() {
+    const container = document.getElementById('view-checkout');
+    if (!container) return;
+
+    const cartRes = await apiFetch(
+      `/api/cart?zone=${encodeURIComponent(state.checkout.zone_code)}&deliveryMethod=${encodeURIComponent(state.checkout.delivery_method)}`
+    );
+    state.cart = cartRes.cart;
+    this.updateHeaderState();
+
+    if (state.user) {
+      try {
+        const acc = await apiFetch('/api/account');
+        state.accountData.addresses = acc.addresses || [];
+        if (!state.checkout.street_address && state.accountData.addresses.length > 0) {
+          const def = state.accountData.addresses[0];
+          const nameParts = (def.recipient_name || state.user.full_name || '').split(' ');
+          state.checkout.first_name = state.checkout.first_name || nameParts[0] || '';
+          state.checkout.last_name = state.checkout.last_name || nameParts.slice(1).join(' ') || '';
+          state.checkout.recipient_name = def.recipient_name;
+          state.checkout.email = state.checkout.email || state.user.email || '';
+          state.checkout.phone = def.phone;
+          state.checkout.city = def.city;
+          state.checkout.zone_code = def.zone_code;
+          state.checkout.street_address = def.street_address;
+          state.checkout.building_number = state.checkout.building_number || '12';
+          state.checkout.apartment_floor = def.apartment_floor;
+          state.checkout.entrance_code = def.entrance_code;
+          state.checkout.postal_code = def.postal_code || '6439602';
+          state.checkout.delivery_notes = def.delivery_notes;
+        }
+      } catch {}
+    }
+
+    const steps = [
+      '1. Guest or Account',
+      '2. Israeli Address',
+      '3. Delivery Method',
+      '4. Cost Calculation',
+      '5. Order Summary',
+      '6. Payment Method',
+      '7. Payment Processing',
+      '8. Order Confirmation',
+      '9. Email & Tax Invoice'
+    ];
+
+    if (state.checkout.last_confirmed_order) {
+      const ord = state.checkout.last_confirmed_order;
+      container.innerHTML = `
+        <div class="checkout-steps-bar">
+          ${steps.map((s) => `<div class="checkout-step-chip done">${escapeHtml(s)}</div>`).join('')}
+        </div>
+
+        <div class="card-panel" style="border-top:5px solid var(--brand-green);max-width:860px;margin:0 auto;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:2px solid var(--border);padding-bottom:16px;margin-bottom:18px;">
+            <div>
+              ${
+                ord.is_test_order
+                  ? `<span style="display:inline-block;background:#FEF3C7;border:1px solid #D97706;color:#92400E;font-size:0.78rem;font-weight:800;padding:3px 10px;border-radius:999px;margin-right:6px;">TEST ORDER (SANDBOX)</span>`
+                  : ''
+              }
+              <span class="badge-authentic" style="font-size:0.8rem;">ORDER CONFIRMED • STATUS: ${escapeHtml(ord.status || 'Payment Received')}</span>
+              <h2 style="margin:6px 0 2px;">Thank You! ${ord.is_test_order ? 'Test ' : ''}Order ${escapeHtml(ord.order_number)} is Confirmed</h2>
+              <div style="font-size:0.88rem;color:var(--text-secondary);">
+                Official Israeli Tax Invoice (חשבונית מס קבלה): <strong>${escapeHtml(ord.tax_invoice_number)}</strong> • Transaction Ref: <strong>${escapeHtml(ord.transaction_ref)}</strong>
+              </div>
+            </div>
+            <button type="button" class="btn-outline" onclick="window.print()">Print Tax Invoice / Receipt</button>
+          </div>
+
+          <div class="form-grid-2" style="margin-bottom:18px;">
+            <div style="background:var(--surface);padding:14px;border-radius:8px;">
+              <h4>Domestic Israeli Delivery &amp; Live Tracking</h4>
+              <div style="font-size:0.86rem;">
+                <strong>Recipient:</strong> ${escapeHtml(ord.shipping_address.recipient_name)} (${escapeHtml(ord.shipping_address.phone)})<br/>
+                <strong>Address:</strong> ${escapeHtml(ord.shipping_address.street_address)} ${escapeHtml(ord.shipping_address.building_number || '')}, ${escapeHtml(ord.shipping_address.apartment_floor || '')}, ${escapeHtml(ord.shipping_address.city)} ${escapeHtml(ord.shipping_address.postal_code || '')}, Israel (${escapeHtml(ord.zone_code)})<br/>
+                <strong>Carrier:</strong> ${escapeHtml(ord.carrier_name)}<br/>
+                <strong>Tracking Number:</strong> <span style="color:var(--brand-forest);font-weight:800;">${escapeHtml(ord.tracking_number)}</span>
+              </div>
+            </div>
+            <div style="background:var(--surface);padding:14px;border-radius:8px;">
+              <h4>Confirmation Email &amp; Payment Receipt</h4>
+              <div style="font-size:0.86rem;">
+                <strong>Sent To:</strong> ${escapeHtml(ord.email_sent_to || ord.customer_email)}${ord.is_test_order ? ' <span style="color:#B45309;font-weight:700;">(Test Mode Override)</span>' : ''}<br/>
+                ${ord.email_subject ? `<strong>Subject:</strong> ${escapeHtml(ord.email_subject)}<br/>` : ''}
+                <strong>Payment Status:</strong> ${escapeHtml(ord.payment_status || 'captured')}<br/>
+                <strong>Payment Method:</strong> ${escapeHtml(ord.payment_method.toUpperCase())} ${ord.card_last4 ? '(•••• ' + escapeHtml(ord.card_last4) + ')' : ''}<br/>
+                <strong>Total Paid (incl. 18% VAT):</strong> <span style="font-size:1.1rem;font-weight:800;color:var(--brand-forest);">₪${Number(ord.total_ils).toFixed(2)}</span> (VAT: ₪${Number(ord.vat_included_ils).toFixed(2)})
+              </div>
+            </div>
+          </div>
+
+          <h4>Itemized Order Summary</h4>
+          <table class="data-table" style="margin-bottom:20px;">
+            <thead>
+              <tr><th>Product</th><th>Pack Variant</th><th>Qty</th><th>Unit Price</th><th>Line Total</th></tr>
+            </thead>
+            <tbody>
+              ${(ord.items || [])
+                .map(
+                  (it) => `
+                  <tr>
+                    <td><strong>${escapeHtml(it.title)}</strong></td>
+                    <td>${escapeHtml(it.variant_label)}</td>
+                    <td>${it.quantity}</td>
+                    <td>₪${Number(it.unit_price_ils).toFixed(2)}</td>
+                    <td><strong>₪${Number(it.line_total_ils).toFixed(2)}</strong></td>
+                  </tr>
+                `
+                )
+                .join('')}
+            </tbody>
+          </table>
+
+          <div class="modal-actions-end">
+            ${
+              state.user
+                ? `<button type="button" class="btn-outline" onclick="state.checkout.last_confirmed_order=null; app.switchView('account');">
+                     View Order History &amp; Tracking
+                   </button>`
+                : ''
+            }
+            <button type="button" class="btn-primary" onclick="state.checkout.last_confirmed_order=null; app.switchView('storefront');">
+              Continue Shopping at DINU MARKET →
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const activeZone = state.shippingZones.find((z) => z.zone_code === state.checkout.zone_code) || state.shippingZones[0] || {};
+
+    container.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <h2 style="margin:0;">DINU MARKET Checkout</h2>
+        <button type="button" class="btn-outline" onclick="app.switchView('storefront')">← Back to Storefront</button>
+      </div>
+
+      <div class="checkout-steps-bar" role="navigation" aria-label="Checkout Steps">
+        ${steps
+          .map(
+            (s, idx) =>
+              `<button type="button" class="checkout-step-chip" onclick="app.jumpToCheckoutStep(${idx})">${escapeHtml(s)}</button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="checkout-grid">
+        <div>
+          <!-- STEP 1: GUEST CHECKOUT OR SIGNED-IN CUSTOMER ACCOUNT -->
+          <div class="card-panel" id="checkoutStep1">
+            <h3>Step 1: Checkout Mode (Guest Checkout or Customer Account)</h3>
+            ${
+              state.user
+                ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F6EE;padding:12px 16px;border-radius:8px;border:1px solid var(--brand-green);">
+                     <div>
+                       <strong>Signed in as ${escapeHtml(state.user.full_name)}</strong> (${escapeHtml(state.user.email)})
+                       <div style="font-size:0.8rem;color:var(--brand-forest);">Your order will be saved to your account history with saved addresses.</div>
+                     </div>
+                     <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.78rem;" onclick="app.logout()">Switch / Guest Mode</button>
+                   </div>`
+                : `<div style="background:var(--surface);border:1.5px solid var(--brand-gold);padding:14px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                     <div>
+                       <strong>Guest Checkout Enabled</strong>
+                       <div style="font-size:0.82rem;color:var(--text-secondary);">You can complete your purchase below as a Guest, or sign in to use saved addresses and order history.</div>
+                     </div>
+                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                       <button type="button" class="btn-primary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.openAuthModal('login')">Sign In</button>
+                       <button type="button" class="btn-outline" style="padding:7px 14px;font-size:0.82rem;" onclick="app.openAuthModal('register')">Register</button>
+                       <button type="button" class="btn-secondary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.quickDemoLogin('customer')">Demo Customer</button>
+                     </div>
+                   </div>`
+            }
+          </div>
+
+          <form onsubmit="app.submitCheckoutOrder(event)">
+            <!-- STEP 2: DELIVERY ADDRESS & CONTACT DETAILS -->
+            <div class="card-panel" id="checkoutStep2">
+              <h3>Step 2: Contact Details &amp; Delivery Address</h3>
+              <div style="background:#FFF8EB;border:1px solid var(--brand-gold);padding:10px 14px;border-radius:6px;font-size:0.83rem;margin-bottom:14px;">
+                <strong>Delivery Geographic Scope:</strong> DINU MARKET delivers exclusively within <strong>Israel</strong>. International shipping addresses outside Israel are not accepted.
+              </div>
+
+              ${
+                state.accountData.addresses.length > 0
+                  ? `<div style="margin-bottom:14px;">
+                       <label style="font-size:0.82rem;font-weight:700;display:block;margin-bottom:6px;">Saved Account Addresses (Click to auto-fill):</label>
+                       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                         ${state.accountData.addresses
+                           .map(
+                             (a, i) => `
+                             <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;" onclick="app.SelectSavedAddressInCheckout(${i})">
+                               ${escapeHtml(a.label)}: ${escapeHtml(a.street_address)}, ${escapeHtml(a.city)}
+                             </button>
+                           `
+                           )
+                           .join('')}
+                       </div>
+                     </div>`
+                  : ''
+              }
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label>First Name (שם פרטי) *</label>
+                  <input type="text" required value="${escapeHtml(state.checkout.first_name || (state.user?.full_name || '').split(' ')[0] || '')}" oninput="state.checkout.first_name=this.value; state.checkout.recipient_name=(state.checkout.first_name + ' ' + (state.checkout.last_name||'')).trim();" placeholder="Maya" />
+                </div>
+                <div class="form-field">
+                  <label>Last Name (שם משפחה) *</label>
+                  <input type="text" required value="${escapeHtml(state.checkout.last_name || (state.user?.full_name || '').split(' ').slice(1).join(' ') || '')}" oninput="state.checkout.last_name=this.value; state.checkout.recipient_name=((state.checkout.first_name||'') + ' ' + state.checkout.last_name).trim();" placeholder="Shapira" />
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label>Email Address (for Tax Invoice &amp; Tracking) *</label>
+                  <input type="email" required value="${escapeHtml(state.checkout.email || state.user?.email || '')}" oninput="state.checkout.email=this.value" placeholder="maya@example.co.il" />
+                </div>
+                <div class="form-field">
+                  <label>Israeli Mobile Phone (05X-XXXXXXX) *</label>
+                  <input type="tel" required value="${escapeHtml(state.checkout.phone || state.user?.phone || '')}" oninput="state.checkout.phone=this.value" placeholder="052-555-7890" />
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label>Israeli Delivery Zone *</label>
+                <select onchange="state.checkout.zone_code=this.value; app.renderCheckoutView();">
+                  ${state.shippingZones
+                    .map(
+                      (z) => `
+                      <option value="${escapeHtml(z.zone_code)}" ${state.checkout.zone_code === z.zone_code ? 'selected' : ''}>
+                        ${escapeHtml(z.name_en)} (${escapeHtml(z.name_he)})
+                      </option>
+                    `
+                    )
+                    .join('')}
+                </select>
+              </div>
+
+              <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;">
+                <div class="form-field">
+                  <label>Street Address (רחוב) *</label>
+                  <input type="text" required value="${escapeHtml(state.checkout.street_address)}" oninput="state.checkout.street_address=this.value" placeholder="Dizengoff St" />
+                </div>
+                <div class="form-field">
+                  <label>Building Number (מס׳ בית) *</label>
+                  <input type="text" required value="${escapeHtml(state.checkout.building_number || '124')}" oninput="state.checkout.building_number=this.value" placeholder="124" />
+                </div>
+                <div class="form-field">
+                  <label>Apartment / Floor (דירה/קומה)</label>
+                  <input type="text" value="${escapeHtml(state.checkout.apartment_floor)}" oninput="state.checkout.apartment_floor=this.value" placeholder="Apt 9, Floor 3" />
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label>City / Town in Israel (עיר / יישוב) *</label>
+                  <input type="text" required value="${escapeHtml(state.checkout.city)}" oninput="state.checkout.city=this.value" placeholder="Tel Aviv, Jerusalem, Haifa, Rishon LeZion..." />
+                </div>
+                <div class="form-field">
+                  <label>Israeli Postcode (מיקוד — 7 digits) *</label>
+                  <input type="text" required pattern="\\d{7}" maxlength="7" value="${escapeHtml(state.checkout.postal_code || '6439602')}" oninput="state.checkout.postal_code=this.value" placeholder="6439602" />
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label>Delivery Instructions (הוראות שליח / קוד כניסה)</label>
+                <input type="text" value="${escapeHtml(state.checkout.delivery_notes)}" oninput="state.checkout.delivery_notes=this.value" placeholder="Entrance code 1234#, leave by door and send SMS" />
+              </div>
+            </div>
+
+            <!-- STEP 3 & STEP 4: DELIVERY METHOD SELECTION & COST CALCULATION -->
+            <div class="card-panel" id="checkoutStep34">
+              <h3>Step 3 &amp; Step 4: Domestic Delivery Method &amp; Shipping Calculation</h3>
+              <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">
+                Selected Zone: <strong>${escapeHtml(activeZone.name_en || '')} (${escapeHtml(activeZone.name_he || '')})</strong> • Estimated Delivery Timeframe: ${escapeHtml(activeZone.estimated_days || '1–3 Business Days')}
+              </p>
+
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'standard' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'standard' ? 'var(--surface)' : '#FFF'};">
+                  <div>
+                    <input type="radio" name="delivMethod" value="standard" ${state.checkout.delivery_method === 'standard' ? 'checked' : ''} onchange="state.checkout.delivery_method='standard'; app.renderCheckoutView();" />
+                    <strong>Standard Delivery within Israel (HFD / Cheetah Courier)</strong>
+                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-left:22px;">Door-to-door delivery (${escapeHtml(activeZone.estimated_days || '1–3 business days')})</div>
+                  </div>
+                  <strong style="color:var(--brand-forest);">
+                    ${state.cart.qualifies_for_free_shipping ? 'FREE (₪0.00)' : '₪' + Number(activeZone.standard_rate_ils || 29).toFixed(2)}
+                  </strong>
+                </label>
+
+                ${
+                  activeZone.express_rate_ils !== null && activeZone.express_rate_ils !== undefined
+                    ? `<label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'express' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'express' ? 'var(--surface)' : '#FFF'};">
+                         <div>
+                           <input type="radio" name="delivMethod" value="express" ${state.checkout.delivery_method === 'express' ? 'checked' : ''} onchange="state.checkout.delivery_method='express'; app.renderCheckoutView();" />
+                           <strong>Express Delivery within Israel (Same / Next Business Day)</strong>
+                           <div style="font-size:0.8rem;color:var(--text-secondary);margin-left:22px;">Priority dispatch with thermal protection</div>
+                         </div>
+                         <strong style="color:var(--brand-forest);">₪${Number(activeZone.express_rate_ils).toFixed(2)}</strong>
+                       </label>`
+                    : ''
+                }
+
+                <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'locker' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'locker' ? 'var(--surface)' : '#FFF'};">
+                  <div>
+                    <input type="radio" name="delivMethod" value="locker" ${state.checkout.delivery_method === 'locker' ? 'checked' : ''} onchange="state.checkout.delivery_method='locker'; app.renderCheckoutView();" />
+                    <strong>Local Pickup / 24/7 Collection Point (נקודת איסוף)</strong>
+                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-left:22px;">Collect at your convenience via SMS code</div>
+                  </div>
+                  <strong style="color:var(--brand-forest);">
+                    ${state.cart.qualifies_for_free_shipping ? 'FREE (₪0.00)' : '₪' + Number(activeZone.locker_rate_ils || 19).toFixed(2)}
+                  </strong>
+                </label>
+              </div>
+            </div>
+
+            <!-- STEP 6 & STEP 7: PAYMENT GATEWAY & TOKENIZED PROCESSING (Section 10) -->
+            <div class="card-panel" id="checkoutStep67">
+              <h3>Step 6 &amp; Step 7: Secure Payment Gateway (₪ ILS)</h3>
+              ${
+                state.testMode?.enabled
+                  ? `<div id="checkoutTestModeBanner" style="background:#FEF3C7;border:1.5px solid #D97706;color:#92400E;padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;">
+                       <strong>TEST MODE ACTIVE (Sandbox Payment):</strong> Default test payment details are automatically populated below. No real financial transaction will occur, production stock will not be reduced, and order notification emails will be routed to <strong>${escapeHtml(state.testMode.order_email_override || 'errolbrodie@gmail.com')}</strong>.
+                     </div>`
+                  : ''
+              }
+              <p style="font-size:0.82rem;color:var(--text-secondary);margin-top:0;">
+                PCI-DSS Level 1 Tokenized Payment Gateway (Tranzila / Cardcom / Meshulam / PayPlus / Stripe / PayPal). Raw card numbers and CVV codes are never stored on DINU MARKET servers.
+              </p>
+
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;">
+                ${[
+                  { id: 'credit_card', label: 'Credit / Debit Card (Visa/MC/Amex/Isracard)' },
+                  { id: 'bit', label: 'Bit (ביט ישראל)' },
+                  { id: 'apple_pay', label: 'Apple Pay' },
+                  { id: 'google_pay', label: 'Google Pay' },
+                  { id: 'paypal', label: 'PayPal Express' }
+                ]
+                  .map(
+                    (pm) => `
+                    <button
+                      type="button"
+                      class="${state.checkout.payment_method === pm.id ? 'btn-primary' : 'btn-outline'}"
+                      style="padding:10px;font-size:0.82rem;"
+                      onclick="state.checkout.payment_method='${pm.id}'; app.renderCheckoutView();"
+                    >
+                      ${pm.label}
+                    </button>
+                  `
+                  )
+                  .join('')}
+              </div>
+
+              ${
+                state.checkout.payment_method === 'credit_card'
+                  ? `<div style="background:var(--surface);padding:14px;border-radius:8px;border:1px solid var(--border);">
+                       <div class="form-grid-2">
+                         <div class="form-field">
+                           <label for="chkCardholderName">Cardholder Name</label>
+                           <input type="text" id="chkCardholderName" value="${escapeHtml(state.checkout.cardholder_name)}" oninput="state.checkout.cardholder_name=this.value" placeholder="Full Name on Card" />
+                         </div>
+                         <div class="form-field">
+                           <label for="chkCardLast4">Tokenized Card Preview (Last 4 Digits${state.testMode?.enabled ? ' — Sandbox Default 4242, enter 0000 to test Decline' : ''})</label>
+                           <input type="text" id="chkCardLast4" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_last4)}" oninput="state.checkout.card_last4=this.value" placeholder="${state.testMode?.enabled ? '4242' : 'Last 4 digits'}" />
+                         </div>
+                         <div class="form-field">
+                           <label for="chkCardExpiry">Expiry Date (MM/YY)</label>
+                           <input type="text" id="chkCardExpiry" maxlength="5" dir="ltr" value="${escapeHtml(state.checkout.card_expiry)}" oninput="state.checkout.card_expiry=this.value" placeholder="MM/YY" />
+                         </div>
+                         <div class="form-field">
+                           <label for="chkCardCvv">Security Code (CVV — never stored)</label>
+                           <input type="text" id="chkCardCvv" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_cvv)}" oninput="state.checkout.card_cvv=this.value" placeholder="CVV" />
+                         </div>
+                         <div class="form-field">
+                           <label>Installments (תשלומים ללא ריבית)</label>
+                           <select onchange="state.checkout.installments=this.value">
+                             <option value="1" ${Number(state.checkout.installments || 1) === 1 ? 'selected' : ''}>1 Regular Payment (תשלום 1)</option>
+                             <option value="2" ${Number(state.checkout.installments) === 2 ? 'selected' : ''}>2 Interest-Free Payments (2 תשלומים)</option>
+                             <option value="3" ${Number(state.checkout.installments) === 3 ? 'selected' : ''}>3 Interest-Free Payments (3 תשלומים)</option>
+                           </select>
+                         </div>
+                       </div>
+                     </div>`
+                  : `<div style="background:#E8F6EE;padding:12px;border-radius:8px;font-size:0.86rem;color:var(--brand-forest);">
+                       Ready to authorize instant ${state.testMode?.enabled ? 'sandbox test ' : ''}tokenized payment in ₪ ILS via <strong>${escapeHtml(state.checkout.payment_method.toUpperCase())}</strong>.
+                     </div>`
+              }
+
+              <button
+                type="submit"
+                id="checkoutStepSubmit"
+                class="btn-primary"
+                style="width:100%;padding:15px;font-size:1.05rem;margin-top:16px;"
+                ${state.cart.item_count === 0 || state.checkout.submitting ? 'disabled style="width:100%;padding:15px;background:#999;cursor:not-allowed;margin-top:16px;"' : ''}
+              >
+                ${
+                  state.checkout.submitting
+                    ? 'Processing Order...'
+                    : `${state.testMode?.enabled ? 'Confirm Test Payment' : 'Authorize Payment'} (₪${Number(state.cart.total_ils).toFixed(2)}) &amp; Place Order`
+                }
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Right Column: STEP 5 ORDER SUMMARY -->
+        <aside>
+          <div class="card-panel" id="checkoutStep5" style="position:sticky;top:96px;">
+            <h3>Step 5: Final Order Summary</h3>
+            <div style="max-height:320px;overflow-y:auto;margin-bottom:14px;">
+              ${(state.cart.items || [])
+                .map(
+                  (it) => `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.85rem;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <img src="${escapeHtml(it.primary_image_url)}" alt="" style="width:42px;height:42px;border-radius:6px;object-fit:cover;" />
+                      <div>
+                        <div style="font-weight:700;">${escapeHtml(it.title)}</div>
+                        <div style="font-size:0.75rem;color:var(--text-secondary);">Qty: ${it.quantity} × ₪${Number(it.unit_price_ils).toFixed(2)}</div>
+                      </div>
+                    </div>
+                    <strong>₪${Number(it.line_total_ils).toFixed(2)}</strong>
+                  </div>
+                `
+                )
+                .join('')}
+            </div>
+
+            <div style="font-size:0.9rem;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;">
+                <span>Basket Subtotal:</span>
+                <strong>₪${Number(state.cart.subtotal_ils).toFixed(2)}</strong>
+              </div>
+              ${
+                state.cart.discount_amount_ils > 0
+                  ? `<div style="display:flex;justify-content:space-between;color:var(--brand-red);">
+                       <span>Promo Discount (${escapeHtml(state.cart.discount_code)}):</span>
+                       <strong>−₪${Number(state.cart.discount_amount_ils).toFixed(2)}</strong>
+                     </div>`
+                  : ''
+              }
+              <div style="display:flex;justify-content:space-between;">
+                <span>Delivery (${escapeHtml(state.checkout.delivery_method.toUpperCase())}):</span>
+                <strong>${state.cart.shipping_cost_ils === 0 ? 'FREE (₪0.00)' : '₪' + Number(state.cart.shipping_cost_ils).toFixed(2)}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:0.8rem;color:var(--text-secondary);">
+                <span>Included 18% Israeli VAT (מע״מ):</span>
+                <span>₪${Number(state.cart.vat_included_ils || 0).toFixed(2)}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:1.25rem;color:var(--brand-forest);border-top:2px solid var(--brand-gold);padding-top:10px;margin-top:6px;">
+                <strong>Total Payable:</strong>
+                <strong style="font-family:var(--font-heading);">₪${Number(state.cart.total_ils).toFixed(2)}</strong>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    `;
+  },
+
+  jumpToCheckoutStep(stepIndex) {
+    const targetIds = [
+      'checkoutStep1',
+      'checkoutStep2',
+      'checkoutStep34',
+      'checkoutStep34',
+      'checkoutStep5',
+      'checkoutStep67',
+      'checkoutStep67',
+      'checkoutStepSubmit',
+      'checkoutStepSubmit'
+    ];
+    const targetId = targetIds[stepIndex] || 'checkoutStep1';
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    const headerEl = document.querySelector('.site-header');
+    const headerOffset = headerEl ? headerEl.getBoundingClientRect().height + 16 : 96;
+    const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerOffset);
+    window.scrollTo({ top, behavior: 'smooth' });
+  },
+
+  SelectSavedAddressInCheckout(idx) {
+    const addr = state.accountData.addresses[idx];
+    if (!addr) return;
+    const parts = (addr.recipient_name || '').split(' ');
+    state.checkout.first_name = parts[0] || '';
+    state.checkout.last_name = parts.slice(1).join(' ') || '';
+    state.checkout.recipient_name = addr.recipient_name;
+    state.checkout.phone = addr.phone;
+    state.checkout.city = addr.city;
+    state.checkout.zone_code = addr.zone_code;
+    state.checkout.street_address = addr.street_address;
+    state.checkout.apartment_floor = addr.apartment_floor;
+    state.checkout.entrance_code = addr.entrance_code;
+    state.checkout.postal_code = addr.postal_code || '6439602';
+    state.checkout.delivery_notes = addr.delivery_notes;
+    this.renderCheckoutView();
+    showToast(`Selected saved address: ${addr.label}`);
+  },
+
+  async submitCheckoutOrder(e) {
+    e.preventDefault();
+    if (state.checkout.submitting) return;
+    state.checkout.submitting = true;
+    if (!state.checkout.pending_idempotency_key) {
+      state.checkout.pending_idempotency_key = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const submitBtn = document.getElementById('checkoutStepSubmit');
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      // Never send sensitive card details (CVV, expiry, raw card number) to server or Supabase
+      const safeCheckoutPayload = {
+        recipient_name: state.checkout.recipient_name || [state.checkout.first_name, state.checkout.last_name].filter(Boolean).join(' '),
+        phone: state.checkout.phone,
+        city: state.checkout.city,
+        zone_code: state.checkout.zone_code,
+        street_address: state.checkout.street_address,
+        building_number: state.checkout.building_number,
+        apartment_floor: state.checkout.apartment_floor,
+        entrance_code: state.checkout.entrance_code,
+        postal_code: state.checkout.postal_code,
+        delivery_notes: state.checkout.delivery_notes,
+        delivery_method: state.checkout.delivery_method,
+        payment_method: state.checkout.payment_method,
+        installments: state.checkout.installments,
+        card_last4: String(state.checkout.card_last4 || '').replace(/\D/g, '').slice(-4),
+        is_test_payment: Boolean(state.testMode?.enabled),
+        simulate_decline: Boolean(state.checkout.simulate_decline),
+        save_address: Boolean(state.checkout.save_address),
+        expected_total_ils: state.cart?.total_ils,
+        idempotency_key: state.checkout.pending_idempotency_key
+      };
+
+      const res = await apiFetch('/api/checkout/place-order', {
+        method: 'POST',
+        body: JSON.stringify(safeCheckoutPayload)
+      });
+      state.checkout.pending_idempotency_key = '';
+      state.checkout.submitting = false;
+      state.cart = res.cart;
+      state.checkout.last_confirmed_order = res.order;
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.renderHomepageSections();
+      this.renderProductGrid();
+      this.renderCheckoutView();
+      showToast(res.message);
+    } catch (err) {
+      state.checkout.submitting = false;
+      if (err && err.status === 409 && err.data && err.data.code === 'PRICE_CHANGED' && err.data.cart) {
+        state.checkout.pending_idempotency_key = '';
+        state.cart = err.data.cart;
+        this.updateHeaderState();
+        this.renderCartDrawer();
+        this.renderCheckoutView();
+        const changes = Array.isArray(err.data.price_changes) ? err.data.price_changes : [];
+        const details = changes
+          .map((c) => `${c.title}: ₪${Number(c.previous_price_ils).toFixed(2)} → ₪${Number(c.current_price_ils).toFixed(2)}`)
+          .join(' | ');
+        const notice = details
+          ? `Price updated in your basket (${details}). New total: ₪${Number(state.cart.total_ils).toFixed(2)}. Please review and submit again to confirm payment.`
+          : err.message;
+        showToast(notice);
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = false;
+      showToast(err.message);
+    }
+  },
+
+  // =========================================================================
+  // CUSTOMER ACCOUNT PORTAL VIEW (Profile, Addresses, Order History & Tracking)
+  // =========================================================================
+  async loadAndRenderAccountView() {
+    const container = document.getElementById('view-account');
+    if (!container) return;
+    if (!state.user) {
+      this.openAuthModal('login');
+      this.switchView('storefront');
+      return;
+    }
+
+    try {
+      const data = await apiFetch('/api/account');
+      state.user = data.user;
+      state.accountData.addresses = data.addresses || [];
+      state.accountData.orders = data.orders || [];
+
+      container.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px;">
+          <div>
+            <h2 style="margin:0;">My Dinu Market Account: ${escapeHtml(state.user.full_name)}</h2>
+            <div style="font-size:0.86rem;color:var(--text-secondary);">Email: ${escapeHtml(state.user.email)} • Role: ${escapeHtml(state.user.role)}</div>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn-outline" onclick="app.switchView('storefront')">← Continue Shopping</button>
+            <button type="button" class="btn-red" onclick="app.logout()">Sign Out</button>
+          </div>
+        </div>
+
+        <div class="form-grid-2" style="align-items:start;">
+          <!-- Profile & Saved Addresses -->
+          <div>
+            <div class="card-panel">
+              <h3>Profile &amp; Account Security</h3>
+              <form onsubmit="app.saveAccountProfile(event)">
+                <div class="form-field">
+                  <label>Full Name</label>
+                  <input type="text" id="accFullName" value="${escapeHtml(state.user.full_name)}" required />
+                </div>
+                <div class="form-field">
+                  <label>Mobile Phone</label>
+                  <input type="tel" id="accPhone" value="${escapeHtml(state.user.phone || '')}" />
+                </div>
+                <div class="form-field">
+                  <label>Change Password (Optional - leave blank to keep current)</label>
+                  <input type="password" id="accNewPass" minlength="8" placeholder="New password (min 8 chars)" />
+                </div>
+                <label class="filter-check-row" style="margin-bottom:12px;">
+                  <input type="checkbox" id="accMarketing" ${state.user.marketing_opt_in ? 'checked' : ''} />
+                  <span>Receive promotional emails &amp; new arrival updates</span>
+                </label>
+                <button type="submit" class="btn-primary">Save Profile Changes</button>
+              </form>
+            </div>
+
+            <div class="card-panel">
+              <h3>Saved Delivery Addresses (${state.accountData.addresses.length})</h3>
+              ${state.accountData.addresses
+                .map(
+                  (a) => `
+                  <div style="background:var(--surface);padding:12px;border-radius:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+                    <div style="font-size:0.86rem;">
+                      <strong>${escapeHtml(a.label)} - ${escapeHtml(a.recipient_name)}</strong> (${escapeHtml(a.zone_code)})<br/>
+                      ${escapeHtml(a.street_address)}, ${escapeHtml(a.apartment_floor || '')}, ${escapeHtml(a.city)} • ${escapeHtml(a.phone)}
+                    </div>
+                    <button type="button" style="background:none;border:none;color:var(--brand-red);cursor:pointer;font-weight:700;" onclick="app.deleteSavedAddress('${escapeHtml(a.id)}')">Delete</button>
+                  </div>
+                `
+                )
+                .join('')}
+
+              <form onsubmit="app.addAccountAddress(event)" style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
+                <h4>Add New Delivery Address</h4>
+                <div class="form-grid-2">
+                  <div class="form-field"><label>Label (Home/Office)</label><input type="text" id="newAddrLabel" value="Home" required /></div>
+                  <div class="form-field">
+                    <label>Delivery Zone</label>
+                    <select id="newAddrZone">
+                      ${state.shippingZones.map((z) => `<option value="${escapeHtml(z.zone_code)}">${escapeHtml(z.name_en)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-field"><label>City *</label><input type="text" id="newAddrCity" required placeholder="Tel Aviv" /></div>
+                  <div class="form-field"><label>Street &amp; Number *</label><input type="text" id="newAddrStreet" required placeholder="Herzl St 45" /></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-field"><label>Floor / Apt / Entrance Code</label><input type="text" id="newAddrApt" placeholder="Floor 2, Apt 5, Code 1122#" /></div>
+                  <div class="form-field"><label>Phone *</label><input type="tel" id="newAddrPhone" value="${escapeHtml(state.user.phone || '')}" required /></div>
+                </div>
+                <button type="submit" class="btn-outline">Save New Address</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Order History & Live Order Tracking -->
+          <div>
+            <div class="card-panel">
+              <h3>Order History &amp; Live Tracking (${state.accountData.orders.length})</h3>
+              ${
+                state.accountData.orders.length === 0
+                  ? `<p style="color:var(--text-secondary);font-size:0.9rem;">You have not placed any orders yet.</p>`
+                  : state.accountData.orders
+                      .map(
+                        (o) => `
+                        <div
+                          class="account-order-card"
+                          role="button"
+                          tabindex="0"
+                          aria-label="View details for order ${escapeHtml(o.order_number)}"
+                          onclick="app.openOrderDetailsModal('${escapeHtml(String(o.order_number))}')"
+                          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openOrderDetailsModal('${escapeHtml(String(o.order_number))}');}"
+                        >
+                          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+                            <div>
+                              <strong style="color:var(--brand-forest);font-size:0.96rem;">${escapeHtml(o.order_number)}</strong>
+                              <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:8px;">${new Date(o.created_at).toLocaleDateString()}</span>
+                            </div>
+                            <span class="badge-authentic">${escapeHtml(o.status.toUpperCase())}</span>
+                          </div>
+                          <div style="font-size:0.84rem;margin-bottom:8px;">
+                            <strong>Total:</strong> ₪${Number(o.total_ils).toFixed(2)} • <strong>Tax Invoice:</strong> ${escapeHtml(o.tax_invoice_number)}<br/>
+                            <strong>Courier Tracking:</strong> <span style="color:var(--brand-green-mid);font-weight:700;">${escapeHtml(o.tracking_number)}</span> (${escapeHtml(o.carrier_name)})
+                          </div>
+                          <div style="font-size:0.8rem;background:var(--surface);padding:8px 10px;border-radius:6px;">
+                            <strong>Tracking Timeline:</strong>
+                            <ul style="margin:4px 0 0;padding-left:18px;">
+                              ${(o.tracking_history || [])
+                                .map((th) => `<li>${escapeHtml(th.status)} - <em>${escapeHtml(th.location)}</em></li>`)
+                                .join('')}
+                            </ul>
+                          </div>
+                          <div style="margin-top:10px;text-align:right;font-size:0.8rem;font-weight:700;color:var(--dm-green);">
+                            Click to view full order details →
+                          </div>
+                        </div>
+                      `
+                      )
+                      .join('')
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  openOrderDetailsModal(orderNumber) {
+    const ord = (state.accountData?.orders || []).find(
+      (o) => String(o.order_number) === String(orderNumber)
+    );
+    if (!ord) {
+      showToast('Order details could not be found.');
+      return;
+    }
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
+
+    const addr = ord.shipping_address || {};
+    const addressLine = [
+      [addr.street_address, addr.building_number].filter(Boolean).join(' '),
+      addr.apartment_floor,
+      [addr.city, addr.postal_code].filter(Boolean).join(' ')
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const itemsRows = (ord.items || [])
+      .map(
+        (it) => `
+        <tr>
+          <td><strong>${escapeHtml(it.title || 'Product')}</strong></td>
+          <td>${escapeHtml(it.variant_label || 'Single Pack')}</td>
+          <td style="text-align:center;">${Number(it.quantity || 1)}</td>
+          <td dir="ltr" style="text-align:right;">₪${Number(it.unit_price_ils || 0).toFixed(2)}</td>
+          <td dir="ltr" style="text-align:right;"><strong>₪${Number(it.line_total_ils || 0).toFixed(2)}</strong></td>
+        </tr>
+      `
+      )
+      .join('');
+
+    const trackingRows = (ord.tracking_history || [])
+      .map(
+        (th) => `
+        <li style="margin-bottom:4px;">
+          <strong>${escapeHtml(th.status || '')}</strong>
+          ${th.location ? ` — <em>${escapeHtml(th.location)}</em>` : ''}
+          ${th.timestamp ? ` <span style="font-size:0.76rem;color:var(--text-secondary);">(${new Date(th.timestamp).toLocaleString()})</span>` : ''}
+        </li>
+      `
+      )
+      .join('');
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close">×</button>
+      <div style="padding-right:34px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;border-bottom:1.5px solid var(--dm-line);padding-bottom:12px;margin-bottom:14px;">
+          <div>
+            <span class="badge-authentic">${escapeHtml(String(ord.status || 'CONFIRMED').toUpperCase())}</span>
+            <h3 style="margin:6px 0 2px;">Order ${escapeHtml(ord.order_number)}</h3>
+            <div style="font-size:0.82rem;color:var(--text-secondary);">
+              Placed on ${new Date(ord.created_at).toLocaleString()} • Tax Invoice: <strong>${escapeHtml(ord.tax_invoice_number || '—')}</strong>
+              ${ord.transaction_ref ? ` • Ref: <strong>${escapeHtml(ord.transaction_ref)}</strong>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid-2" style="margin-bottom:16px;">
+          <div style="background:var(--dm-cream);padding:12px;border-radius:10px;font-size:0.84rem;line-height:1.55;">
+            <strong style="display:block;margin-bottom:4px;color:var(--dm-green);">Delivery &amp; Tracking</strong>
+            <div><strong>Recipient:</strong> ${escapeHtml(addr.recipient_name || ord.customer_name || '')} ${addr.phone || ord.customer_phone ? `(${escapeHtml(addr.phone || ord.customer_phone)})` : ''}</div>
+            ${addressLine ? `<div><strong>Address:</strong> ${escapeHtml(addressLine)}</div>` : ''}
+            <div><strong>Carrier:</strong> ${escapeHtml(ord.carrier_name || 'HFD Courier Israel')}</div>
+            <div><strong>Tracking #:</strong> <code dir="ltr">${escapeHtml(ord.tracking_number || '—')}</code></div>
+          </div>
+          <div style="background:var(--dm-cream);padding:12px;border-radius:10px;font-size:0.84rem;line-height:1.55;">
+            <strong style="display:block;margin-bottom:4px;color:var(--dm-green);">Payment Summary</strong>
+            <div><strong>Method:</strong> ${escapeHtml(String(ord.payment_method || 'card').toUpperCase())} ${ord.card_last4 ? `(•••• ${escapeHtml(ord.card_last4)})` : ''}</div>
+            <div><strong>Subtotal:</strong> <span dir="ltr">₪${Number(ord.subtotal_ils || 0).toFixed(2)}</span></div>
+            ${Number(ord.discount_amount_ils || 0) > 0 ? `<div style="color:var(--brand-red);"><strong>Discount:</strong> <span dir="ltr">−₪${Number(ord.discount_amount_ils).toFixed(2)}</span></div>` : ''}
+            <div><strong>Delivery:</strong> <span dir="ltr">${Number(ord.shipping_cost_ils || 0) === 0 ? 'FREE (₪0.00)' : '₪' + Number(ord.shipping_cost_ils).toFixed(2)}</span></div>
+            <div><strong>VAT (18% incl.):</strong> <span dir="ltr">₪${Number(ord.vat_included_ils || 0).toFixed(2)}</span></div>
+            <div style="margin-top:4px;font-size:0.98rem;color:var(--brand-forest);"><strong>Total Paid:</strong> <strong dir="ltr">₪${Number(ord.total_ils || 0).toFixed(2)}</strong></div>
+          </div>
+        </div>
+
+        <h4 style="margin:0 0 8px;">Ordered Items (${(ord.items || []).length})</h4>
+        <div style="overflow-x:auto;margin-bottom:16px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Pack</th>
+                <th style="text-align:center;">Qty</th>
+                <th style="text-align:right;">Unit Price</th>
+                <th style="text-align:right;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsRows || '<tr><td colspan="5" style="text-align:center;color:var(--text-secondary);">No item breakdown recorded.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="background:var(--surface);padding:10px 12px;border-radius:10px;font-size:0.82rem;margin-bottom:18px;">
+          <strong>Live Tracking Timeline:</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;">
+            ${trackingRows || '<li>Order confirmed</li>'}
+          </ul>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn-outline" onclick="window.print()">Print Receipt</button>
+          <button type="button" class="btn-outline" onclick="app.closeGenericModal(); app.reorderPastOrder('${escapeHtml(String(ord.order_number))}');">Reorder Items</button>
+          <button type="button" class="btn-primary" onclick="app.closeGenericModal()">Close</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+  },
+
+  async saveAccountProfile(e) {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/account/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          full_name: document.getElementById('accFullName').value,
+          phone: document.getElementById('accPhone').value,
+          new_password: document.getElementById('accNewPass').value || undefined,
+          marketing_opt_in: document.getElementById('accMarketing').checked
+        })
+      });
+      state.user = res.user;
+      this.updateHeaderState();
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async addAccountAddress(e) {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/account/addresses', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: document.getElementById('newAddrLabel').value,
+          zone_code: document.getElementById('newAddrZone').value,
+          city: document.getElementById('newAddrCity').value,
+          street_address: document.getElementById('newAddrStreet').value,
+          apartment_floor: document.getElementById('newAddrApt').value,
+          phone: document.getElementById('newAddrPhone').value,
+          is_default: true
+        })
+      });
+      showToast('Address added!');
+      this.loadAndRenderAccountView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async deleteSavedAddress(id) {
+    try {
+      await apiFetch(`/api/account/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      this.loadAndRenderAccountView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  // =========================================================================
+  // SECTION 13 & 16: SUPABASE ADMINISTRATION & MANAGEMENT DASHBOARD VIEW
+  // =========================================================================
+  async loadAndRenderAdminView({ preserveAddForm = null } = {}) {
+    const container = document.getElementById('view-admin');
+    if (!container) return;
+
+    const formIsOpen = Boolean(state.adminProductFormMode || state.adminAddProductOpen);
+    const shouldPreserve = preserveAddForm === null ? formIsOpen : Boolean(preserveAddForm);
+    if (!shouldPreserve) {
+      state.adminAddProductOpen = false;
+      state.adminProductFormMode = null;
+      state.adminEditingProductId = null;
+      state.adminProductSnapshot = null;
+      this.resetAdminNewProductState();
+    }
+
+    try {
+      const data = await apiFetch('/api/admin/overview');
+      state.adminData = data;
+      // Clear selection only if the selected product no longer exists in the catalogue
+      if (state.adminSelectedProductId) {
+        const stillExists = (data.products || []).some(
+          (p) => String(p.id) === String(state.adminSelectedProductId) && p.status !== 'archived'
+        );
+        if (!stillExists) {
+          state.adminSelectedProductId = null;
+        }
+      }
+      this.renderAdminViewFromData(data);
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  formatDecimal2(val, fallback = '0.00') {
+    if (val === '' || val === null || val === undefined) return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return num.toFixed(2);
+  },
+
+  formatAdminFormDecimal(field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : state.adminNewProduct[field] ?? '').trim();
+    if (raw === '') {
+      state.adminNewProduct[field] = '0.00';
+      if (inputEl) inputEl.value = '0.00';
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = num.toFixed(2);
+      state.adminNewProduct[field] = formatted;
+      if (inputEl) inputEl.value = formatted;
+    }
+  },
+
+  formatAdminRowFieldDecimal(id, field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : '').trim();
+    if (raw === '') {
+      if (field === 'special_price_ils') {
+        this.onAdminRowFieldInput(id, field, '');
+      }
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = field === 'special_price_ils' && num === 0 ? '' : num.toFixed(2);
+      if (inputEl) inputEl.value = formatted;
+      this.onAdminRowFieldInput(id, field, formatted);
+    }
+  },
+
+  formatInteger(val, fallback = '0') {
+    if (val === '' || val === null || val === undefined) return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return fallback;
+    return String(Math.round(num));
+  },
+
+  formatAdminFormInteger(field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : state.adminNewProduct[field] ?? '').trim();
+    if (raw === '') {
+      state.adminNewProduct[field] = '0';
+      if (inputEl) inputEl.value = '0';
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = String(Math.round(num));
+      state.adminNewProduct[field] = formatted;
+      if (inputEl) inputEl.value = formatted;
+    }
+  },
+
+  formatAdminRowFieldInteger(id, field, inputEl) {
+    const raw = String(inputEl ? inputEl.value : '').trim();
+    if (raw === '') return;
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+      const formatted = String(Math.round(num));
+      if (inputEl) inputEl.value = formatted;
+      this.onAdminRowFieldInput(id, field, formatted);
+    }
+  },
+
+  resetAdminNewProductState() {
+    state.adminNewProduct = {
+      barcode: '',
+      barcodeVerified: false,
+      verifying: false,
+      loading: false,
+      product_name: '',
+      category: '',
+      country_of_origin: '',
+      barcode_country: '',
+      countrySelectMode: '',
+      worldCountryQuery: '',
+      supplier: '',
+      price: '0.00',
+      cost: '0.00',
+      items_in_stock: '0',
+      volume_weight: '',
+      image_link: '',
+      existing_image_url: '',
+      image_data_url: '',
+      image_file_name: '',
+      remove_image: false,
+      ingredients: '',
+      sources: [],
+      unverified_fields: [],
+      ai_notice: '',
+      error_message: '',
+      saving: false
+    };
+  },
+
+  captureAdminProductSnapshot() {
+    const np = state.adminNewProduct;
+    return {
+      barcode: String(np.barcode || '').trim(),
+      product_name: String(np.product_name || '').trim(),
+      category: String(np.category || '').trim(),
+      country_of_origin: String(np.country_of_origin || '').trim(),
+      supplier: String(np.supplier || '').trim(),
+      price: String(np.price ?? '0'),
+      cost: String(np.cost ?? '0'),
+      items_in_stock: String(np.items_in_stock ?? '0'),
+      volume_weight: String(np.volume_weight || '').trim(),
+      image_link: String(np.image_link || '').trim(),
+      image_data_url: String(np.image_data_url || ''),
+      remove_image: Boolean(np.remove_image),
+      ingredients: String(np.ingredients || '').trim()
+    };
+  },
+
+  hasUnsavedAdminProductChanges() {
+    const current = this.captureAdminProductSnapshot();
+    if (state.adminProductFormMode === 'edit' && state.adminProductSnapshot) {
+      const snap = state.adminProductSnapshot;
+      return Object.keys(snap).some((k) => snap[k] !== current[k]);
+    }
+    // In add mode, check whether any non-barcode product details were entered
+    return Boolean(
+      current.product_name ||
+        current.category ||
+        current.country_of_origin ||
+        current.supplier ||
+        current.ingredients ||
+        current.image_data_url ||
+        current.image_link ||
+        (current.price !== '0' && current.price !== '') ||
+        (current.cost !== '0' && current.cost !== '') ||
+        (current.items_in_stock !== '0' && current.items_in_stock !== '')
+    );
+  },
+
+  showAdminPopup(message, onOk = null) {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) {
+      window.alert(message);
+      if (typeof onOk === 'function') onOk();
+      return;
+    }
+    this._adminPopupCallback = typeof onOk === 'function' ? onOk : null;
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeAdminPopup()" aria-label="Close">×</button>
+      <div style="text-align:center;padding:18px 12px 10px;">
+        <h3 style="margin:0 0 18px;font-size:1.35rem;color:var(--dm-ink);">${escapeHtml(message)}</h3>
+        <button type="button" id="adminPopupOkBtn" class="btn-primary" style="min-width:120px;" onclick="app.closeAdminPopup()">OK</button>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminPopupOkBtn')?.focus(), 30);
+  },
+
+  closeAdminPopup() {
+    this.closeGenericModal();
+    const cb = this._adminPopupCallback;
+    this._adminPopupCallback = null;
+    if (typeof cb === 'function') cb();
+  },
+
+  showAdminConfirmDialog({ title = '', message = '', yesLabel = 'Yes', noLabel = 'No', onYes = null, onNo = null }) {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) {
+      if (window.confirm(message)) {
+        if (typeof onYes === 'function') onYes();
+      } else if (typeof onNo === 'function') {
+        onNo();
+      }
+      return;
+    }
+    this._adminConfirmYes = typeof onYes === 'function' ? onYes : null;
+    this._adminConfirmNo = typeof onNo === 'function' ? onNo : null;
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.handleAdminConfirmResponse(false)" aria-label="Close">×</button>
+      <div style="padding:14px 10px 8px;">
+        ${title ? `<h3 style="margin:0 0 10px;font-size:1.25rem;color:var(--dm-ink);">${escapeHtml(title)}</h3>` : ''}
+        <p style="margin:0 0 20px;color:var(--dm-ink);font-size:0.98rem;line-height:1.5;">${escapeHtml(message)}</p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" id="adminConfirmNoBtn" class="btn-outline" style="min-width:96px;" onclick="app.handleAdminConfirmResponse(false)">${escapeHtml(noLabel)}</button>
+          <button type="button" id="adminConfirmYesBtn" class="btn-primary" style="min-width:96px;" onclick="app.handleAdminConfirmResponse(true)">${escapeHtml(yesLabel)}</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminConfirmNoBtn')?.focus(), 30);
+  },
+
+  handleAdminConfirmResponse(confirmed) {
+    this.closeGenericModal();
+    const yesCb = this._adminConfirmYes;
+    const noCb = this._adminConfirmNo;
+    this._adminConfirmYes = null;
+    this._adminConfirmNo = null;
+    if (confirmed && typeof yesCb === 'function') {
+      yesCb();
+    } else if (!confirmed && typeof noCb === 'function') {
+      noCb();
+    }
+  },
+
+  showDuplicateProductModal(existingProduct) {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content || !existingProduct) return;
+
+    this._pendingDuplicateProduct = existingProduct;
+    const imgSrc = existingProduct.has_placeholder_image ? '' : existingProduct.primary_image_url || '';
+    const displayName = existingProduct.product_name || existingProduct.title || 'Unnamed Product';
+    const displayBarcode = existingProduct.barcode || existingProduct.barcode_ean || '';
+    const displayBrand = existingProduct.brand || existingProduct.supplier || existingProduct.vendor_brand || '';
+    const displayCountry = existingProduct.country_of_origin || existingProduct.raw_country || '';
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.declineEditDuplicateProduct()" aria-label="Close">×</button>
+      <div class="admin-duplicate-modal">
+        <h3 style="margin:0 0 10px;font-size:1.3rem;color:var(--dm-ink);">Duplicate Product Detected</h3>
+        <p style="margin:0 0 16px;font-size:0.96rem;color:var(--dm-text-2);line-height:1.5;">
+          A product with this barcode already exists in the product database. Would you like to edit the existing product?
+        </p>
+
+        <div class="admin-duplicate-preview-card">
+          ${
+            imgSrc
+              ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(displayName)}" class="admin-duplicate-preview-img" />`
+              : `<div class="admin-duplicate-preview-img admin-duplicate-preview-placeholder">No Image</div>`
+          }
+          <div class="admin-duplicate-preview-meta">
+            <div style="font-weight:800;font-size:1rem;color:var(--dm-ink);margin-bottom:6px;">${escapeHtml(displayName)}</div>
+            ${displayBarcode ? `<div><strong>Barcode:</strong> <code dir="ltr">${escapeHtml(displayBarcode)}</code></div>` : ''}
+            ${displayBrand ? `<div><strong>Brand:</strong> ${escapeHtml(displayBrand)}</div>` : ''}
+            ${displayCountry ? `<div><strong>Country of Origin:</strong> ${escapeHtml(displayCountry)}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="admin-duplicate-modal-actions">
+          <button type="button" id="adminDuplicateNoBtn" class="btn-outline" style="min-width:104px;" onclick="app.declineEditDuplicateProduct()">No</button>
+          <button type="button" id="adminDuplicateYesBtn" class="btn-primary" style="min-width:104px;" onclick="app.confirmEditDuplicateProduct()">Yes</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminDuplicateYesBtn')?.focus(), 30);
+  },
+
+  confirmEditDuplicateProduct() {
+    const existing = this._pendingDuplicateProduct;
+    this._pendingDuplicateProduct = null;
+    this.closeGenericModal();
+    if (!existing || !existing.id) return;
+
+    const proceedToEdit = () => {
+      state.adminSelectedProductId = String(existing.id);
+      this.openEditProductSection(existing.id);
+    };
+
+    if (state.adminProductFormMode === 'add' && this.hasUnsavedAdminProductChanges()) {
+      this.showAdminConfirmDialog({
+        title: 'Discard Unsaved Data?',
+        message: 'You have unsaved changes in the Add Product form. Are you sure you want to discard them and edit the existing product?',
+        yesLabel: 'Yes',
+        noLabel: 'No',
+        onYes: proceedToEdit,
+        onNo: () => {
+          // Stay in Add Product mode and clear only the duplicate barcode
+          state.adminNewProduct.barcode = '';
+          state.adminNewProduct.barcodeVerified = false;
+          this.renderAdminViewFromData(state.adminData);
+          const el = document.getElementById('admNewBarcode');
+          if (el) el.focus();
+        }
+      });
+      return;
+    }
+
+    proceedToEdit();
+  },
+
+  declineEditDuplicateProduct() {
+    this._pendingDuplicateProduct = null;
+    this.closeGenericModal();
+    // Stay in Add Product mode, clear duplicate barcode only, preserve unrelated info, focus barcode input
+    state.adminNewProduct.barcode = '';
+    state.adminNewProduct.barcodeVerified = false;
+    state.adminNewProduct.verifying = false;
+    this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      const el = document.getElementById('admNewBarcode');
+      if (el) {
+        el.value = '';
+        el.focus();
+      }
+    }, 20);
+  },
+
+  selectAdminProductRow(productId) {
+    const nextId = String(productId || '').trim();
+    if (!nextId) return;
+    if (String(state.adminSelectedProductId || '') === nextId) {
+      state.adminSelectedProductId = null;
+    } else {
+      state.adminSelectedProductId = nextId;
+    }
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  hasAnyUnsavedAdminProductEdits() {
+    const hasRowDrafts = Object.keys(state.adminRowDrafts || {}).length > 0;
+    const hasFormEdits =
+      state.adminProductFormMode === 'edit' && this.hasUnsavedAdminProductChanges();
+    return hasRowDrafts || hasFormEdits;
+  },
+
+  guardUnsavedAdminChanges(actionLabel, onProceed) {
+    if (!this.hasAnyUnsavedAdminProductEdits()) {
+      onProceed();
+      return;
+    }
+    this.showAdminConfirmDialog({
+      title: 'Unsaved Product Changes',
+      message: `You have unsaved product changes. Discard your unsaved changes and ${actionLabel}, or cancel to save them first?`,
+      yesLabel: 'Discard Changes',
+      noLabel: 'Cancel (Stay & Save)',
+      onYes: () => {
+        state.adminRowDrafts = {};
+        state.adminRowErrors = {};
+        if (state.adminProductFormMode === 'edit') {
+          state.adminProductFormMode = null;
+          state.adminAddProductOpen = false;
+          state.adminEditingProductId = null;
+          state.adminProductSnapshot = null;
+          this.resetAdminNewProductState();
+        }
+        onProceed();
+      },
+      onNo: () => {}
+    });
+  },
+
+  toggleAdminBarcodeSearch() {
+    if (!state.adminBarcodeSearchOpen) {
+      state.adminBarcodeSearchOpen = true;
+      this.renderAdminViewFromData(state.adminData);
+    }
+    setTimeout(() => {
+      const input = document.getElementById('adminBarcodeSearchInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 20);
+  },
+
+  closeAdminBarcodeDropdown() {
+    state.adminBarcodeSearchDropdownOpen = false;
+    state.adminBarcodeSearchActiveIdx = -1;
+    const dd = document.getElementById('adminBarcodeSearchDropdown');
+    if (dd) dd.style.display = 'none';
+  },
+
+  renderAdminBarcodeDropdownDom() {
+    const dd = document.getElementById('adminBarcodeSearchDropdown');
+    if (!dd) return;
+    if (!state.adminBarcodeSearchDropdownOpen || !state.adminBarcodeSearchQuery) {
+      dd.style.display = 'none';
+      dd.innerHTML = '';
+      return;
+    }
+    dd.style.display = 'block';
+
+    if (state.adminBarcodeSearchLoading) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status">Searching...</div>`;
+      return;
+    }
+    if (state.adminBarcodeSearchError) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status admin-barcode-dropdown-error">${escapeHtml(state.adminBarcodeSearchError)}</div>`;
+      return;
+    }
+    const items = state.adminBarcodeSearchResults || [];
+    if (items.length === 0) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status">No matching barcodes found.</div>`;
+      return;
+    }
+
+    const listHtml = items
+      .map((item, idx) => {
+        const isActive = idx === state.adminBarcodeSearchActiveIdx;
+        return `
+          <button
+            type="button"
+            role="option"
+            aria-selected="${isActive ? 'true' : 'false'}"
+            id="admBcOpt_${idx}"
+            class="admin-barcode-dropdown-item ${isActive ? 'active' : ''}"
+            onmouseenter="app.setAdminBarcodeActiveIdx(${idx})"
+            onmousedown="event.preventDefault(); app.selectAdminSearchedProduct('${escapeHtml(String(item.id))}')"
+          >
+            <code dir="ltr" class="admin-barcode-dropdown-code">${escapeHtml(item.barcode)}</code>
+            <span class="admin-barcode-dropdown-name">${escapeHtml(item.product_name)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    const moreHint = state.adminBarcodeSearchHasMore
+      ? `<div class="admin-barcode-dropdown-hint">More matching barcodes available — enter additional digits to narrow results.</div>`
+      : '';
+
+    dd.innerHTML = listHtml + moreHint;
+  },
+
+  setAdminBarcodeActiveIdx(idx) {
+    state.adminBarcodeSearchActiveIdx = idx;
+    const dd = document.getElementById('adminBarcodeSearchDropdown');
+    if (!dd) return;
+    dd.querySelectorAll('.admin-barcode-dropdown-item').forEach((el, i) => {
+      const active = i === idx;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  },
+
+  onAdminBarcodeSearchKeyDown(e) {
+    const key = e.key;
+
+    // Allow keyboard navigation & control keys
+    if (key === 'Escape') {
+      e.preventDefault();
+      this.closeAdminBarcodeDropdown();
+      return;
+    }
+    if (key === 'ArrowDown') {
+      e.preventDefault();
+      const len = (state.adminBarcodeSearchResults || []).length;
+      if (len > 0) {
+        state.adminBarcodeSearchDropdownOpen = true;
+        const nextIdx = (state.adminBarcodeSearchActiveIdx + 1) % len;
+        state.adminBarcodeSearchActiveIdx = nextIdx;
+        this.renderAdminBarcodeDropdownDom();
+        document.getElementById(`admBcOpt_${nextIdx}`)?.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+    if (key === 'ArrowUp') {
+      e.preventDefault();
+      const len = (state.adminBarcodeSearchResults || []).length;
+      if (len > 0) {
+        state.adminBarcodeSearchDropdownOpen = true;
+        const nextIdx =
+          state.adminBarcodeSearchActiveIdx <= 0 ? len - 1 : state.adminBarcodeSearchActiveIdx - 1;
+        state.adminBarcodeSearchActiveIdx = nextIdx;
+        this.renderAdminBarcodeDropdownDom();
+        document.getElementById(`admBcOpt_${nextIdx}`)?.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+    if (key === 'Enter') {
+      e.preventDefault();
+      const items = state.adminBarcodeSearchResults || [];
+      if (state.adminBarcodeSearchActiveIdx >= 0 && items[state.adminBarcodeSearchActiveIdx]) {
+        this.selectAdminSearchedProduct(items[state.adminBarcodeSearchActiveIdx].id);
+        return;
+      }
+      const q = String(state.adminBarcodeSearchQuery || '').trim();
+      if (!q) return;
+      const exact = items.find((it) => it.barcode === q);
+      if (exact) {
+        this.selectAdminSearchedProduct(exact.id);
+        return;
+      }
+      if (items.length === 1) {
+        this.selectAdminSearchedProduct(items[0].id);
+        return;
+      }
+      // Run immediate search (bypass debounce) and auto-select if an exact match exists
+      this.executeAdminBarcodePrefixSearch(q, { autoSelectExact: true });
+      return;
+    }
+
+    // Allow navigation, editing, and clipboard shortcuts (Ctrl/Cmd+A/C/V/X/Z)
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      ['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)
+    ) {
+      return;
+    }
+
+    // Block all non-numerical characters strictly
+    if (key.length === 1 && !/^\d$/.test(key)) {
+      e.preventDefault();
+    }
+  },
+
+  onAdminBarcodeSearchInput(inputEl) {
+    const rawVal = String(inputEl ? inputEl.value : '');
+    const digitsOnly = rawVal.replace(/\D/g, '');
+    if (inputEl && inputEl.value !== digitsOnly) {
+      inputEl.value = digitsOnly;
+    }
+
+    state.adminBarcodeSearchQuery = digitsOnly;
+    state.adminBarcodeSearchError = '';
+    state.adminBarcodeSearchActiveIdx = -1;
+
+    if (state.adminBarcodeSearchTimer) {
+      clearTimeout(state.adminBarcodeSearchTimer);
+      state.adminBarcodeSearchTimer = null;
+    }
+
+    if (!digitsOnly) {
+      state.adminBarcodeSearchSeq += 1;
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchResults = [];
+      state.adminBarcodeSearchHasMore = false;
+      this.closeAdminBarcodeDropdown();
+      return;
+    }
+
+    state.adminBarcodeSearchDropdownOpen = true;
+    state.adminBarcodeSearchLoading = true;
+    this.renderAdminBarcodeDropdownDom();
+
+    // Debounce 260ms to prevent excessive Supabase requests while typing
+    state.adminBarcodeSearchTimer = setTimeout(() => {
+      this.executeAdminBarcodePrefixSearch(digitsOnly);
+    }, 260);
+  },
+
+  async executeAdminBarcodePrefixSearch(prefix, { autoSelectExact = false } = {}) {
+    const cleanPrefix = String(prefix || '').replace(/\D/g, '');
+    if (!cleanPrefix) return;
+
+    const seq = ++state.adminBarcodeSearchSeq;
+    state.adminBarcodeSearchLoading = true;
+    state.adminBarcodeSearchError = '';
+    state.adminBarcodeSearchDropdownOpen = true;
+    this.renderAdminBarcodeDropdownDom();
+
+    try {
+      const res = await apiFetch(
+        `/api/admin/products/search-barcode?prefix=${encodeURIComponent(cleanPrefix)}&limit=20`
+      );
+      // Guard against out-of-order stale responses
+      if (seq !== state.adminBarcodeSearchSeq) return;
+
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchResults = Array.isArray(res?.results) ? res.results : [];
+      state.adminBarcodeSearchHasMore = Boolean(res?.has_more);
+      state.adminBarcodeSearchActiveIdx = state.adminBarcodeSearchResults.length > 0 ? 0 : -1;
+
+      if (autoSelectExact) {
+        const exact = state.adminBarcodeSearchResults.find((it) => it.barcode === cleanPrefix);
+        if (exact) {
+          this.selectAdminSearchedProduct(exact.id);
+          return;
+        }
+        if (state.adminBarcodeSearchResults.length === 0) {
+          showToast('No matching barcodes found.');
+        }
+      }
+
+      this.renderAdminBarcodeDropdownDom();
+    } catch (err) {
+      if (seq !== state.adminBarcodeSearchSeq) return;
+      console.error('[Admin Barcode Search Error]', err?.message);
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchResults = [];
+      state.adminBarcodeSearchHasMore = false;
+      state.adminBarcodeSearchError = 'Unable to search the product database. Please try again.';
+      this.renderAdminBarcodeDropdownDom();
+    }
+  },
+
+  selectAdminSearchedProduct(productId) {
+    const targetId = String(productId || '').trim();
+    if (!targetId) return;
+
+    this.guardUnsavedAdminChanges('switch to the selected product', async () => {
+      this.closeAdminBarcodeDropdown();
+      try {
+        const res = await apiFetch(`/api/admin/products/${encodeURIComponent(targetId)}`);
+        const product = res?.product;
+        if (!product) {
+          showToast('The selected product could not be found.');
+          return;
+        }
+
+        const displayBarcode = String(product.barcode || product.barcode_ean || '').trim();
+        state.adminBarcodeSearchQuery = displayBarcode;
+        state.adminBarcodeFilter = {
+          id: String(product.id),
+          barcode: displayBarcode,
+          product
+        };
+        state.adminSelectedProductId = String(product.id);
+        state.adminResetCatalogueScroll = true;
+
+        // Ensure fresh Supabase product is reflected in state.adminData.products
+        if (state.adminData && Array.isArray(state.adminData.products)) {
+          const idx = state.adminData.products.findIndex((p) => String(p.id) === String(product.id));
+          if (idx !== -1) {
+            state.adminData.products[idx] = product;
+          } else {
+            state.adminData.products.unshift(product);
+          }
+        }
+
+        this.renderAdminViewFromData(state.adminData);
+
+        // Scroll smoothly to the product table if outside viewport
+        setTimeout(() => {
+          const tableWrap = document.getElementById('adminCatalogueTableWrap');
+          if (tableWrap && typeof tableWrap.scrollIntoView === 'function') {
+            const rect = tableWrap.getBoundingClientRect();
+            if (rect.top < 0 || rect.bottom > window.innerHeight) {
+              tableWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        }, 30);
+      } catch (err) {
+        const msg =
+          err?.status === 404 || /could not be found|not found/i.test(err?.message || '')
+            ? 'The selected product could not be found.'
+            : 'Unable to search the product database. Please try again.';
+        showToast(msg);
+      }
+    });
+  },
+
+  clearAdminBarcodeSearch() {
+    this.guardUnsavedAdminChanges('clear the barcode search filter', () => {
+      if (state.adminBarcodeSearchTimer) {
+        clearTimeout(state.adminBarcodeSearchTimer);
+        state.adminBarcodeSearchTimer = null;
+      }
+      state.adminBarcodeSearchSeq += 1;
+      state.adminBarcodeSearchOpen = false;
+      state.adminBarcodeSearchQuery = '';
+      state.adminBarcodeSearchResults = [];
+      state.adminBarcodeSearchLoading = false;
+      state.adminBarcodeSearchError = '';
+      state.adminBarcodeSearchHasMore = false;
+      state.adminBarcodeSearchDropdownOpen = false;
+      state.adminBarcodeSearchActiveIdx = -1;
+      state.adminBarcodeFilter = null;
+      state.adminResetCatalogueScroll = true;
+      this.renderAdminViewFromData(state.adminData);
+    });
+  },
+
+  openAddNewProductSection() {
+    state.adminEditReturnScrollY = window.scrollY || 0;
+    this.resetAdminNewProductState();
+    state.adminProductFormMode = 'add';
+    state.adminAddProductOpen = true;
+    state.adminEditingProductId = null;
+    state.adminProductSnapshot = null;
+    this.renderAdminViewFromData(state.adminData);
+    this.showAdminPopup('Enter the barcode', () => {
+      const el = document.getElementById('admNewBarcode');
+      if (el) el.focus();
+    });
+  },
+
+  async openEditProductSection(explicitProductId = null) {
+    const targetId = String(explicitProductId || state.adminSelectedProductId || '').trim();
+    if (!targetId) {
+      showToast('Please select a product to edit.');
+      return;
+    }
+
+    state.adminEditReturnScrollY = window.scrollY || 0;
+    state.adminSelectedProductId = targetId;
+    this.resetAdminNewProductState();
+    state.adminProductFormMode = 'edit';
+    state.adminAddProductOpen = true;
+    state.adminEditingProductId = targetId;
+    state.adminNewProduct.loading = true;
+    this.renderAdminViewFromData(state.adminData);
+
+    try {
+      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(targetId)}`);
+      const p = res?.product;
+      if (!p) {
+        throw new Error('Could not load product details from Supabase.');
+      }
+
+      const np = state.adminNewProduct;
+      np.loading = false;
+      np.barcode = String(p.barcode || p.barcode_ean || '').trim();
+      np.barcodeVerified = true;
+      np.product_name = String(p.product_name || p.title || '').trim();
+      np.category = String(p.category || p.raw_category || '').trim();
+      np.country_of_origin = String(p.country_of_origin || p.raw_country || '').trim();
+      np.barcode_country = np.country_of_origin;
+      if (FOUR_REGION_COUNTRIES.includes(np.country_of_origin)) {
+        np.countrySelectMode = np.country_of_origin;
+      } else if (np.country_of_origin) {
+        np.countrySelectMode = np.country_of_origin;
+      } else {
+        np.countrySelectMode = '';
+      }
+      np.worldCountryQuery = '';
+      np.supplier = String(p.brand || p.supplier || '').trim();
+      np.price = this.formatDecimal2(p.regular_price_ils !== undefined ? p.regular_price_ils : p.price_ils, '0.00');
+      np.cost = this.formatDecimal2(p.cost_ils, '0.00');
+      np.items_in_stock = this.formatInteger(p.stock_quantity, '0');
+      np.volume_weight = String(p.volume_weight || '').trim();
+      np.image_link = String(p.image_link || p.raw_image_link || '').trim();
+      np.existing_image_url = p.has_placeholder_image ? '' : String(p.primary_image_url || '').trim();
+      np.image_data_url = '';
+      np.image_file_name = '';
+      np.remove_image = false;
+      np.ingredients = String(p.ingredients || '').trim();
+      np.error_message = '';
+
+      state.adminProductSnapshot = this.captureAdminProductSnapshot();
+      this.renderAdminViewFromData(state.adminData);
+
+      const formEl = document.getElementById('adminAddProductForm');
+      if (formEl && typeof formEl.scrollIntoView === 'function') {
+        formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } catch (err) {
+      state.adminProductFormMode = null;
+      state.adminAddProductOpen = false;
+      state.adminEditingProductId = null;
+      state.adminProductSnapshot = null;
+      this.resetAdminNewProductState();
+      this.renderAdminViewFromData(state.adminData);
+      showToast(err.message || 'Failed to load product details for editing.');
+    }
+  },
+
+  closeAdminProductFormAndRestore() {
+    const returnScroll = state.adminEditReturnScrollY || 0;
+    state.adminAddProductOpen = false;
+    state.adminProductFormMode = null;
+    state.adminEditingProductId = null;
+    state.adminProductSnapshot = null;
+    this.resetAdminNewProductState();
+    this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      if (returnScroll > 0) window.scrollTo({ top: returnScroll, behavior: 'auto' });
+    }, 10);
+  },
+
+  cancelAddNewProduct() {
+    if (state.adminProductFormMode === 'edit' && this.hasUnsavedAdminProductChanges()) {
+      this.showAdminConfirmDialog({
+        title: 'Unsaved Changes',
+        message: 'You have unsaved changes. Are you sure you want to cancel?',
+        yesLabel: 'Yes',
+        noLabel: 'No',
+        onYes: () => this.closeAdminProductFormAndRestore(),
+        onNo: () => {}
+      });
+      return;
+    }
+    this.closeAdminProductFormAndRestore();
+  },
+
+  onAdminBarcodeInput(val) {
+    const np = state.adminNewProduct;
+    np.barcode = val;
+    np.error_message = '';
+    if (state.adminProductFormMode !== 'edit' && np.barcodeVerified) {
+      np.barcodeVerified = false;
+      this.renderAdminViewFromData(state.adminData);
+      const el = document.getElementById('admNewBarcode');
+      if (el) {
+        el.focus();
+        el.setSelectionRange(val.length, val.length);
+      }
+    }
+  },
+
+  removeAdminProductImage(e) {
+    if (e) e.stopPropagation();
+    const np = state.adminNewProduct;
+    np.image_data_url = '';
+    np.image_file_name = '';
+    np.image_link = '';
+    np.remove_image = true;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  restoreAdminProductImage(e) {
+    if (e) e.stopPropagation();
+    const np = state.adminNewProduct;
+    np.image_data_url = '';
+    np.image_file_name = '';
+    np.remove_image = false;
+    if (state.adminProductSnapshot && state.adminProductSnapshot.image_link) {
+      np.image_link = state.adminProductSnapshot.image_link;
+    }
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  async verifyAdminBarcode() {
+    const inputEl = document.getElementById('admNewBarcode');
+    const rawBarcode = (inputEl ? inputEl.value : state.adminNewProduct.barcode || '').trim();
+    const np = state.adminNewProduct;
+    np.barcode = rawBarcode;
+    np.error_message = '';
+
+    if (!rawBarcode) {
+      np.barcodeVerified = false;
+      this.renderAdminViewFromData(state.adminData);
+      this.showAdminPopup('Re-enter the barcode', () => {
+        const el = document.getElementById('admNewBarcode');
+        if (el) {
+          el.focus();
+          el.select();
+        }
+      });
+      return;
+    }
+
+    np.verifying = true;
+    this.renderAdminViewFromData(state.adminData);
+
+    try {
+      const res = await apiFetch(`/api/admin/barcode-lookup?barcode=${encodeURIComponent(rawBarcode)}`);
+
+      // Server-side duplicate barcode check (executed BEFORE any external lookup/AI/web search)
+      if (res && res.duplicate && res.existing_product) {
+        np.verifying = false;
+        np.barcodeVerified = false;
+        this.renderAdminViewFromData(state.adminData);
+        this.showDuplicateProductModal(res.existing_product);
+        return;
+      }
+
+      if (!res || !res.found) {
+        throw new Error('Re-enter the barcode');
+      }
+      const p = res.product || res;
+      np.verifying = false;
+      np.barcode = res.barcode || rawBarcode;
+      np.barcodeVerified = true;
+      np.product_name = res.product_name || p.product_name || '';
+      np.category = res.category || p.category || '';
+      np.country_of_origin = res.country || p.country_of_origin || '';
+      np.barcode_country = np.country_of_origin;
+      if (FOUR_REGION_COUNTRIES.includes(np.country_of_origin)) {
+        np.countrySelectMode = np.country_of_origin;
+      } else if (np.country_of_origin) {
+        np.countrySelectMode = np.country_of_origin;
+      } else {
+        np.countrySelectMode = '';
+      }
+      np.worldCountryQuery = '';
+      np.supplier = res.brand || res.producer || p.brand || p.supplier || '';
+      np.ingredients = res.ingredients || p.ingredients || '';
+      np.image_link = res.image_url || p.image_url || '';
+      np.sources = Array.isArray(res.sources) ? res.sources : [];
+      np.unverified_fields = Array.isArray(res.unverified_fields) ? res.unverified_fields : [];
+      np.ai_notice =
+        res.ai_diagnostics && !res.ai_diagnostics.ok
+          ? `OpenAI API (${res.ai_diagnostics.errorCode || res.ai_diagnostics.status}): ${res.ai_diagnostics.errorMessage || 'Unavailable — populated from live public web sources.'}`
+          : '';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(`Barcode ${np.barcode} verified!`);
+    } catch {
+      np.verifying = false;
+      np.barcodeVerified = false;
+      this.renderAdminViewFromData(state.adminData);
+      this.showAdminPopup('Re-enter the barcode', () => {
+        const el = document.getElementById('admNewBarcode');
+        if (el) {
+          el.focus();
+          el.select();
+        }
+      });
+    }
+  },
+
+  onAdminCountrySelectChange(val) {
+    const np = state.adminNewProduct;
+    np.countrySelectMode = val;
+    if (val === 'Other') {
+      np.worldCountryQuery = '';
+    } else {
+      np.country_of_origin = val;
+    }
+    this.renderAdminViewFromData(state.adminData);
+    if (val === 'Other') {
+      setTimeout(() => document.getElementById('admWorldCountryFilter')?.focus(), 20);
+    }
+  },
+
+  onAdminWorldCountryFilter(query) {
+    state.adminNewProduct.worldCountryQuery = query;
+    const listEl = document.getElementById('admWorldCountryList');
+    if (!listEl) return;
+    const q = String(query || '').trim().toLowerCase();
+    const matches = q
+      ? WORLD_COUNTRIES.filter((c) => c.toLowerCase().includes(q))
+      : WORLD_COUNTRIES;
+    if (matches.length === 0) {
+      listEl.innerHTML = `<div style="padding:8px 10px;font-size:0.84rem;color:var(--dm-muted);">No matching countries</div>`;
+      return;
+    }
+    listEl.innerHTML = matches
+      .map(
+        (c) => `
+        <button
+          type="button"
+          class="admin-world-country-option ${state.adminNewProduct.country_of_origin === c ? 'selected' : ''}"
+          onclick="app.selectAdminWorldCountry('${escapeHtml(c).replace(/'/g, "\\'")}')"
+        >${escapeHtml(c)}</button>
+      `
+      )
+      .join('');
+  },
+
+  selectAdminWorldCountry(countryName) {
+    state.adminNewProduct.country_of_origin = countryName;
+    state.adminNewProduct.countrySelectMode = FOUR_REGION_COUNTRIES.includes(countryName) ? countryName : 'Other';
+    state.adminNewProduct.worldCountryQuery = countryName;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  handleAdminImageDragOver(e) {
+    e.preventDefault();
+    if (!state.adminNewProduct.barcodeVerified) return;
+    e.currentTarget.classList.add('drag-over');
+  },
+
+  handleAdminImageDragLeave(e) {
+    e.currentTarget.classList.remove('drag-over');
+  },
+
+  handleAdminImageDrop(e) {
+    e.preventDefault();
+    e.currentTarget.classList.remove('drag-over');
+    if (!state.adminNewProduct.barcodeVerified) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) this.processAdminImageFile(file);
+  },
+
+  handleAdminImageInputChange(e) {
+    const file = e.target?.files?.[0];
+    if (file) this.processAdminImageFile(file);
+  },
+
+  processAdminImageFile(file) {
+    if (!file.type || !file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = String(ev.target?.result || '');
+      // If mobile photo > 1.8MB, downscale gently to max 1400px while preserving transparency for PNG/WebP
+      if (file.size > 1.8 * 1024 * 1024) {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1400;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const outMime = file.type === 'image/png' || file.type === 'image/webp' ? file.type : 'image/jpeg';
+          state.adminNewProduct.image_data_url = canvas.toDataURL(outMime, 0.88);
+          state.adminNewProduct.image_file_name = file.name;
+          state.adminNewProduct.remove_image = false;
+          this.renderAdminViewFromData(state.adminData);
+        };
+        img.src = dataUrl;
+      } else {
+        state.adminNewProduct.image_data_url = dataUrl;
+        state.adminNewProduct.image_file_name = file.name;
+        state.adminNewProduct.remove_image = false;
+        this.renderAdminViewFromData(state.adminData);
+      }
+    };
+    reader.readAsDataURL(file);
+  },
+
+  openRemoveProductModal() {
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
+    const isHe = state.lang === 'he';
+    const selectedId = String(state.adminSelectedProductId || '').trim();
+    if (!selectedId) {
+      showToast(isHe ? 'בחרו מוצר מהרשימה לפני ההסרה.' : 'Please select a product to remove.');
+      return;
+    }
+
+    const selectedProd = (state.adminData?.products || []).find((p) => String(p.id) === selectedId);
+    if (!selectedProd) {
+      showToast(isHe ? 'המוצר הנבחר לא נמצא.' : 'The selected product could not be found.');
+      return;
+    }
+
+    const prodName = String(selectedProd.product_name || selectedProd.title || '');
+    const prodBarcode = String(selectedProd.barcode || selectedProd.barcode_ean || selectedProd.id);
+
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()" aria-label="Close">×</button>
+      <div style="padding-right:36px;" dir="${isHe ? 'rtl' : 'ltr'}">
+        <h3 style="margin:0 0 10px;color:var(--brand-red);">${isHe ? 'אישור מחיקת מוצר' : 'Confirm Product Deletion'}</h3>
+        <p style="margin:0 0 12px;color:var(--dm-ink);line-height:1.5;">
+          ${
+            isHe
+              ? `האם אתם בטוחים שברצונכם למחוק לצמיתות את המוצר <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) ממסד הנתונים? פעולה זו אינה ניתנת לביטול.`
+              : `Are you sure you want to permanently delete <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) from Supabase? This action cannot be undone.`
+          }
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+          <button type="button" id="adminDeleteCancelBtn" class="btn-outline" onclick="app.closeGenericModal()">${isHe ? 'ביטול' : 'Cancel'}</button>
+          <button type="button" id="adminDeleteConfirmBtn" class="btn-red" onclick="app.confirmRemoveProduct('${escapeHtml(selectedId)}')">${isHe ? 'כן, מחק מוצר' : 'Yes, Delete Product'}</button>
+        </div>
+      </div>
+    `;
+    bd.style.display = 'flex';
+    setTimeout(() => document.getElementById('adminDeleteCancelBtn')?.focus(), 30);
+  },
+
+  async confirmRemoveProduct(explicitId = null) {
+    const prodId = String(explicitId || state.adminSelectedProductId || '').trim();
+    if (!prodId) return;
+    const confirmBtn = document.getElementById('adminDeleteConfirmBtn');
+    if (confirmBtn) {
+      if (confirmBtn.disabled) return;
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = state.lang === 'he' ? 'מוחק...' : 'Deleting...';
+    }
+    try {
+      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(prodId)}`, {
+        method: 'DELETE'
+      });
+      this.closeGenericModal();
+      if (String(state.adminSelectedProductId || '') === prodId) {
+        state.adminSelectedProductId = null;
+      }
+      if (state.adminBarcodeFilter && String(state.adminBarcodeFilter.id) === prodId) {
+        state.adminBarcodeFilter = null;
+        state.adminBarcodeSearchQuery = '';
+      }
+      showToast(res.message || 'Product removed from Supabase.');
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
+      this.renderHomepageSections();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
+    } catch (err) {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = state.lang === 'he' ? 'כן, מחק מוצר' : 'Yes, Delete Product';
+      }
+      showToast(err.message);
+    }
+  },
+
+  syncAdminCatalogueScrollContainer() {
+    const wrap = document.getElementById('adminCatalogueTableWrap');
+    if (!wrap) return;
+    const table = wrap.querySelector('table.admin-catalogue-table');
+    if (!table) return;
+    const thead = table.querySelector('thead');
+    const rows = table.querySelectorAll('tbody tr');
+    const maxVisibleRows = 10;
+
+    if (rows.length <= maxVisibleRows) {
+      wrap.classList.add('no-vscroll');
+      wrap.style.maxHeight = 'none';
+      wrap.style.overflowY = 'visible';
+      wrap.scrollTop = 0;
+      state.adminCatalogueScrollTop = 0;
+      return;
+    }
+
+    wrap.classList.remove('no-vscroll');
+    wrap.style.overflowY = 'auto';
+
+    const headerHeight = thead ? Math.ceil(thead.getBoundingClientRect().height) : 44;
+    let tenRowsHeight = 0;
+    for (let i = 0; i < maxVisibleRows; i++) {
+      const h = rows[i] ? rows[i].getBoundingClientRect().height : 58;
+      tenRowsHeight += h > 0 ? h : 58;
+    }
+    const targetHeight = Math.ceil(headerHeight + tenRowsHeight + 2);
+    const isSmallViewport = window.innerWidth <= 1024;
+    const viewportCap = isSmallViewport
+      ? Math.max(320, Math.floor(window.innerHeight * 0.58))
+      : targetHeight;
+
+    wrap.style.maxHeight = `${Math.min(targetHeight, viewportCap)}px`;
+  },
+
+  renderAdminViewFromData(data) {
+    const container = document.getElementById('view-admin');
+    if (!container || !data) return;
+
+    const existingWrap = document.getElementById('adminCatalogueTableWrap');
+    if (existingWrap && !state.adminResetCatalogueScroll) {
+      state.adminCatalogueScrollTop = existingWrap.scrollTop || 0;
+    }
+
+    const isHe = state.lang === 'he';
+    container.setAttribute('dir', isHe ? 'rtl' : 'ltr');
+    container.setAttribute('lang', isHe ? 'he' : 'en');
+
+    const k = data.kpis;
+    const allAdminProducts = [...(data.products || [])]
+      .filter((p) => p.status !== 'archived')
+      .sort((a, b) => {
+        const titleA = String(a.product_name || a.title || '');
+        const titleB = String(b.product_name || b.title || '');
+        return titleA.localeCompare(titleB, isHe ? 'he' : 'en', { sensitivity: 'base', numeric: true });
+      });
+
+    // When a barcode search filter is active, display ONLY the selected Supabase product
+    let sortedAdminProducts = allAdminProducts;
+    if (state.adminBarcodeFilter && state.adminBarcodeFilter.id) {
+      const filteredMatch = allAdminProducts.find((p) => String(p.id) === String(state.adminBarcodeFilter.id));
+      sortedAdminProducts = filteredMatch
+        ? [filteredMatch]
+        : state.adminBarcodeFilter.product
+          ? [state.adminBarcodeFilter.product]
+          : [];
+    }
+
+    const orderStatusOptions = [
+      { val: 'Pending Payment', label: isHe ? 'ממתין לתשלום' : 'Pending Payment' },
+      { val: 'Payment Received', label: isHe ? 'התשלום התקבל' : 'Payment Received' },
+      { val: 'Processing', label: isHe ? 'בטיפול' : 'Processing' },
+      { val: 'Packed', label: isHe ? 'נארז' : 'Packed' },
+      { val: 'Dispatched', label: isHe ? 'יצא למשלוח' : 'Dispatched' },
+      { val: 'Out for Delivery', label: isHe ? 'בדרך ללקוח' : 'Out for Delivery' },
+      { val: 'Delivered', label: isHe ? 'נמסר' : 'Delivered' },
+      { val: 'Cancelled', label: isHe ? 'בוטל' : 'Cancelled' },
+      { val: 'Refunded', label: isHe ? 'זוכה' : 'Refunded' }
+    ];
+
+    const borderSide = isHe ? 'border-right' : 'border-left';
+
+    container.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px;">
+        <div>
+          <span class="badge-authentic">${isHe ? 'פורטל ניהול מרכזי SUPABASE POSTGRESQL + RLS' : 'CENTRALISED SUPABASE POSTGRESQL + RLS ADMIN PORTAL'}</span>
+          <h2 style="margin:4px 0 0;">${isHe ? 'דינו מרקט — לוח בקרה וניהול מלאי' : 'DINU MARKET Administration &amp; Inventory Dashboard'}</h2>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn-outline" onclick="app.exportProductsCsv()">${isHe ? 'ייצוא קטלוג ל-CSV' : 'Export Catalogue CSV'}</button>
+          <button type="button" class="btn-outline" onclick="app.switchView('storefront')">${isHe ? 'חזרה לחנות ←' : '← Return to Storefront'}</button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="trust-grid" style="margin-bottom:20px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
+        <div class="card-panel" style="margin:0;${borderSide}:5px solid var(--brand-forest);">
+          <div style="font-size:0.8rem;color:var(--text-secondary);">${isHe ? 'סה״כ הכנסות שנגבו (₪)' : 'Gross Captured Revenue (₪ ILS)'}</div>
+          <div style="font-family:var(--font-heading);font-size:1.65rem;font-weight:900;color:var(--brand-forest);" dir="ltr">₪${Number(k.total_revenue_ils).toFixed(2)}</div>
+        </div>
+        <div class="card-panel" style="margin:0;${borderSide}:5px solid var(--brand-green);">
+          <div style="font-size:0.8rem;color:var(--text-secondary);">${isHe ? 'מוצרים ומק״טים פעילים' : 'Active Products &amp; SKUs'}</div>
+          <div style="font-family:var(--font-heading);font-size:1.65rem;font-weight:900;color:var(--brand-forest);">${k.total_products} (${k.authentic_photo_products} ${isHe ? 'תמונות מקור' : 'Real Photos'})</div>
+        </div>
+        <div class="card-panel" style="margin:0;${borderSide}:5px solid var(--brand-gold);">
+          <div style="font-size:0.8rem;color:var(--text-secondary);">${isHe ? 'סה״כ הזמנות שטופלו' : 'Total Orders Processed'}</div>
+          <div style="font-family:var(--font-heading);font-size:1.65rem;font-weight:900;color:var(--brand-forest);">${k.total_orders}</div>
+        </div>
+      </div>
+
+      <!-- Centralised Supabase Architecture & Live Catalogue Diagnostics Banner -->
+      <div class="card-panel" style="background:#F3F8F4;border:1.5px solid var(--brand-green);margin-bottom:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div>
+            <strong>${isHe ? 'סנכרון חי מול Supabase ("Product lists" + Storage "Product Images")' : 'Live Supabase Integration ("Product lists" Table + "Product Images" Storage Bucket)'}</strong>
+            <div style="font-size:0.82rem;color:var(--text-secondary);margin-top:4px;">
+              ${isHe ? 'שורות שנקראו:' : 'Rows Retrieved:'} <strong>${data.supabase_diagnostics?.totalRowsRetrieved ?? data.products.length}</strong> •
+              ${isHe ? 'תמונות Storage פעילות:' : 'Resolved Storage Images:'} <strong>${data.supabase_diagnostics?.resolvedImagesCount ?? 0}</strong> •
+              ${isHe ? 'תמונות חסרות (Placeholder):' : 'Placeholder Images:'} <strong>${data.supabase_diagnostics?.missingImageProducts?.length ?? 0}</strong> •
+              ${isHe ? 'מדינות לא מזוהות:' : 'Unrecognised Countries:'} <strong>${data.supabase_diagnostics?.unrecognisedCountryProducts?.length ?? 0}</strong> •
+              ${isHe ? 'קטגוריות לא מזוהות:' : 'Unrecognised Categories:'} <strong>${data.supabase_diagnostics?.unrecognisedCategoryProducts?.length ?? 0}</strong>
+            </div>
+            ${
+              data.supabase_diagnostics?.rlsLikelyBlockingAnonRead
+                ? `<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#FFF4E5;border:1px solid #F0B429;color:#7A4B00;font-size:0.82rem;">
+                     <strong>RLS Notice:</strong> 0 rows were returned using the public/anon key. Apply <code dir="ltr">Website/supabase/migrations/002_product_lists_rls_and_indexes.sql</code> in the Supabase SQL Editor to grant public read-only SELECT access on <code dir="ltr">public."Product lists"</code> (excluding <code dir="ltr">"Cost"</code>).
+                   </div>`
+                : ''
+            }
+          </div>
+          <span class="badge-authentic">${isHe ? 'SUPABASE מקור אמת יחיד' : 'SINGLE SOURCE OF TRUTH ACTIVE'}</span>
+        </div>
+      </div>
+
+      <!-- Module 1: Add New Product + Bulk CSV Import + Live Product Price, Promo & Inventory Manager -->
+      <div class="card-panel admin-catalogue-panel">
+        <!-- Area 1 (Stationary): Section Heading -->
+        <div class="admin-catalogue-stationary-top">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3 style="margin:0;">${isHe ? 'ניהול קטלוג, מחירים, מבצעים ומלאי' : 'Catalog, Pricing, Promotions &amp; Inventory Management'}</h3>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <label class="btn-outline" style="padding:6px 12px;font-size:0.8rem;cursor:pointer;">
+                ${isHe ? 'ייבוא CSV מרוכז' : 'Bulk CSV Import'}
+                <input type="file" accept=".csv" style="display:none;" onchange="app.importProductsCsv(event)" />
+              </label>
+              <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;" onclick="app.exportProductsCsv()">${isHe ? 'ייצוא CSV' : 'Export CSV'}</button>
+            </div>
+          </div>
+
+          <!-- Area 2 (Stationary): Four Product Management Action Buttons -->
+          <div class="admin-catalogue-actions">
+          <button type="button" class="btn-primary" onclick="app.openAddNewProductSection()">
+            ${isHe ? 'הוספת מוצר חדש' : 'Add a new product'}
+          </button>
+          <button
+            type="button"
+            id="adminEditProductBtn"
+            class="btn-outline"
+            ${state.adminSelectedProductId ? '' : 'disabled'}
+            title="${state.adminSelectedProductId ? (isHe ? 'עריכת המוצר הנבחר' : 'Edit selected product') : (isHe ? 'בחרו מוצר מהרשימה כדי לערוך' : 'Select a product from the list to edit')}"
+            onclick="app.openEditProductSection()"
+          >
+            ${isHe ? 'עריכת מוצר' : 'Edit a product'}
+          </button>
+          <button
+            type="button"
+            id="adminRemoveProductBtn"
+            class="btn-outline"
+            style="color:var(--brand-red);border-color:var(--brand-red);"
+            ${state.adminSelectedProductId ? '' : 'disabled'}
+            title="${state.adminSelectedProductId ? (isHe ? 'הסרת המוצר הנבחר' : 'Remove selected product') : (isHe ? 'בחרו מוצר מהרשימה כדי להסיר' : 'Select a product from the list to remove')}"
+            onclick="app.openRemoveProductModal()"
+          >
+            ${isHe ? 'הסרת מוצר' : 'Remove a product'}
+          </button>
+          <button
+            type="button"
+            id="adminSearchProductBtn"
+            class="btn-outline"
+            style="display:inline-flex;align-items:center;gap:6px;"
+            onclick="app.toggleAdminBarcodeSearch()"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="20" y1="20" x2="16.35" y2="16.35"></line>
+            </svg>
+            <span>${isHe ? 'חיפוש מוצר' : 'Search a product'}</span>
+          </button>
+          </div>
+        </div>
+
+        ${
+          state.adminBarcodeSearchOpen || state.adminBarcodeFilter
+            ? `
+              <div id="adminBarcodeSearchWrap" class="admin-barcode-search-wrap">
+                <div class="admin-barcode-search-row">
+                  <div class="admin-barcode-search-input-box">
+                    <input
+                      type="text"
+                      id="adminBarcodeSearchInput"
+                      class="admin-barcode-search-input"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      dir="ltr"
+                      aria-label="Search product by barcode"
+                      aria-autocomplete="list"
+                      aria-controls="adminBarcodeSearchDropdown"
+                      placeholder="Enter product barcode..."
+                      value="${escapeHtml(state.adminBarcodeSearchQuery)}"
+                      onkeydown="app.onAdminBarcodeSearchKeyDown(event)"
+                      oninput="app.onAdminBarcodeSearchInput(this)"
+                    />
+                    <div
+                      id="adminBarcodeSearchDropdown"
+                      class="admin-barcode-search-dropdown"
+                      role="listbox"
+                      style="display:${state.adminBarcodeSearchDropdownOpen && state.adminBarcodeSearchQuery ? 'block' : 'none'};"
+                    ></div>
+                  </div>
+                  <button
+                    type="button"
+                    id="adminClearBarcodeSearchBtn"
+                    class="btn-outline"
+                    style="min-height:42px;white-space:nowrap;"
+                    onclick="app.clearAdminBarcodeSearch()"
+                  >✕ ${isHe ? 'נקה חיפוש' : 'Clear Search'}</button>
+                </div>
+                ${
+                  state.adminBarcodeFilter
+                    ? `
+                      <div id="adminActiveBarcodeFilterPill" class="admin-active-barcode-pill">
+                        <span>${isHe ? 'מציג מוצר לפי ברקוד:' : 'Filtered by barcode:'}</span>
+                        <code dir="ltr">${escapeHtml(state.adminBarcodeFilter.barcode || state.adminBarcodeFilter.id)}</code>
+                      </div>
+                    `
+                    : ''
+                }
+              </div>
+            `
+            : ''
+        }
+
+        ${
+          state.adminAddProductOpen || state.adminProductFormMode
+            ? (() => {
+                const np = state.adminNewProduct;
+                const isEditMode = state.adminProductFormMode === 'edit';
+                const locked = isEditMode ? Boolean(np.loading) : !np.barcodeVerified;
+                const disabledAttr = locked ? 'disabled' : '';
+                const barcodeCountryCustom =
+                  np.barcode_country && !FOUR_REGION_COUNTRIES.includes(np.barcode_country)
+                    ? np.barcode_country
+                    : '';
+                const filteredWorld = np.worldCountryQuery
+                  ? WORLD_COUNTRIES.filter((c) => (c ?? '').toLowerCase().includes((np.worldCountryQuery ?? '').toLowerCase()))
+                  : WORLD_COUNTRIES;
+                const cleanBcPreview = String(np.barcode || '').replace(/[^a-zA-Z0-9_-]/g, '');
+
+                return `
+                  <form id="adminAddProductForm" onsubmit="app.adminCreateProduct(event)" class="admin-add-product-panel">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+                      <h4 id="adminProductFormHeading" style="margin:0;font-size:1.15rem;">
+                        ${isEditMode ? (isHe ? 'עריכת מוצר' : 'Edit Product') : (isHe ? 'הוספת מוצר חדש' : 'Add New Product')}
+                      </h4>
+                      ${
+                        isEditMode && state.adminEditingProductId
+                          ? `<span class="badge-authentic" dir="ltr">ID #${escapeHtml(String(state.adminEditingProductId))}</span>`
+                          : ''
+                      }
+                    </div>
+
+                    ${
+                      np.loading
+                        ? `<div style="padding:18px;text-align:center;color:var(--dm-muted);font-weight:600;">${isHe ? 'טוען פרטי מוצר מ-Supabase...' : 'Loading product details from Supabase...'}</div>`
+                        : ''
+                    }
+
+                    ${
+                      np.error_message
+                        ? `<div id="adminProductFormError" role="alert" style="background:#FFF1F0;border:1px solid #FFCCC7;color:#A8071A;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.88rem;font-weight:600;">${escapeHtml(np.error_message)}</div>`
+                        : ''
+                    }
+
+                    <!-- Compulsory Barcode Input & Verification (in Add Mode) / Editable Barcode (in Edit Mode) -->
+                    <div class="admin-barcode-row">
+                      <div class="form-field" style="flex:1;min-width:220px;margin-bottom:0;">
+                        <label for="admNewBarcode">${isHe ? 'ברקוד *' : 'Barcode *'}</label>
+                        <input
+                          type="text"
+                          id="admNewBarcode"
+                          dir="ltr"
+                          required
+                          ${np.loading ? 'disabled' : ''}
+                          value="${escapeHtml(np.barcode)}"
+                          placeholder="e.g., 8850206221110"
+                          oninput="app.onAdminBarcodeInput(this.value)"
+                          onkeydown="${isEditMode ? '' : "if(event.key==='Enter'){event.preventDefault();app.verifyAdminBarcode();}"}"
+                        />
+                      </div>
+                      ${
+                        isEditMode
+                          ? ''
+                          : `
+                            <button
+                              type="button"
+                              class="btn-primary"
+                              style="min-height:44px;"
+                              ${np.verifying ? 'disabled' : ''}
+                              onclick="app.verifyAdminBarcode()"
+                            >
+                              ${np.verifying ? (isHe ? 'מאמת ברקוד...' : 'Verifying...') : isHe ? 'אימות ברקוד' : 'Verify Barcode'}
+                            </button>
+                            ${
+                              np.barcodeVerified
+                                ? `<span class="badge-authentic" style="align-self:center;">${isHe ? 'ברקוד מאומת' : 'BARCODE VERIFIED'}</span>`
+                                : ''
+                            }
+                          `
+                      }
+                    </div>
+
+                    ${
+                      np.barcodeVerified && (np.unverified_fields?.length > 0 || np.sources?.length > 0 || np.ai_notice)
+                        ? `
+                          <div style="background:#FFFFFF;border:1px solid var(--dm-line-strong);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.82rem;">
+                            ${
+                              np.ai_notice
+                                ? `<div style="color:#8A4B00;background:#FFF7E6;padding:6px 8px;border-radius:6px;margin-bottom:6px;"><strong>AI Notice:</strong> ${escapeHtml(np.ai_notice)}</div>`
+                                : ''
+                            }
+                            ${
+                              np.unverified_fields?.length > 0
+                                ? `<div style="margin-bottom:4px;"><strong>${isHe ? 'שדות חסרים למילוי ידני:' : 'Unverified / Missing Fields (fill manually):'}</strong> ${escapeHtml(np.unverified_fields.join(', '))}</div>`
+                                : ''
+                            }
+                            ${
+                              np.sources?.length > 0
+                                ? `<div><strong>${isHe ? 'מקורות:' : 'Supporting Sources:'}</strong> ${np.sources
+                                    .slice(0, 4)
+                                    .map(
+                                      (u, idx) =>
+                                        `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" style="margin-inline-end:8px;color:var(--dm-green);text-decoration:underline;">Source ${idx + 1}</a>`
+                                    )
+                                    .join('')}</div>`
+                                : ''
+                            }
+                          </div>
+                        `
+                        : ''
+                    }
+
+                    <!-- All Remaining Fields (Greyed Out & Disabled Until Barcode Verified) -->
+                    <div class="${locked ? 'admin-form-locked' : ''}" aria-disabled="${locked ? 'true' : 'false'}">
+                      <div class="form-grid-2">
+                        <div class="form-field">
+                          <label for="admNewProductName">${isHe ? 'שם המוצר *' : 'Product Name *'}</label>
+                          <input
+                            type="text"
+                            id="admNewProductName"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.product_name)}"
+                            oninput="state.adminNewProduct.product_name=this.value"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewCategory">${isHe ? 'קטגוריה *' : 'Category *'}</label>
+                          <input
+                            type="text"
+                            id="admNewCategory"
+                            list="admCategorySuggestions"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.category)}"
+                            oninput="state.adminNewProduct.category=this.value"
+                          />
+                          <datalist id="admCategorySuggestions">
+                            <option value="Sweets"></option>
+                            <option value="Snacks"></option>
+                            <option value="Pantry"></option>
+                            <option value="Drinks"></option>
+                            <option value="Canned &amp; Jarred Goods"></option>
+                            <option value="Sauce &amp; Seasoning"></option>
+                            <option value="Instant Foods"></option>
+                          </datalist>
+                        </div>
+                      </div>
+
+                      <div class="form-grid-2">
+                        <div class="form-field">
+                          <label for="admNewCountrySelect">${isHe ? 'ארץ מקור *' : 'Country of Origin *'}</label>
+                          <select
+                            id="admNewCountrySelect"
+                            ${disabledAttr}
+                            onchange="app.onAdminCountrySelectChange(this.value)"
+                          >
+                            <option value="" ${!np.countrySelectMode ? 'selected' : ''}>${isHe ? '-- בחירת מדינה --' : '-- Select Country --'}</option>
+                            ${
+                              barcodeCountryCustom
+                                ? `<option value="${escapeHtml(barcodeCountryCustom)}" ${np.countrySelectMode === barcodeCountryCustom ? 'selected' : ''}>${escapeHtml(barcodeCountryCustom)}</option>`
+                                : ''
+                            }
+                            <option value="India" ${np.countrySelectMode === 'India' ? 'selected' : ''}>India</option>
+                            <option value="Thailand" ${np.countrySelectMode === 'Thailand' ? 'selected' : ''}>Thailand</option>
+                            <option value="Sri Lanka" ${np.countrySelectMode === 'Sri Lanka' ? 'selected' : ''}>Sri Lanka</option>
+                            <option value="Philippines" ${np.countrySelectMode === 'Philippines' ? 'selected' : ''}>Philippines</option>
+                            <option value="Other" ${np.countrySelectMode === 'Other' ? 'selected' : ''}>Other</option>
+                          </select>
+
+                          ${
+                            np.countrySelectMode === 'Other'
+                              ? `
+                                <div id="admWorldCountryBox" class="admin-world-country-box">
+                                  <input
+                                    type="text"
+                                    id="admWorldCountryFilter"
+                                    ${disabledAttr}
+                                    value="${escapeHtml(np.worldCountryQuery)}"
+                                    placeholder="${isHe ? 'הקלד לסינון מדינות...' : 'Type to filter world countries...'}"
+                                    oninput="app.onAdminWorldCountryFilter(this.value)"
+                                    autocomplete="off"
+                                  />
+                                  <div id="admWorldCountryList" class="admin-world-country-list" role="listbox">
+                                    ${filteredWorld
+                                      .map(
+                                        (c) => `
+                                        <button
+                                          type="button"
+                                          class="admin-world-country-option ${np.country_of_origin === c ? 'selected' : ''}"
+                                          onclick="app.selectAdminWorldCountry('${escapeHtml(c).replace(/'/g, "\\'")}')"
+                                        >${escapeHtml(c)}</button>
+                                      `
+                                      )
+                                      .join('')}
+                                  </div>
+                                </div>
+                              `
+                              : ''
+                          }
+
+                          ${
+                            np.country_of_origin
+                              ? `<div class="admin-country-readonly">${isHe ? 'מדינה נבחרת:' : 'Selected Country:'} ${escapeHtml(np.country_of_origin)}</div>`
+                              : ''
+                          }
+                        </div>
+
+                        <div class="form-field">
+                          <label for="admNewSupplier">${isHe ? 'מותג' : 'Brand'}</label>
+                          <input
+                            type="text"
+                            id="admNewSupplier"
+                            ${disabledAttr}
+                            value="${escapeHtml(np.supplier)}"
+                            oninput="state.adminNewProduct.supplier=this.value"
+                          />
+                        </div>
+                      </div>
+
+                      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
+                        <div class="form-field">
+                          <label for="admNewPrice">${isHe ? 'מחיר מכירה (₪) *' : 'Price (₪) *'}</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            id="admNewPrice"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.price)}"
+                            oninput="state.adminNewProduct.price=this.value"
+                            onblur="app.formatAdminFormDecimal('price', this)"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewCost">${isHe ? 'עלות (₪) *' : 'Cost (₪) *'}</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            id="admNewCost"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.cost)}"
+                            oninput="state.adminNewProduct.cost=this.value"
+                            onblur="app.formatAdminFormDecimal('cost', this)"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewStock">${isHe ? 'כמות במלאי *' : 'Items in stock *'}</label>
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            id="admNewStock"
+                            dir="ltr"
+                            required
+                            ${disabledAttr}
+                            value="${escapeHtml(np.items_in_stock)}"
+                            oninput="state.adminNewProduct.items_in_stock=this.value"
+                            onblur="app.formatAdminFormInteger('items_in_stock', this)"
+                          />
+                        </div>
+                        <div class="form-field">
+                          <label for="admNewSize">${isHe ? 'גודל' : 'Size'}</label>
+                          <input
+                            type="text"
+                            id="admNewSize"
+                            dir="ltr"
+                            placeholder="e.g., 250 g, 330 ml"
+                            ${disabledAttr}
+                            value="${escapeHtml(np.volume_weight)}"
+                            oninput="state.adminNewProduct.volume_weight=this.value"
+                          />
+                        </div>
+                      </div>
+
+                      <div class="form-field">
+                        <label>${isHe ? 'תמונת מוצר (Image Link)' : 'Image Link (Drag & Drop or Upload from Computer / Cell Phone)'}</label>
+                        <div
+                          id="admNewImageDropzone"
+                          class="admin-image-dropzone"
+                          onclick="if(!state.adminNewProduct.barcodeVerified) return; document.getElementById('admNewImageFile').click();"
+                          ondragover="app.handleAdminImageDragOver(event)"
+                          ondragleave="app.handleAdminImageDragLeave(event)"
+                          ondrop="app.handleAdminImageDrop(event)"
+                        >
+                          <input
+                            type="file"
+                            id="admNewImageFile"
+                            accept="image/*"
+                            style="display:none;"
+                            ${disabledAttr}
+                            onchange="app.handleAdminImageInputChange(event)"
+                          />
+                          ${
+                            np.image_data_url
+                              ? `
+                                <img src="${np.image_data_url}" alt="Selected product preview" class="admin-image-preview" />
+                                <div style="font-size:0.84rem;font-weight:700;color:var(--dm-green);">${escapeHtml(np.image_file_name)}</div>
+                                <div style="font-size:0.78rem;color:var(--dm-muted);margin-top:2px;">
+                                  Will upload to Supabase Bucket "Product Images" with barcode ${escapeHtml(cleanBcPreview)} in the filename.
+                                </div>
+                                ${
+                                  isEditMode && np.existing_image_url
+                                    ? `<div style="margin-top:8px;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'חזור לתמונה הקיימת' : 'Keep Current Image'}</button></div>`
+                                    : ''
+                                }
+                              `
+                              : isEditMode && np.existing_image_url && !np.remove_image
+                                ? `
+                                  <img src="${escapeHtml(np.existing_image_url)}" alt="Current product image" class="admin-image-preview" />
+                                  <div style="font-size:0.84rem;font-weight:700;color:var(--dm-ink);">
+                                    ${isHe ? 'תמונת מוצר נוכחית (תישמר ללא שינוי אלא אם תחליפו או תסירו אותה)' : 'Current product image (kept unchanged unless replaced or removed)'}
+                                  </div>
+                                  <div style="font-size:0.78rem;color:var(--dm-muted);margin-top:2px;">
+                                    ${isHe ? 'גררו תמונה חדשה לכאן או לחצו כדי להחליף' : 'Drag & drop or click here to upload a replacement image'}
+                                  </div>
+                                  <div style="margin-top:8px;">
+                                    <button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;color:var(--brand-red);border-color:var(--brand-red);" onclick="app.removeAdminProductImage(event)">${isHe ? 'הסר תמונה' : 'Remove Image'}</button>
+                                  </div>
+                                `
+                                : isEditMode && np.remove_image
+                                  ? `
+                                    <div style="font-weight:700;color:var(--brand-red);margin-bottom:4px;">
+                                      ${isHe ? 'התמונה תוסר בעת השמירה' : 'Existing product image will be removed on Save'}
+                                    </div>
+                                    <div style="font-size:0.8rem;color:var(--dm-muted);margin-bottom:8px;">
+                                      ${isHe ? 'לחצו או גררו כדי להעלות תמונה חלופית' : 'Click or drag & drop to upload a replacement image'}
+                                    </div>
+                                    ${
+                                      np.existing_image_url
+                                        ? `<button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'בטל הסרה ושמור תמונה קיימת' : 'Keep Existing Image'}</button>`
+                                        : ''
+                                    }
+                                  `
+                                  : `
+                                    <div style="font-weight:700;color:var(--dm-ink);margin-bottom:4px;">
+                                      ${isHe ? 'גררו תמונה לכאן או לחצו להעלאה ממחשב / טלפון נייד' : 'Drag & drop a product image here, or click to upload from computer or cell phone'}
+                                    </div>
+                                    <div style="font-size:0.8rem;color:var(--dm-muted);">PNG, JPG, WebP · Transparent backgrounds supported</div>
+                                  `
+                          }
+                        </div>
+                      </div>
+
+                      <div class="form-field">
+                        <label for="admNewIngredients">${isHe ? 'רכיבים' : 'Ingredients'}</label>
+                        <textarea
+                          id="admNewIngredients"
+                          rows="3"
+                          style="width:100%;padding:10px;border:1.5px solid var(--dm-line-strong);border-radius:10px;font-family:inherit;font-size:0.9rem;"
+                          ${disabledAttr}
+                          oninput="state.adminNewProduct.ingredients=this.value"
+                        >${escapeHtml(np.ingredients)}</textarea>
+                      </div>
+                    </div>
+
+                    <div class="admin-form-footer-actions">
+                      <button type="button" class="btn-outline" onclick="app.cancelAddNewProduct()">
+                        ${isHe ? 'ביטול' : 'Cancel'}
+                      </button>
+                      <button type="submit" class="btn-primary" ${locked || np.saving ? 'disabled' : ''}>
+                        ${np.saving ? (isHe ? 'שומר...' : 'Saving...') : isHe ? 'שמירה' : 'Save'}
+                      </button>
+                    </div>
+                  </form>
+                `;
+              })()
+            : ''
+        }
+
+        <!-- Area 3 (Stationary Column Headings) & Area 4 (Scrollable Product Data Rows, max 10 visible) -->
+        <div
+          id="adminCatalogueTableWrap"
+          class="admin-catalogue-scroll-wrap ${sortedAdminProducts.length <= 10 ? 'no-vscroll' : ''}"
+          onscroll="state.adminCatalogueScrollTop = this.scrollTop"
+        >
+          <table class="data-table admin-catalogue-table">
+            <thead>
+              <tr>
+                <th style="width:42px;text-align:center;">${isHe ? 'בחירה' : 'Select'}</th>
+                <th>${isHe ? 'ברקוד' : 'Barcode'}</th>
+                <th>${isHe ? 'שם המוצר' : 'Product Name'}</th>
+                <th>${isHe ? 'ארץ מקור' : 'Country of Origin'}</th>
+                <th style="text-align:center;">${isHe ? 'מחיר (₪)' : 'Price (₪)'}</th>
+                <th style="text-align:center;">${isHe ? 'מחיר מיוחד (₪)' : 'Special Price (₪)'}</th>
+                <th style="text-align:center;">${isHe ? 'עלות (₪)' : 'Cost (₪)'}</th>
+                <th style="text-align:center;">${isHe ? 'מלאי' : 'Items in Stock'}</th>
+                <th>${isHe ? 'פעולות' : 'Actions'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sortedAdminProducts
+                .map((p) => {
+                  const dispTitle = String(p.product_name || p.title || '');
+                  const dispBarcode = String(p.barcode || p.barcode_ean || '');
+                  const dispOrigin = String(p.country_of_origin || p.raw_country || '—');
+                  const dispBrand = String(p.brand || p.supplier || '');
+                  const dispCategory = String(p.category || p.raw_category || '');
+                  const baseRegularPrice = p.regular_price_ils !== undefined && p.regular_price_ils !== null ? p.regular_price_ils : (p.price_ils ?? 0);
+                  const baseSpecialPrice = p.special_price_ils !== undefined && p.special_price_ils !== null && Number(p.special_price_ils) > 0
+                    ? Number(p.special_price_ils).toFixed(2)
+                    : '';
+                  const baseCost = p.cost_ils !== undefined && p.cost_ils !== null ? p.cost_ils : (p.cost ?? 0);
+                  const rowId = String(p.id);
+                  const draft = state.adminRowDrafts[rowId] || null;
+                  const priceVal = draft && draft.price_ils !== undefined ? draft.price_ils : this.formatDecimal2(baseRegularPrice, '0.00');
+                  const specialPriceVal = draft && draft.special_price_ils !== undefined ? draft.special_price_ils : baseSpecialPrice;
+                  const costVal = draft && draft.cost_ils !== undefined ? draft.cost_ils : this.formatDecimal2(baseCost, '0.00');
+                  const stockVal = draft && draft.stock_quantity !== undefined ? draft.stock_quantity : this.formatInteger(p.stock_quantity, '0');
+                  const rowEval = this.evaluateAdminRowState(p, {
+                    price_ils: priceVal,
+                    special_price_ils: specialPriceVal,
+                    cost_ils: costVal,
+                    stock_quantity: stockVal
+                  });
+                  const isSavingRow = Boolean(state.adminRowSaving[rowId]);
+                  const rowErr = state.adminRowErrors[rowId] || rowEval.error || '';
+                  const saveDisabled = isSavingRow || !rowEval.isDirty || !rowEval.isValid;
+                  const isSelected = String(state.adminSelectedProductId || '') === rowId;
+                  return `
+                  <tr
+                    class="admin-product-row ${isSelected ? 'admin-product-row-selected' : ''}"
+                    data-product-id="${escapeHtml(rowId)}"
+                    onclick="app.selectAdminProductRow('${escapeHtml(rowId)}')"
+                  >
+                    <td style="text-align:center;" onclick="event.stopPropagation()">
+                      <input
+                        type="radio"
+                        name="adminSelectedProduct"
+                        aria-label="Select ${escapeHtml(dispTitle)}"
+                        ${isSelected ? 'checked' : ''}
+                        onclick="event.stopPropagation(); app.selectAdminProductRow('${escapeHtml(rowId)}')"
+                      />
+                    </td>
+                    <td dir="ltr"><code>${escapeHtml(dispBarcode || rowId)}</code></td>
+                    <td>
+                      <strong>${escapeHtml(dispTitle)}</strong>
+                      ${
+                        dispBrand || dispCategory
+                          ? `<div style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml([dispBrand, dispCategory].filter(Boolean).join(' · '))}</div>`
+                          : ''
+                      }
+                      ${p.is_authentic_photo ? `<span class="badge-authentic" style="margin-top:3px;display:inline-block;">${isHe ? 'תמונה' : 'PHOTO'}</span>` : ''}
+                      <div id="admRowErr_${escapeHtml(rowId)}" style="font-size:0.74rem;color:var(--brand-red);margin-top:3px;${rowErr ? '' : 'display:none;'}">${escapeHtml(rowErr)}</div>
+                    </td>
+                    <td>${escapeHtml(dispOrigin)}</td>
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="admPrice_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        value="${escapeHtml(priceVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'price_ils', this.value)"
+                        onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'price_ils', this)"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;"
+                      />
+                    </td>
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="admSpecialPrice_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        placeholder="—"
+                        aria-label="Special Price (₪)"
+                        value="${escapeHtml(specialPriceVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'special_price_ils', this.value)"
+                        onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'special_price_ils', this)"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;${specialPriceVal ? 'border-color:var(--dm-chili);color:var(--dm-chili);font-weight:700;' : ''}"
+                      />
+                    </td>
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        id="admCost_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        value="${escapeHtml(costVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'cost_ils', this.value)"
+                        onblur="app.formatAdminRowFieldDecimal('${escapeHtml(rowId)}', 'cost_ils', this)"
+                        style="width:78px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;"
+                      />
+                    </td>
+                    <td style="vertical-align:middle;text-align:center;" onclick="event.stopPropagation()">
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        id="admStock_${escapeHtml(rowId)}"
+                        dir="ltr"
+                        value="${escapeHtml(stockVal)}"
+                        ${isSavingRow ? 'disabled' : ''}
+                        oninput="app.onAdminRowFieldInput('${escapeHtml(rowId)}', 'stock_quantity', this.value)"
+                        onblur="app.formatAdminRowFieldInteger('${escapeHtml(rowId)}', 'stock_quantity', this)"
+                        style="width:68px;height:32px;padding:4px 6px;box-sizing:border-box;text-align:center;"
+                      />
+                    </td>
+                    <td style="vertical-align:middle;" onclick="event.stopPropagation()">
+                      <button
+                        type="button"
+                        id="admRowSaveBtn_${escapeHtml(rowId)}"
+                        class="btn-primary"
+                        style="height:32px;padding:0 12px;font-size:0.78rem;min-width:68px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;"
+                        ${saveDisabled ? 'disabled' : ''}
+                        onclick="app.adminUpdateProduct('${escapeHtml(rowId)}')"
+                      >${isSavingRow ? (isHe ? 'שומר...' : 'Saving...') : (isHe ? 'שמירה' : 'Save')}</button>
+                    </td>
+                  </tr>
+                `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Module 2: Orders -->
+      <div class="card-panel">
+        <h3>${isHe ? `ניהול הזמנות ומשלוחים (${data.orders.length} הזמנות)` : `Order Management &amp; Fulfilment Workflow (${data.orders.length} Orders — All 9 Statuses Supported)`}</h3>
+        ${
+          data.orders.length === 0
+            ? `<p style="color:var(--text-secondary);">${isHe ? 'טרם בוצעו הזמנות לקוחות. בצעו הזמנה לדוגמה כדי לנהל הזמנות כאן.' : 'No customer orders placed yet. Complete a test checkout (Guest or Signed-In) to manage orders here.'}</p>`
+            : `<table class="data-table">
+                <thead>
+                  <tr>
+                    <th>${isHe ? 'מס׳ הזמנה' : 'Order #'}</th>
+                    <th>${isHe ? 'לקוח' : 'Customer'}</th>
+                    <th>${isHe ? 'סה״כ (₪)' : 'Total (₪)'}</th>
+                    <th>${isHe ? 'סטטוס הזמנה' : 'Order Status (Section 11)'}</th>
+                    <th>${isHe ? 'מס׳ מעקב משלוח' : 'Courier Tracking #'}</th>
+                    <th>${isHe ? 'פעולות' : 'Actions'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${data.orders
+                    .map(
+                      (o) => `
+                      <tr>
+                        <td dir="ltr"><strong>${escapeHtml(o.order_number)}</strong><br/><span style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml(o.tax_invoice_number)}</span></td>
+                        <td>${escapeHtml(o.customer_name)}<br/><span style="font-size:0.75rem;" dir="ltr">${escapeHtml(o.customer_email)}</span></td>
+                        <td dir="ltr"><strong>₪${Number(o.total_ils).toFixed(2)}</strong><br/><span style="font-size:0.75rem;">${escapeHtml(o.payment_status)}</span></td>
+                        <td>
+                          <select id="admOrdStatus_${escapeHtml(o.id)}" style="padding:4px;">
+                            ${orderStatusOptions
+                              .map((st) => `<option value="${escapeHtml(st.val)}" ${o.status === st.val ? 'selected' : ''}>${escapeHtml(st.label)}</option>`)
+                              .join('')}
+                          </select>
+                        </td>
+                        <td><input type="text" id="admOrdTrack_${escapeHtml(o.id)}" dir="ltr" value="${escapeHtml(o.tracking_number)}" style="width:135px;padding:4px;" /></td>
+                        <td style="display:flex;gap:6px;">
+                          <button type="button" class="btn-primary" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminUpdateOrderStatus('${escapeHtml(o.id)}')">${isHe ? 'עדכון' : 'Update'}</button>
+                          ${
+                            o.payment_status !== 'refunded' && o.status !== 'Refunded'
+                              ? `<button type="button" class="btn-red" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminRefundOrder('${escapeHtml(o.id)}')">${isHe ? 'זיכוי' : 'Refund'}</button>`
+                              : ''
+                          }
+                        </td>
+                      </tr>
+                    `
+                    )
+                    .join('')}
+                </tbody>
+              </table>`
+        }
+      </div>
+
+      <!-- Module 3: Israeli Delivery Zones -->
+      <div class="card-panel">
+        <h3>${isHe ? 'אזורי משלוח ותעריפים בישראל' : 'Configurable Israeli Domestic Delivery Zones'}</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>${isHe ? 'אזור חלוקה' : 'Zone'}</th>
+              <th>${isHe ? 'משלוח רגיל (₪)' : 'Standard (₪)'}</th>
+              <th>${isHe ? 'לוקר / נק׳ איסוף (₪)' : 'Locker (₪)'}</th>
+              <th>${isHe ? 'משלוח חינם מעל (₪)' : 'Free Over (₪)'}</th>
+              <th>${isHe ? 'שמירה' : 'Save'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.shipping_zones
+              .map(
+                (z) => `
+                <tr>
+                  <td><strong>${escapeHtml(isHe ? z.name_he : z.name_en)}</strong><br/><span style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml(isHe ? z.name_en : z.name_he)}</span></td>
+                  <td><input type="number" id="zStd_${escapeHtml(z.zone_code)}" dir="ltr" value="${z.standard_rate_ils}" style="width:60px;padding:4px;" /></td>
+                  <td><input type="number" id="zLoc_${escapeHtml(z.zone_code)}" dir="ltr" value="${z.locker_rate_ils}" style="width:60px;padding:4px;" /></td>
+                  <td><input type="number" id="zFree_${escapeHtml(z.zone_code)}" dir="ltr" value="${z.free_threshold_ils}" style="width:68px;padding:4px;" /></td>
+                  <td><button type="button" class="btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="app.adminSaveZone('${escapeHtml(z.zone_code)}')">${isHe ? 'שמירה' : 'Save'}</button></td>
+                </tr>
+              `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    // Sync exact 10-row visible scroll height & restore/reset scroll position
+    this.syncAdminCatalogueScrollContainer();
+    const nextWrap = document.getElementById('adminCatalogueTableWrap');
+    if (nextWrap) {
+      if (state.adminResetCatalogueScroll) {
+        nextWrap.scrollTop = 0;
+        state.adminCatalogueScrollTop = 0;
+        state.adminResetCatalogueScroll = false;
+      } else if (state.adminCatalogueScrollTop > 0) {
+        nextWrap.scrollTop = state.adminCatalogueScrollTop;
+      }
+    }
+  },
+
+  async adminCreateProduct(e) {
+    e.preventDefault();
+    const np = state.adminNewProduct;
+    if (np.saving) return;
+
+    const isEditMode = state.adminProductFormMode === 'edit' && Boolean(state.adminEditingProductId);
+    const trimmedBarcode = String(np.barcode || '').trim();
+    const trimmedName = String(np.product_name || '').trim();
+    const trimmedCategory = String(np.category || '').trim();
+
+    if (!isEditMode && (!np.barcodeVerified || !trimmedBarcode)) {
+      this.showAdminPopup('Re-enter the barcode', () => document.getElementById('admNewBarcode')?.focus());
+      return;
+    }
+    if (!trimmedBarcode) {
+      np.error_message = 'Barcode is required.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
+    if (!trimmedName) {
+      np.error_message = 'Product Name is required.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
+    if (!trimmedCategory) {
+      np.error_message = 'Category is required.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
+    if (!np.country_of_origin) {
+      np.error_message = 'Please select a Country of Origin from the drop-down.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+      return;
+    }
+
+    np.error_message = '';
+    np.saving = true;
+    this.renderAdminViewFromData(state.adminData);
+
+    const payload = {
+      barcode: trimmedBarcode,
+      product_name: trimmedName,
+      category: trimmedCategory,
+      country_of_origin: np.country_of_origin,
+      brand: np.supplier,
+      supplier: np.supplier,
+      price: this.formatDecimal2(np.price, '0.00'),
+      cost: this.formatDecimal2(np.cost, '0.00'),
+      items_in_stock: parseInt(this.formatInteger(np.items_in_stock, '0'), 10),
+      volume_weight: String(np.volume_weight || '').trim(),
+      image_data_url: np.image_data_url || '',
+      image_file_name: np.image_file_name || '',
+      image_link: np.image_link || '',
+      remove_image: Boolean(np.remove_image),
+      ingredients: np.ingredients || ''
+    };
+
+    try {
+      const endpoint = isEditMode
+        ? `/api/admin/products/${encodeURIComponent(state.adminEditingProductId)}`
+        : '/api/admin/products';
+      const method = isEditMode ? 'PATCH' : 'POST';
+
+      const res = await apiFetch(endpoint, {
+        method,
+        body: JSON.stringify(payload)
+      });
+
+      showToast(isEditMode ? 'Product updated successfully.' : (res.message || 'Product saved to Supabase!'));
+      state.adminAddProductOpen = false;
+      state.adminProductFormMode = null;
+      state.adminEditingProductId = null;
+      state.adminProductSnapshot = null;
+      this.resetAdminNewProductState();
+
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
+      this.renderHomepageSections();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
+    } catch (err) {
+      np.saving = false;
+      np.error_message = err.message || 'Failed to save product changes. Please try again.';
+      this.renderAdminViewFromData(state.adminData);
+      showToast(np.error_message);
+    }
+  },
+
+  evaluateAdminRowState(product, draftValues) {
+    const baseRegularPrice = Number(product?.regular_price_ils !== undefined && product?.regular_price_ils !== null ? product.regular_price_ils : (product?.price_ils ?? 0));
+    const baseSpecialRaw = product?.special_price_ils !== undefined && product?.special_price_ils !== null && Number(product.special_price_ils) > 0
+      ? Number(product.special_price_ils).toFixed(2)
+      : '';
+    const baseCostRaw = product?.cost_ils !== undefined && product?.cost_ils !== null ? product.cost_ils : (product?.cost ?? 0);
+    const baseCost = baseCostRaw === '' || baseCostRaw === null ? 0 : Number(baseCostRaw);
+    const baseStock = Number(product?.stock_quantity ?? 0);
+
+    const priceStr = String(draftValues.price_ils ?? '').trim();
+    const specialStr = String(draftValues.special_price_ils ?? '').trim();
+    const costStr = String(draftValues.cost_ils ?? '').trim();
+    const stockStr = String(draftValues.stock_quantity ?? '').trim();
+
+    const patch = {};
+    let error = '';
+
+    // Validate Regular Selling Price (2 decimal places)
+    const parsedPrice = priceStr === '' ? NaN : Number(priceStr);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      error = 'Price must be a valid non-negative number.';
+    } else if (parsedPrice.toFixed(2) !== baseRegularPrice.toFixed(2)) {
+      patch.price_ils = parsedPrice.toFixed(2);
+    }
+
+    // Validate Special Price (optional: empty/0 clears special price to NULL, positive overrides regular price)
+    if (!error) {
+      if (specialStr === '') {
+        if (baseSpecialRaw !== '') {
+          patch.special_price_ils = null;
+        }
+      } else {
+        const parsedSpecial = Number(specialStr);
+        if (!Number.isFinite(parsedSpecial) || parsedSpecial < 0) {
+          error = 'Special Price must be a valid non-negative number.';
+        } else if (parsedSpecial === 0) {
+          if (baseSpecialRaw !== '') {
+            patch.special_price_ils = null;
+          }
+        } else if (parsedSpecial.toFixed(2) !== baseSpecialRaw) {
+          patch.special_price_ils = parsedSpecial.toFixed(2);
+        }
+      }
+    }
+
+    // Validate Cost Price (2 decimal places)
+    if (!error) {
+      const parsedCost = costStr === '' ? 0 : Number(costStr);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+        error = 'Cost must be a valid non-negative number.';
+      } else if (parsedCost.toFixed(2) !== baseCost.toFixed(2)) {
+        patch.cost = parsedCost.toFixed(2);
+      }
+    }
+
+    // Validate Inventory Quantity (non-negative integer)
+    if (!error) {
+      const parsedStock = stockStr === '' ? NaN : Number(stockStr);
+      if (!Number.isFinite(parsedStock) || !Number.isInteger(parsedStock) || parsedStock < 0) {
+        error = 'Items in stock must be a valid non-negative integer.';
+      } else if (parsedStock !== Math.round(baseStock)) {
+        patch.stock_quantity = parsedStock;
+      }
+    }
+
+    return {
+      isDirty: Object.keys(patch).length > 0,
+      isValid: !error,
+      error,
+      patch
+    };
+  },
+
+  onAdminRowFieldInput(id, field, value) {
+    const rowId = String(id || '').trim();
+    if (!rowId) return;
+    const product = (state.adminData?.products || []).find((p) => String(p.id) === rowId);
+    if (!product) return;
+
+    const baseRegularPrice = product.regular_price_ils !== undefined && product.regular_price_ils !== null ? product.regular_price_ils : (product.price_ils ?? 0);
+    const baseSpecialPrice = product.special_price_ils !== undefined && product.special_price_ils !== null && Number(product.special_price_ils) > 0
+      ? Number(product.special_price_ils).toFixed(2)
+      : '';
+    const baseCost = product.cost_ils !== undefined && product.cost_ils !== null ? product.cost_ils : (product.cost ?? 0);
+    if (!state.adminRowDrafts[rowId]) {
+      state.adminRowDrafts[rowId] = {
+        price_ils: this.formatDecimal2(baseRegularPrice, '0.00'),
+        special_price_ils: baseSpecialPrice,
+        cost_ils: this.formatDecimal2(baseCost, '0.00'),
+        stock_quantity: this.formatInteger(product.stock_quantity, '0')
+      };
+    }
+    state.adminRowDrafts[rowId][field] = value;
+    delete state.adminRowErrors[rowId];
+
+    const evalState = this.evaluateAdminRowState(product, state.adminRowDrafts[rowId]);
+    if (!evalState.isDirty && evalState.isValid) {
+      delete state.adminRowDrafts[rowId];
+    }
+
+    const btn = document.getElementById(`admRowSaveBtn_${rowId}`);
+    if (btn) {
+      btn.disabled = Boolean(state.adminRowSaving[rowId]) || !evalState.isDirty || !evalState.isValid;
+    }
+    const errEl = document.getElementById(`admRowErr_${rowId}`);
+    if (errEl) {
+      if (evalState.error) {
+        errEl.textContent = evalState.error;
+        errEl.style.display = 'block';
+      } else {
+        errEl.textContent = '';
+        errEl.style.display = 'none';
+      }
+    }
+  },
+
+  async adminUpdateProduct(id) {
+    const rowId = String(id || '').trim();
+    if (!rowId || state.adminRowSaving[rowId]) return;
+
+    const product = (state.adminData?.products || []).find((p) => String(p.id) === rowId);
+    if (!product) return;
+
+    const priceInput = document.getElementById(`admPrice_${rowId}`);
+    const specialPriceInput = document.getElementById(`admSpecialPrice_${rowId}`);
+    const costInput = document.getElementById(`admCost_${rowId}`);
+    const stockInput = document.getElementById(`admStock_${rowId}`);
+    const baseRegular = product.regular_price_ils !== undefined && product.regular_price_ils !== null ? product.regular_price_ils : (product.price_ils ?? 0);
+    const baseSpecial = product.special_price_ils !== undefined && product.special_price_ils !== null && Number(product.special_price_ils) > 0
+      ? Number(product.special_price_ils).toFixed(2)
+      : '';
+    const draftValues = {
+      price_ils: priceInput ? priceInput.value : state.adminRowDrafts[rowId]?.price_ils ?? this.formatDecimal2(baseRegular, '0.00'),
+      special_price_ils: specialPriceInput ? specialPriceInput.value : state.adminRowDrafts[rowId]?.special_price_ils ?? baseSpecial,
+      cost_ils: costInput ? costInput.value : state.adminRowDrafts[rowId]?.cost_ils ?? this.formatDecimal2(product.cost_ils, '0.00'),
+      stock_quantity: stockInput ? stockInput.value : state.adminRowDrafts[rowId]?.stock_quantity ?? this.formatInteger(product.stock_quantity, '0')
+    };
+
+    const evalState = this.evaluateAdminRowState(product, draftValues);
+    if (!evalState.isValid) {
+      state.adminRowErrors[rowId] = evalState.error;
+      this.renderAdminViewFromData(state.adminData);
+      showToast(evalState.error);
+      return;
+    }
+    if (!evalState.isDirty) {
+      return;
+    }
+
+    state.adminRowDrafts[rowId] = draftValues;
+    state.adminRowSaving[rowId] = true;
+    delete state.adminRowErrors[rowId];
+    this.renderAdminViewFromData(state.adminData);
+
+    try {
+      const res = await apiFetch(`/api/admin/products/${encodeURIComponent(rowId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(evalState.patch)
+      });
+
+      const confirmed = res?.product;
+      delete state.adminRowDrafts[rowId];
+      delete state.adminRowSaving[rowId];
+      delete state.adminRowErrors[rowId];
+
+      // Update local admin row immediately with confirmed Supabase record
+      if (confirmed && state.adminData && Array.isArray(state.adminData.products)) {
+        const idx = state.adminData.products.findIndex((p) => String(p.id) === rowId);
+        if (idx !== -1) {
+          state.adminData.products[idx] = confirmed;
+        }
+      }
+      if (confirmed && state.adminBarcodeFilter && String(state.adminBarcodeFilter.id) === rowId) {
+        state.adminBarcodeFilter.product = confirmed;
+        state.adminBarcodeFilter.barcode = String(confirmed.barcode || confirmed.barcode_ean || state.adminBarcodeFilter.barcode || '');
+      }
+
+      showToast('Product updated successfully.');
+
+      // Synchronise customer-facing catalogue, country/category/search views, cart & checkout pricing
+      await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => {});
+      const [allData, cartData] = await Promise.all([
+        apiFetch('/api/products?limit=0&refresh=1'),
+        apiFetch('/api/cart').catch(() => null)
+      ]);
+      state.allProducts = allData.products || [];
+      if (cartData?.cart) {
+        state.cart = cartData.cart;
+        this.updateHeaderState();
+        this.renderCartDrawer();
+      }
+      this.renderHomepageSections();
+      await this.loadAndRenderAdminView({ preserveAddForm: Boolean(state.adminProductFormMode) });
+      this.loadProducts({ refresh: true });
+    } catch (err) {
+      console.error('[Admin Row Update Failed]', { productId: rowId, message: err?.message });
+      delete state.adminRowSaving[rowId];
+      const detail = err?.message ? String(err.message) : '';
+      const displayErr = detail.startsWith('Failed to update product.')
+        ? detail
+        : detail
+          ? `Failed to update product. Please try again. (${detail})`
+          : 'Failed to update product. Please try again.';
+      state.adminRowErrors[rowId] = displayErr;
+      this.renderAdminViewFromData(state.adminData);
+      showToast(displayErr);
+    }
+  },
+
+  async adminArchiveProduct(id) {
+    try {
+      await apiFetch(`/api/admin/products/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'archived' })
+      });
+      showToast('Product archived from active storefront.');
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
+      this.renderHomepageSections();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  exportProductsCsv() {
+    const sourceProducts = state.adminData?.products?.length ? state.adminData.products : state.allProducts;
+    const prods = [...sourceProducts].sort((a, b) =>
+      String(a.product_name || a.title || '').localeCompare(String(b.product_name || b.title || ''), undefined, {
+        sensitivity: 'base',
+        numeric: true
+      })
+    );
+    const header = ['barcode', 'product_name', 'brand', 'country_of_origin', 'category', 'price_ils', 'cost_ils', 'stock_quantity'];
+    const rows = prods.map((p) => {
+      const record = {
+        barcode: p.barcode || p.barcode_ean || '',
+        product_name: p.product_name || p.title || '',
+        brand: p.brand || p.supplier || '',
+        country_of_origin: p.country_of_origin || p.raw_country || '',
+        category: p.category || p.raw_category || '',
+        price_ils: p.price_ils ?? 0,
+        cost_ils: p.cost_ils ?? p.cost ?? '',
+        stock_quantity: p.stock_quantity ?? 0
+      };
+      return header.map((k) => `"${String(record[k] ?? '').replace(/"/g, '""')}"`).join(',');
+    });
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'dinu-market-catalogue.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Exported DINU MARKET product catalogue from Supabase to CSV.');
+  },
+
+  importProductsCsv(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const text = String(ev.target?.result || '');
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) {
+        showToast('CSV file contains no product rows.');
+        return;
+      }
+      let imported = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+        if (cols.length >= 7 && cols[1]) {
+          await apiFetch('/api/admin/products', {
+            method: 'POST',
+            body: JSON.stringify({
+              sku: cols[0] || undefined,
+              title: cols[1],
+              vendor_brand: cols[2] || "Haldiram's",
+              region_slug: cols[3] || 'india',
+              category_slug: cols[4] || 'snacks',
+              size_label: cols[5] || '250g',
+              price_ils: Number(cols[6] || 19.9),
+              stock_quantity: Number(cols[7] || 25)
+            })
+          });
+          imported++;
+        }
+      }
+      const allData = await apiFetch('/api/products?limit=0&refresh=1');
+      state.allProducts = allData.products || [];
+      this.renderHomepageSections();
+      await this.loadAndRenderAdminView({ preserveAddForm: false });
+      this.loadProducts({ refresh: true });
+      showToast(`Imported ${imported} product(s) from CSV into catalogue.`);
+    };
+    reader.readAsText(file);
+  },
+
+  async adminUpdateOrderStatus(orderId) {
+    try {
+      const status = document.getElementById(`admOrdStatus_${orderId}`).value;
+      const tracking_number = document.getElementById(`admOrdTrack_${orderId}`).value;
+      const res = await apiFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, tracking_number })
+      });
+      showToast(res.message);
+      this.loadAndRenderAdminView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async adminRefundOrder(orderId) {
+    try {
+      const res = await apiFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'Refunded' })
+      });
+      showToast('Order refunded and inventory restored.');
+      this.loadAndRenderAdminView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async adminSaveZone(zoneCode) {
+    try {
+      const standard_rate_ils = Number(document.getElementById(`zStd_${zoneCode}`).value);
+      const locker_rate_ils = Number(document.getElementById(`zLoc_${zoneCode}`).value);
+      const free_threshold_ils = Number(document.getElementById(`zFree_${zoneCode}`).value);
+      const res = await apiFetch(`/api/admin/shipping-zones/${encodeURIComponent(zoneCode)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ standard_rate_ils, locker_rate_ils, free_threshold_ils })
+      });
+      showToast(res.message);
+      const boot = await apiFetch('/api/bootstrap');
+      state.shippingZones = boot.shipping_zones || [];
+      this.syncLiveDeliveryBanner();
+      this.loadAndRenderAdminView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  // =========================================================================
+  // STORE POLICY, ABOUT, CONTACT & FAQ MODALS (Section 5K)
+  // =========================================================================
+  showPolicyModal(type) {
+    state.activePolicyModalType = type;
+    state.activeAuthModalMode = null;
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    const { email, phoneDisplay, cutoff, freeThreshold } = getSupportDetails();
+    const waUrl = getWhatsAppUrl();
+
+    const policies = {
+      about: {
+        title: 'About DINU MARKET Israel',
+        html: `
+          <p><strong>DINU MARKET</strong> is an online Asian and Indian specialty grocery store operating in <strong>Israel</strong> and delivering exclusively to addresses within Israel.</p>
+          <p>We source authentic groceries, sweets, aged basmati rice, spices, sauces, and pantry staples from four kitchens:</p>
+          <ul>
+            <li><strong>Philippines:</strong> Silver Swan Soy Sauce (1000 ml), sawsawan, pancit noodles, merienda, and classic Pinoy pantry essentials.</li>
+            <li><strong>Thailand:</strong> Thai curry pastes, coconut milk, jasmine rice, and authentic Thai condiments.</li>
+            <li><strong>India:</strong> Haldiram’s Sweets &amp; Savouries, Lal Qilla Supreme Basmati Rice (5 kg), Flavorz Natural Jaggery.</li>
+            <li><strong>Sri Lanka:</strong> Ceylon spices, sambols, roasted curry powders, and coconut staples.</li>
+          </ul>
+        `
+      },
+      contact: {
+        title: 'Contact DINU MARKET Customer Support (Israel)',
+        html: `
+          <p>Message us in Tagalog, Thai, Sinhala, Hindi, Hebrew, or English — a real person answers on WhatsApp, phone, or email:</p>
+          <ul>
+            <li><strong>WhatsApp (Fastest):</strong> <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">Chat on WhatsApp (${escapeHtml(phoneDisplay)})</a></li>
+            <li><strong>Phone (Israel):</strong> <a href="tel:+972548124900">${escapeHtml(phoneDisplay)}</a></li>
+            <li><strong>Customer Support Email:</strong> <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a></li>
+            <li><strong>Operating Hours:</strong> Sunday – Thursday, 08:30 – 18:00 (Israel Time)</li>
+            <li><strong>Delivery Coverage:</strong> Order by ${escapeHtml(cutoff)} for next-day delivery across Israel (free delivery over ₪${escapeHtml(String(freeThreshold))}).</li>
+          </ul>
+        `
+      },
+      faq: {
+        title: 'Frequently Asked Questions (FAQ)',
+        html: `
+          <p><strong>1. Where does DINU MARKET deliver?</strong><br/>We deliver exclusively to residential and business addresses within <strong>Israel</strong>. Order by ${escapeHtml(cutoff)} for next-day delivery in central Israel.</p>
+          <p><strong>2. What currency are prices listed in?</strong><br/>All prices are listed in <strong>Israeli New Shekels (₪ / ILS)</strong> inclusive of 18% Israeli VAT.</p>
+          <p><strong>3. Can I order directly on WhatsApp or check out as a guest?</strong><br/>Yes — you can check out online as a Guest, sign into your Customer Account, or <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">message us your list on WhatsApp</a>.</p>
+          <p><strong>4. Which kitchens do your products come from?</strong><br/>Our products are sourced directly from <strong>the Philippines</strong>, <strong>Thailand</strong>, <strong>India</strong>, and <strong>Sri Lanka</strong>.</p>
+        `
+      },
+      shipping: {
+        title: 'Shipping & Delivery Policy (Israel Only)',
+        html: `
+          <p>Order by <strong>${escapeHtml(cutoff)}</strong> for next-business-day dispatch across Israel via <strong>Standard Courier</strong>, <strong>Express Delivery</strong>, and <strong>24/7 Local Pickup Lockers</strong> (free standard delivery over <strong>₪${escapeHtml(String(freeThreshold))}</strong>):</p>
+          <table class="data-table">
+            <thead><tr><th>Israeli Delivery Zone</th><th>Standard Courier</th><th>Pickup Locker</th><th>Est. Delivery</th></tr></thead>
+            <tbody>
+              ${state.shippingZones
+                .map(
+                  (z) =>
+                    `<tr><td><strong>${escapeHtml(z.name_en)}</strong> (${escapeHtml(z.name_he)})</td><td>₪${z.standard_rate_ils}</td><td>₪${z.locker_rate_ils}</td><td>${escapeHtml(z.estimated_days || '1–3 Business Days')}</td></tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        `
+      },
+      returns: {
+        title: 'Returns & Refunds Policy (Israeli Consumer Protection Law)',
+        html: `
+          <p>In full compliance with the <strong>Israeli Consumer Protection Law, 5741-1981 (חוק הגנת הצרכן)</strong>:</p>
+          <ul>
+            <li>Any damaged, defective, or incorrect item is eligible for an immediate replacement or full refund in ₪ ILS with an official Israeli Credit Tax Invoice (<em>חשבונית זיכוי</em>).</li>
+            <li>Contact <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a> or call <a href="tel:+972548124900">${escapeHtml(phoneDisplay)}</a> with your Order Number to initiate a return or refund.</li>
+          </ul>
+        `
+      },
+      privacy: {
+        title: 'Privacy Policy & Cookie Policy',
+        html: `
+          <p>DINU MARKET Israel Ltd. protects your personal data in accordance with the Israeli Protection of Privacy Law, 5741-1981 (Amendment 13) and GDPR standards:</p>
+          <ul>
+            <li>We collect only the contact and delivery details required to fulfil your domestic Israeli order and issue statutory tax invoices.</li>
+            <li>Newsletter and promotional emails require explicit opt-in consent (unchecked by default).</li>
+          </ul>
+        `
+      },
+      terms: {
+        title: 'Terms & Conditions of Service',
+        html: `
+          <p>All prices on DINU MARKET are displayed in Israeli New Shekels (₪ ILS) inclusive of 18% VAT (<em>כולל מע״מ</em>), alongside unit pricing per 100g / 100ml. Delivery is restricted strictly to addresses within Israel.</p>
+        `
+      },
+      accessibility: {
+        title: 'Accessibility Statement (הצהרת נגישות - IS 5568 & WCAG 2.2 AA)',
+        html: `
+          <p>DINU MARKET conforms to <strong>Israeli Standard IS 5568</strong> and <strong>WCAG 2.2 Level AA</strong>:</p>
+          <ul>
+            <li>Full keyboard navigation (<code>Tab</code>, <code>Enter</code>, <code>Escape</code>) and visible focus outlines (<code>2px solid #0F4D2C</code>).</li>
+            <li>WCAG 2.2 AA contrast ratios across all brand palette tokens, 44×44px minimum touch targets, and semantic ARIA labels.</li>
+            <li>For accessibility assistance, contact <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a> or <a href="tel:+972548124900">${escapeHtml(phoneDisplay)}</a>.</li>
+          </ul>
+        `
+      },
+      security: {
+        title: 'Cybersecurity, Supabase RLS & PCI-DSS Architecture',
+        html: `
+          <ul>
+            <li><strong>Centralised Supabase PostgreSQL Database:</strong> Row-Level Security (RLS) policies enforce customer data isolation and role-based admin privileges.</li>
+            <li><strong>Atomic Inventory Reservation:</strong> PostgreSQL row-level locks prevent overselling during concurrent checkouts.</li>
+            <li><strong>Payment Security:</strong> Tokenized PCI-DSS compliant payment processing with zero storage of raw card numbers or CVV codes.</li>
+          </ul>
+        `
+      }
+    };
+
+    const p = policies[type] || policies.about;
+    content.innerHTML = `
+      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()">✕</button>
+      <h3>${escapeHtml(p.title)}</h3>
+      <div style="font-size:0.9rem;line-height:1.6;">${p.html}</div>
+      <div class="modal-actions-end" style="margin-top:18px;">
+        <button type="button" class="btn-primary" onclick="app.closeGenericModal()">Close</button>
+      </div>
+    `;
+    bd.style.display = 'flex';
+  },
+
+  async requestPasswordResetCode(e) {
+    e.preventDefault();
+    try {
+      const email = document.getElementById('resetEmailInput').value;
+      const res = await apiFetch('/api/auth/password-reset/request', {
+        method: 'POST',
+        body: JSON.stringify({ email })
+      });
+      const box = document.getElementById('resetStep2Container');
+      if (box) box.style.display = 'block';
+      const codeInput = document.getElementById('resetCodeInput');
+      if (codeInput && res.demo_reset_code) codeInput.value = res.demo_reset_code;
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async confirmPasswordReset(e) {
+    e.preventDefault();
+    try {
+      const email = document.getElementById('resetEmailInput').value;
+      const reset_code = document.getElementById('resetCodeInput').value;
+      const new_password = document.getElementById('resetNewPassInput').value;
+      const res = await apiFetch('/api/auth/password-reset/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ email, reset_code, new_password })
+      });
+      showToast(res.message);
+      this.openAuthModal('login');
+    } catch (err) {
+      showToast(err.message);
+    }
+  },
+
+  async reorderPastOrder(orderNumber) {
+    try {
+      const res = await apiFetch(`/api/orders/${encodeURIComponent(orderNumber)}/reorder`, {
+        method: 'POST'
+      });
+      state.cart = res.cart;
+      this.updateHeaderState();
+      this.renderCartDrawer();
+      this.toggleCartDrawer(true);
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  app.init();
+});
+

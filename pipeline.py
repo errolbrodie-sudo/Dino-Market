@@ -6,7 +6,7 @@ Enriches food barcodes from Open Food Facts v2 (+ DuckDuckGo fallback),
 normalizes & maps categories via OpenAI gpt-4o-mini (optional), removes
 product image backgrounds locally with rembg, uploads transparent PNGs to
 Supabase Storage ("Product Images"), and inserts/updates rows in Supabase
-("Product lists") without overwriting existing pricing/inventory columns.
+("products") without overwriting existing pricing/inventory columns.
 
 Usage:
   python pipeline.py products.xlsx
@@ -103,7 +103,7 @@ def get_config() -> Dict[str, str]:
     supabase_url = (os.getenv("SUPABASE_URL") or "https://altzvjhhuetgswrigrdy.supabase.co").strip().rstrip("/")
     service_role_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     storage_bucket = (os.getenv("SUPABASE_STORAGE_BUCKET") or "Product Images").strip()
-    products_table = (os.getenv("SUPABASE_PRODUCTS_TABLE") or "Product lists").strip()
+    products_table = (os.getenv("SUPABASE_PRODUCTS_TABLE") or "products").strip()
     openai_api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
 
     if not service_role_key:

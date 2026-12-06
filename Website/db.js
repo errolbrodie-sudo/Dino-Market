@@ -3,7 +3,7 @@
  *
  * Product Catalogue Single Source of Truth:
  * - All product catalogue records and product images are served dynamically from Supabase
- *   (`public."Product lists"` and Supabase Storage bucket `"Product Images"`) via `supabase-client.js`.
+ *   (`public.products` and Supabase Storage bucket `"Product Images"`) via `supabase-client.js`.
  * - No hardcoded static product catalogue is seeded here.
  * - Compatible with both local Node.js development (`Website/data/`) and Vercel Serverless (`/tmp/`).
  */
@@ -179,6 +179,11 @@ function initSchema() {
       carrier_name TEXT NOT NULL DEFAULT 'HFD Courier Israel',
       tracking_history_json TEXT NOT NULL DEFAULT '[]',
       confirmation_email_sent INTEGER NOT NULL DEFAULT 1,
+      is_test_order INTEGER NOT NULL DEFAULT 0,
+      email_sent_to TEXT DEFAULT '',
+      email_subject TEXT DEFAULT '',
+      email_delivery_mode TEXT DEFAULT '',
+      supabase_synced INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -257,6 +262,21 @@ function initSchema() {
       if (!cols.has(col)) {
         db.exec(`ALTER TABLE cart_items ADD COLUMN ${col} ${def};`);
       }
+    }
+  }
+
+  // Ensure orders table has test-mode and email-tracking columns
+  const orderCols = new Set(db.prepare('PRAGMA table_info(orders);').all().map((c) => c.name));
+  const orderAdditions = [
+    ['is_test_order', 'INTEGER NOT NULL DEFAULT 0'],
+    ['email_sent_to', "TEXT DEFAULT ''"],
+    ['email_subject', "TEXT DEFAULT ''"],
+    ['email_delivery_mode', "TEXT DEFAULT ''"],
+    ['supabase_synced', 'INTEGER NOT NULL DEFAULT 0']
+  ];
+  for (const [col, def] of orderAdditions) {
+    if (!orderCols.has(col)) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${col} ${def};`);
     }
   }
 
@@ -794,6 +814,8 @@ function getHydratedCart({
       price_multiplier: multiplier,
       quantity: row.quantity,
       sku: liveProd ? liveProd.sku : row.sku,
+      barcode: liveProd ? liveProd.barcode_ean || '' : '',
+      volume_weight: liveProd ? liveProd.volume_weight || liveProd.size_label || '' : '',
       title: liveProd ? liveProd.title : row.title,
       title_he: liveProd ? liveProd.title_he || '' : '',
       i18n: liveProd ? liveProd.i18n || {} : {},

@@ -140,7 +140,7 @@ async function runTests() {
   assert.strictEqual(mapCountryToRegionSlug('Mars'), null, 'Unrecognised country must return null, never arbitrary country');
   assert.strictEqual(mapCategoryAndSubcategory('Unknown Hardware').categorySlug, null);
 
-  // Configure live-shaped Supabase `"Product lists"` dataset for deterministic full-stack API tests
+  // Configure live-shaped Supabase `products` dataset for deterministic full-stack API tests
   let liveSupabaseRows = [
     {
       id: 101,

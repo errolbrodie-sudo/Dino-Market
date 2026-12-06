@@ -122,7 +122,7 @@ class TestExcelPipeline(unittest.TestCase):
             "SUPABASE_URL": "https://example.supabase.co",
             "SUPABASE_SERVICE_ROLE_KEY": "super-secret-key-must-never-appear-in-logs",
             "SUPABASE_STORAGE_BUCKET": "Product Images",
-            "SUPABASE_PRODUCTS_TABLE": "Product lists",
+            "SUPABASE_PRODUCTS_TABLE": "products",
             "OPENAI_API_KEY": "sk-secret-key-must-never-appear-in-logs",
         }
 
@@ -429,7 +429,7 @@ class TestExcelPipeline(unittest.TestCase):
         # Update existing product
         action_upd, row_id_upd, _ = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "8851613101392",
@@ -451,7 +451,7 @@ class TestExcelPipeline(unittest.TestCase):
         # Insert new product
         action_ins, row_id_ins, _ = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "4809011681392",
@@ -565,7 +565,7 @@ class TestExcelPipeline(unittest.TestCase):
         # 1. Existing product with empty Volume-Weight -> populated ('added')
         action, _, details = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "8851613101392",
@@ -585,7 +585,7 @@ class TestExcelPipeline(unittest.TestCase):
         # 2. Existing product with populated Volume-Weight + unverified None -> preserved!
         action, _, details = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "8851613101378",
@@ -605,7 +605,7 @@ class TestExcelPipeline(unittest.TestCase):
         # 3. Existing product with populated Volume-Weight + verified replacement -> updated!
         action, _, details = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "8851613101378",
@@ -624,7 +624,7 @@ class TestExcelPipeline(unittest.TestCase):
         # 4. New product with verified Volume-Weight -> saved on insert
         action, new_id, details = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "8904004400731",
@@ -644,7 +644,7 @@ class TestExcelPipeline(unittest.TestCase):
         # 5. New product with unverified Volume-Weight -> saved as NULL (None), not '0' or 'Unknown'
         action, null_id, details = pipeline.upsert_product_in_supabase(
             sb=mock_sb,
-            table="Product lists",
+            table="products",
             bucket="Product Images",
             enriched={
                 "barcode": "7290000484747",

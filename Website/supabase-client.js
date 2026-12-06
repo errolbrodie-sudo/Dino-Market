@@ -1,7 +1,7 @@
 /**
  * DINU MARKET: Official Supabase Database & Storage Integration Layer
  *
- * Connects to the existing Supabase project (`Product lists` table & `Product Images` bucket)
+ * Connects to the existing Supabase project (`products` table & `Product Images` bucket)
  * using the official `@supabase/supabase-js` client.
  *
  * Security & Architectural Guarantees:
@@ -63,7 +63,7 @@ const SUPABASE_PUBLISHABLE_KEY = (
   ''
 ).trim();
 const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-const SUPABASE_PRODUCTS_TABLE = (process.env.SUPABASE_PRODUCTS_TABLE || 'Product lists').trim();
+const SUPABASE_PRODUCTS_TABLE = (process.env.SUPABASE_PRODUCTS_TABLE || 'products').trim();
 const SUPABASE_STORAGE_BUCKET = (process.env.SUPABASE_STORAGE_BUCKET || 'Product Images').trim();
 const SUPABASE_BUCKET_PUBLIC = String(process.env.SUPABASE_BUCKET_PUBLIC || 'true').toLowerCase() !== 'false';
 
@@ -259,7 +259,7 @@ function normalizeEncodedUrl(rawUrl) {
 const signedUrlCache = new Map();
 
 /**
- * Resolve the `"Image Link"` column from `Product lists` into a valid, safe image URL:
+ * Resolve the `"Image Link"` column from `products` into a valid, safe image URL:
  * 1. Complete HTTP(S) Supabase Storage or external public URL -> normalized & used directly.
  * 2. Storage API path (`/storage/v1/object/public/<bucket>/<path>`) -> resolved cleanly.
  * 3. `<bucket>/<objectPath>` reference (including `"Product Imags/..."` typo normalization) -> `getPublicUrl()`.
@@ -572,7 +572,7 @@ function slugifyProduct(title, id) {
 }
 
 /**
- * Transform a raw Supabase `"Product lists"` row into the normalized Dinu Market catalogue object.
+ * Transform a raw Supabase `products` row into the normalized Dinu Market catalogue object.
  */
 async function mapSupabaseRowToProduct(row, diagnostics = null, client = null) {
   const rawId = row?.id ?? row?.Id;
@@ -750,7 +750,7 @@ function invalidateSupabaseCatalogueCache() {
 }
 
 /**
- * Fetch all rows from Supabase `"Product lists"` using paginated `range()` queries
+ * Fetch all rows from Supabase `products` using paginated `range()` queries
  * (supports catalogues > 1,000 items cleanly), deduplicate by unique `id`, and map fields.
  */
 async function fetchSupabaseCatalogue({ forceRefresh = false } = {}) {
@@ -1768,7 +1768,7 @@ async function mapSupabaseAdminRowToEditProduct(row, client = null) {
 }
 
 /**
- * Fetch all raw admin rows from Supabase `"Product lists"` (or active test store)
+ * Fetch all raw admin rows from Supabase `products` (or active test store)
  * for authoritative server-side duplicate barcode verification.
  */
 async function fetchAllAdminProductRows() {
@@ -1810,7 +1810,7 @@ async function fetchAllAdminProductRows() {
 }
 
 /**
- * Prefix-based barcode search against Supabase `"Product lists"` for the Admin Dashboard.
+ * Prefix-based barcode search against Supabase `products` for the Admin Dashboard.
  * Retrieves ONLY `id`, `"Bar Code"`, and `"Product Name"` (never full rows or images),
  * preserves leading zeros as strings, sorts ascending, and supports bounded result sets.
  */
@@ -1950,7 +1950,7 @@ async function searchAdminSupabaseBarcodesByPrefix(rawPrefix, { limit = 20 } = {
 }
 
 /**
- * Fetch all products directly from Supabase `"Product lists"` for the Admin Dashboard
+ * Fetch all products directly from Supabase `products` for the Admin Dashboard
  * (bypasses short-lived public catalogue cache and includes internal `"Cost"`).
  */
 async function fetchAdminSupabaseProducts() {
@@ -1963,7 +1963,7 @@ async function fetchAdminSupabaseProducts() {
 }
 
 /**
- * Server-side duplicate barcode check against Supabase `"Product lists"`.
+ * Server-side duplicate barcode check against Supabase `products`.
  * Preserves leading zeros as strings and supports UPC-A (12) <-> EAN-13 (13) equivalence.
  * Optionally excludes `excludeProductId` when editing an existing product.
  */

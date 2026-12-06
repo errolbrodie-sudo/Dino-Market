@@ -87,10 +87,21 @@ const state = {
     delivery_method: 'standard',
     payment_method: 'credit_card',
     installments: 1,
-    card_last4: '4242',
+    cardholder_name: '',
+    card_last4: '',
+    card_expiry: '',
+    card_cvv: '',
+    pending_idempotency_key: '',
+    submitting: false,
     simulate_decline: false,
     save_address: true,
     last_confirmed_order: null
+  },
+  testMode: {
+    enabled: false,
+    payment_provider_mode: 'live',
+    order_email_override: '',
+    default_payment: null
   },
   accountData: {
     addresses: [],
@@ -1022,7 +1033,7 @@ const STATIC_FALLBACK_NAVIGATION = [
 const PLACEHOLDER_PRODUCT_IMG = '/images/brand/product-placeholder.svg';
 
 /**
- * Product catalogue single source of truth is Supabase (`"Product lists"` + `"Product Images"`).
+ * Product catalogue single source of truth is Supabase (`products` + `"Product Images"`).
  * No hardcoded static product catalogue or product image URLs are stored in frontend source code.
  */
 try {
@@ -1379,6 +1390,26 @@ const app = {
       ).filter(Boolean);
       state.shippingZones = boot.shipping_zones || [];
       state.paymentConfig = boot.payment_config || {};
+      state.testMode = boot.test_mode || {
+        enabled: false,
+        payment_provider_mode: 'live',
+        order_email_override: '',
+        default_payment: null
+      };
+      if (state.testMode.enabled && state.testMode.default_payment) {
+        const dp = state.testMode.default_payment;
+        state.checkout.payment_method = dp.payment_method || 'credit_card';
+        state.checkout.cardholder_name = dp.cardholder_name || 'Test Customer';
+        state.checkout.card_last4 = dp.card_last4 || '4242';
+        state.checkout.card_expiry = dp.card_expiry || '12/29';
+        state.checkout.card_cvv = dp.card_cvv || '123';
+        state.checkout.installments = dp.installments || 1;
+      } else {
+        state.checkout.cardholder_name = '';
+        state.checkout.card_last4 = '';
+        state.checkout.card_expiry = '';
+        state.checkout.card_cvv = '';
+      }
       state.user = boot.user || null;
       state.cart = boot.cart || state.cart;
       state.rlsBlockingAnonRead = Boolean(boot.catalogue_meta?.rls_blocking_anon_read);
@@ -1472,7 +1503,7 @@ const app = {
           {
             event: '*',
             schema: 'public',
-            table: realtimeCfg.table || 'Product lists'
+            table: realtimeCfg.table || 'products'
           },
           () => {
             this.handleRealtimeCatalogueUpdate();
@@ -3648,8 +3679,13 @@ const app = {
         <div class="card-panel" style="border-top:5px solid var(--brand-green);max-width:860px;margin:0 auto;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:2px solid var(--border);padding-bottom:16px;margin-bottom:18px;">
             <div>
+              ${
+                ord.is_test_order
+                  ? `<span style="display:inline-block;background:#FEF3C7;border:1px solid #D97706;color:#92400E;font-size:0.78rem;font-weight:800;padding:3px 10px;border-radius:999px;margin-right:6px;">TEST ORDER (SANDBOX)</span>`
+                  : ''
+              }
               <span class="badge-authentic" style="font-size:0.8rem;">ORDER CONFIRMED • STATUS: ${escapeHtml(ord.status || 'Payment Received')}</span>
-              <h2 style="margin:6px 0 2px;">Thank You! Order ${escapeHtml(ord.order_number)} is Confirmed</h2>
+              <h2 style="margin:6px 0 2px;">Thank You! ${ord.is_test_order ? 'Test ' : ''}Order ${escapeHtml(ord.order_number)} is Confirmed</h2>
               <div style="font-size:0.88rem;color:var(--text-secondary);">
                 Official Israeli Tax Invoice (חשבונית מס קבלה): <strong>${escapeHtml(ord.tax_invoice_number)}</strong> • Transaction Ref: <strong>${escapeHtml(ord.transaction_ref)}</strong>
               </div>
@@ -3670,7 +3706,9 @@ const app = {
             <div style="background:var(--surface);padding:14px;border-radius:8px;">
               <h4>Confirmation Email &amp; Payment Receipt</h4>
               <div style="font-size:0.86rem;">
-                <strong>Sent To:</strong> ${escapeHtml(ord.customer_email)}<br/>
+                <strong>Sent To:</strong> ${escapeHtml(ord.email_sent_to || ord.customer_email)}${ord.is_test_order ? ' <span style="color:#B45309;font-weight:700;">(Test Mode Override)</span>' : ''}<br/>
+                ${ord.email_subject ? `<strong>Subject:</strong> ${escapeHtml(ord.email_subject)}<br/>` : ''}
+                <strong>Payment Status:</strong> ${escapeHtml(ord.payment_status || 'captured')}<br/>
                 <strong>Payment Method:</strong> ${escapeHtml(ord.payment_method.toUpperCase())} ${ord.card_last4 ? '(•••• ' + escapeHtml(ord.card_last4) + ')' : ''}<br/>
                 <strong>Total Paid (incl. 18% VAT):</strong> <span style="font-size:1.1rem;font-weight:800;color:var(--brand-forest);">₪${Number(ord.total_ils).toFixed(2)}</span> (VAT: ₪${Number(ord.vat_included_ils).toFixed(2)})
               </div>
@@ -3905,6 +3943,13 @@ const app = {
             <!-- STEP 6 & STEP 7: PAYMENT GATEWAY & TOKENIZED PROCESSING (Section 10) -->
             <div class="card-panel" id="checkoutStep67">
               <h3>Step 6 &amp; Step 7: Secure Payment Gateway (₪ ILS)</h3>
+              ${
+                state.testMode?.enabled
+                  ? `<div id="checkoutTestModeBanner" style="background:#FEF3C7;border:1.5px solid #D97706;color:#92400E;padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;">
+                       <strong>TEST MODE ACTIVE (Sandbox Payment):</strong> Default test payment details are automatically populated below. No real financial transaction will occur, production stock will not be reduced, and order notification emails will be routed to <strong>${escapeHtml(state.testMode.order_email_override || 'errolbrodie@gmail.com')}</strong>.
+                     </div>`
+                  : ''
+              }
               <p style="font-size:0.82rem;color:var(--text-secondary);margin-top:0;">
                 PCI-DSS Level 1 Tokenized Payment Gateway (Tranzila / Cardcom / Meshulam / PayPlus / Stripe / PayPal). Raw card numbers and CVV codes are never stored on DINU MARKET servers.
               </p>
@@ -3937,21 +3982,33 @@ const app = {
                   ? `<div style="background:var(--surface);padding:14px;border-radius:8px;border:1px solid var(--border);">
                        <div class="form-grid-2">
                          <div class="form-field">
-                           <label>Tokenized Card Preview (Last 4 Digits — enter 0000 to test Declined Payment)</label>
-                           <input type="text" maxlength="4" value="${escapeHtml(state.checkout.card_last4)}" oninput="state.checkout.card_last4=this.value" placeholder="4242" />
+                           <label for="chkCardholderName">Cardholder Name</label>
+                           <input type="text" id="chkCardholderName" value="${escapeHtml(state.checkout.cardholder_name)}" oninput="state.checkout.cardholder_name=this.value" placeholder="Full Name on Card" />
+                         </div>
+                         <div class="form-field">
+                           <label for="chkCardLast4">Tokenized Card Preview (Last 4 Digits${state.testMode?.enabled ? ' — Sandbox Default 4242, enter 0000 to test Decline' : ''})</label>
+                           <input type="text" id="chkCardLast4" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_last4)}" oninput="state.checkout.card_last4=this.value" placeholder="${state.testMode?.enabled ? '4242' : 'Last 4 digits'}" />
+                         </div>
+                         <div class="form-field">
+                           <label for="chkCardExpiry">Expiry Date (MM/YY)</label>
+                           <input type="text" id="chkCardExpiry" maxlength="5" dir="ltr" value="${escapeHtml(state.checkout.card_expiry)}" oninput="state.checkout.card_expiry=this.value" placeholder="MM/YY" />
+                         </div>
+                         <div class="form-field">
+                           <label for="chkCardCvv">Security Code (CVV — never stored)</label>
+                           <input type="text" id="chkCardCvv" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_cvv)}" oninput="state.checkout.card_cvv=this.value" placeholder="CVV" />
                          </div>
                          <div class="form-field">
                            <label>Installments (תשלומים ללא ריבית)</label>
                            <select onchange="state.checkout.installments=this.value">
-                             <option value="1">1 Regular Payment (תשלום 1)</option>
-                             <option value="2">2 Interest-Free Payments (2 תשלומים)</option>
-                             <option value="3">3 Interest-Free Payments (3 תשלומים)</option>
+                             <option value="1" ${Number(state.checkout.installments || 1) === 1 ? 'selected' : ''}>1 Regular Payment (תשלום 1)</option>
+                             <option value="2" ${Number(state.checkout.installments) === 2 ? 'selected' : ''}>2 Interest-Free Payments (2 תשלומים)</option>
+                             <option value="3" ${Number(state.checkout.installments) === 3 ? 'selected' : ''}>3 Interest-Free Payments (3 תשלומים)</option>
                            </select>
                          </div>
                        </div>
                      </div>`
                   : `<div style="background:#E8F6EE;padding:12px;border-radius:8px;font-size:0.86rem;color:var(--brand-forest);">
-                       Ready to authorize instant tokenized payment in ₪ ILS via <strong>${escapeHtml(state.checkout.payment_method.toUpperCase())}</strong>.
+                       Ready to authorize instant ${state.testMode?.enabled ? 'sandbox test ' : ''}tokenized payment in ₪ ILS via <strong>${escapeHtml(state.checkout.payment_method.toUpperCase())}</strong>.
                      </div>`
               }
 
@@ -3960,9 +4017,13 @@ const app = {
                 id="checkoutStepSubmit"
                 class="btn-primary"
                 style="width:100%;padding:15px;font-size:1.05rem;margin-top:16px;"
-                ${state.cart.item_count === 0 ? 'disabled style="width:100%;padding:15px;background:#999;cursor:not-allowed;margin-top:16px;"' : ''}
+                ${state.cart.item_count === 0 || state.checkout.submitting ? 'disabled style="width:100%;padding:15px;background:#999;cursor:not-allowed;margin-top:16px;"' : ''}
               >
-                Authorize Payment (₪${Number(state.cart.total_ils).toFixed(2)}) &amp; Place Order
+                ${
+                  state.checkout.submitting
+                    ? 'Processing Order...'
+                    : `${state.testMode?.enabled ? 'Confirm Test Payment' : 'Authorize Payment'} (₪${Number(state.cart.total_ils).toFixed(2)}) &amp; Place Order`
+                }
               </button>
             </div>
           </form>
@@ -4065,15 +4126,44 @@ const app = {
 
   async submitCheckoutOrder(e) {
     e.preventDefault();
+    if (state.checkout.submitting) return;
+    state.checkout.submitting = true;
+    if (!state.checkout.pending_idempotency_key) {
+      state.checkout.pending_idempotency_key = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const submitBtn = document.getElementById('checkoutStepSubmit');
+    if (submitBtn) submitBtn.disabled = true;
+
     try {
+      // Never send sensitive card details (CVV, expiry, raw card number) to server or Supabase
+      const safeCheckoutPayload = {
+        recipient_name: state.checkout.recipient_name || [state.checkout.first_name, state.checkout.last_name].filter(Boolean).join(' '),
+        phone: state.checkout.phone,
+        city: state.checkout.city,
+        zone_code: state.checkout.zone_code,
+        street_address: state.checkout.street_address,
+        building_number: state.checkout.building_number,
+        apartment_floor: state.checkout.apartment_floor,
+        entrance_code: state.checkout.entrance_code,
+        postal_code: state.checkout.postal_code,
+        delivery_notes: state.checkout.delivery_notes,
+        delivery_method: state.checkout.delivery_method,
+        payment_method: state.checkout.payment_method,
+        installments: state.checkout.installments,
+        card_last4: String(state.checkout.card_last4 || '').replace(/\D/g, '').slice(-4),
+        is_test_payment: Boolean(state.testMode?.enabled),
+        simulate_decline: Boolean(state.checkout.simulate_decline),
+        save_address: Boolean(state.checkout.save_address),
+        expected_total_ils: state.cart?.total_ils,
+        idempotency_key: state.checkout.pending_idempotency_key
+      };
+
       const res = await apiFetch('/api/checkout/place-order', {
         method: 'POST',
-        body: JSON.stringify({
-          ...state.checkout,
-          expected_total_ils: state.cart?.total_ils,
-          idempotency_key: `chk-${Date.now()}`
-        })
+        body: JSON.stringify(safeCheckoutPayload)
       });
+      state.checkout.pending_idempotency_key = '';
+      state.checkout.submitting = false;
       state.cart = res.cart;
       state.checkout.last_confirmed_order = res.order;
       const allData = await apiFetch('/api/products?limit=0&refresh=1');
@@ -4085,7 +4175,9 @@ const app = {
       this.renderCheckoutView();
       showToast(res.message);
     } catch (err) {
+      state.checkout.submitting = false;
       if (err && err.status === 409 && err.data && err.data.code === 'PRICE_CHANGED' && err.data.cart) {
+        state.checkout.pending_idempotency_key = '';
         state.cart = err.data.cart;
         this.updateHeaderState();
         this.renderCartDrawer();
@@ -4100,6 +4192,7 @@ const app = {
         showToast(notice);
         return;
       }
+      if (submitBtn) submitBtn.disabled = false;
       showToast(err.message);
     }
   },
@@ -5641,7 +5734,7 @@ const app = {
       <div class="card-panel" style="background:#F3F8F4;border:1.5px solid var(--brand-green);margin-bottom:20px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
           <div>
-            <strong>${isHe ? 'סנכרון חי מול Supabase ("Product lists" + Storage "Product Images")' : 'Live Supabase Integration ("Product lists" Table + "Product Images" Storage Bucket)'}</strong>
+            <strong>${isHe ? 'סנכרון חי מול Supabase ("products" + Storage "Product Images")' : 'Live Supabase Integration ("products" Table + "Product Images" Storage Bucket)'}</strong>
             <div style="font-size:0.82rem;color:var(--text-secondary);margin-top:4px;">
               ${isHe ? 'שורות שנקראו:' : 'Rows Retrieved:'} <strong>${data.supabase_diagnostics?.totalRowsRetrieved ?? data.products.length}</strong> •
               ${isHe ? 'תמונות Storage פעילות:' : 'Resolved Storage Images:'} <strong>${data.supabase_diagnostics?.resolvedImagesCount ?? 0}</strong> •
@@ -5652,7 +5745,7 @@ const app = {
             ${
               data.supabase_diagnostics?.rlsLikelyBlockingAnonRead
                 ? `<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#FFF4E5;border:1px solid #F0B429;color:#7A4B00;font-size:0.82rem;">
-                     <strong>RLS Notice:</strong> 0 rows were returned using the public/anon key. Apply <code dir="ltr">Website/supabase/migrations/002_product_lists_rls_and_indexes.sql</code> in the Supabase SQL Editor to grant public read-only SELECT access on <code dir="ltr">public."Product lists"</code> (excluding <code dir="ltr">"Cost"</code>).
+                     <strong>RLS Notice:</strong> 0 rows were returned using the public/anon key. Apply <code dir="ltr">Website/supabase/migrations/007_products_rls_and_permissions.sql</code> in the Supabase SQL Editor to grant public read-only SELECT access on <code dir="ltr">public.products</code> (excluding <code dir="ltr">"Cost"</code>).
                    </div>`
                 : ''
             }
