@@ -470,7 +470,7 @@ async function sendViaSmtp({ host, port, user, pass, from, to, subject, html, te
         }
         await sendCmd('QUIT', '221').catch(() => {});
         socket.end();
-        resolve({ delivered: true, mode: 'smtp' });
+        resolve({ delivered: true, mode: 'smtp', serverReply: dataReply.trim() });
       } catch (err) {
         try {
           socket.destroy();
@@ -510,6 +510,7 @@ async function sendOrderNotificationEmail(order) {
 
   const resendApiKey = String(process.env.RESEND_API_KEY || '').trim();
   if (resendApiKey) {
+    const resendFrom = String(process.env.EMAIL_FROM || 'Dinu Market <onboarding@resend.dev>').trim();
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -517,7 +518,7 @@ async function sendOrderNotificationEmail(order) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: fromAddress,
+        from: resendFrom,
         to: [emailPayload.to],
         subject: emailPayload.subject,
         html: emailPayload.html,
@@ -528,25 +529,33 @@ async function sendOrderNotificationEmail(order) {
     if (!res.ok) {
       throw new Error(`Resend API error (${res.status}): ${bodyText}`);
     }
+    let resendId = '';
+    try {
+      resendId = JSON.parse(bodyText)?.id || '';
+    } catch {}
     return {
       sent: true,
       delivery_mode: 'resend_api',
       recipient: emailPayload.to,
       subject: emailPayload.subject,
+      from: resendFrom,
+      resend_id: resendId,
       email_preview_path: ''
     };
   }
 
   const smtpHost = String(process.env.SMTP_HOST || '').trim();
-  const smtpUser = String(process.env.SMTP_USER || '').trim();
-  const smtpPass = String(process.env.SMTP_PASS || '').trim();
-  if (smtpHost && smtpUser && smtpPass) {
+  const smtpUser = String(process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
+  const smtpPass = String(process.env.SMTP_PASS || process.env.EMAIL_PASS || '').trim();
+  const effectiveSmtpHost = smtpHost || (smtpUser && smtpPass ? 'smtp.gmail.com' : '');
+  if (effectiveSmtpHost && smtpUser && smtpPass) {
+    const effectiveFrom = String(process.env.EMAIL_FROM || `Dinu Market <${smtpUser}>`).trim();
     await sendViaSmtp({
-      host: smtpHost,
+      host: effectiveSmtpHost,
       port: process.env.SMTP_PORT || 465,
       user: smtpUser,
       pass: smtpPass,
-      from: fromAddress,
+      from: effectiveFrom,
       to: emailPayload.to,
       subject: emailPayload.subject,
       html: emailPayload.html,
@@ -557,11 +566,12 @@ async function sendOrderNotificationEmail(order) {
       delivery_mode: 'smtp',
       recipient: emailPayload.to,
       subject: emailPayload.subject,
+      ethereal_preview_url: '',
       email_preview_path: ''
     };
   }
 
-  // Fallback: write complete rendered email to Website/data/sent_emails/ for inspection
+  // Always save a local HTML + JSON copy in Website/data/sent_emails/ for audit/preview
   const outboxDir = path.join(__dirname, 'data', 'sent_emails');
   fs.mkdirSync(outboxDir, { recursive: true });
   const safeFileBase = String(order.order_number || order.id || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -587,15 +597,60 @@ async function sendOrderNotificationEmail(order) {
     'utf8'
   );
 
+  // No live SMTP/Resend credentials configured — log setup note & execute Ethereal test SMTP fallback
   console.warn(
-    `[Email Service] No live SMTP/Resend credentials configured. Saved order notification email for ${order.order_number} (To: ${emailPayload.to}, Subject: "${emailPayload.subject}") to ${htmlPath}`
+    `[Email Service] No live EMAIL_USER/EMAIL_PASS, SMTP_*, or RESEND_API_KEY configured in Website/.env. Falling back to Ethereal test SMTP transport for ${order.order_number} (To: ${emailPayload.to}).`
   );
+
+  try {
+    const ethRes = await fetch('https://api.nodemailer.com/user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestor: 'dinu-market', version: '1.0.0' })
+    });
+    if (ethRes.ok) {
+      const ethAcc = await ethRes.json();
+      if (ethAcc?.user && ethAcc?.pass && ethAcc?.smtp?.host) {
+        const ethFrom = `Dinu Market <${ethAcc.user}>`;
+        const smtpRes = await sendViaSmtp({
+          host: ethAcc.smtp.host,
+          port: ethAcc.smtp.port || 587,
+          user: ethAcc.user,
+          pass: ethAcc.pass,
+          from: ethFrom,
+          to: emailPayload.to,
+          subject: emailPayload.subject,
+          html: emailPayload.html,
+          text: emailPayload.text
+        });
+        const msgIdMatch = String(smtpRes.serverReply || '').match(/MSGID=([^\s\]]+)/i);
+        const previewUrl = msgIdMatch
+          ? `https://ethereal.email/message/${msgIdMatch[1]}`
+          : `https://ethereal.email/messages (login: ${ethAcc.user})`;
+        console.log(
+          `[Email Service] Ethereal test email sent for ${order.order_number} (To: ${emailPayload.to}, Subject: "${emailPayload.subject}") | Preview: ${previewUrl}`
+        );
+        return {
+          sent: true,
+          delivery_mode: 'ethereal_test_smtp',
+          recipient: emailPayload.to,
+          subject: emailPayload.subject,
+          ethereal_preview_url: previewUrl,
+          ethereal_user: ethAcc.user,
+          email_preview_path: htmlPath
+        };
+      }
+    }
+  } catch (ethErr) {
+    console.warn(`[Email Service] Ethereal test transport unavailable (${ethErr.message}); local preview saved at ${htmlPath}`);
+  }
 
   return {
     sent: false,
     delivery_mode: 'local_outbox_unconfigured',
     recipient: emailPayload.to,
     subject: emailPayload.subject,
+    ethereal_preview_url: '',
     email_preview_path: htmlPath
   };
 }

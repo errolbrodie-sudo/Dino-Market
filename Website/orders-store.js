@@ -15,7 +15,12 @@
 
 const crypto = require('crypto');
 const { db } = require('./db');
-const { getSupabaseClient, isSupabaseConfigured, invalidateSupabaseCatalogueCache } = require('./supabase-client');
+const {
+  getSupabaseClient,
+  isSupabaseConfigured,
+  invalidateSupabaseCatalogueCache,
+  deductSupabaseStockAfterOrder
+} = require('./supabase-client');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -242,6 +247,10 @@ async function saveOrderToSupabaseAndLocal({ orderRecord, cartItems, saveAddress
   let effectiveOrderId = orderRecord.id || crypto.randomUUID();
   let effectiveOrderNumber = orderRecord.order_number;
   let supabaseSynced = false;
+  let stockDeductedByTrigger = false;
+  let stockSynced = false;
+  let customerProfileSynced = false;
+  let cartClearedInSupabase = false;
   let supabaseWarning = '';
 
   const subtotalNum = Number(Number(orderRecord.subtotal_ils ?? orderRecord.subtotal ?? 0).toFixed(2));
@@ -311,19 +320,9 @@ async function saveOrderToSupabaseAndLocal({ orderRecord, cartItems, saveAddress
     const sb = getServiceSupabase();
     if (sb) {
       try {
-        // Insert into live public.orders letting Postgres generate id + order_number (e.g. DM-10001)
+        // Step 1: Insert into live public.orders as pending/unpaid first so Postgres generates id + order_number (DM-10001)
         const supabaseCustomerId =
           isValidUuid(orderRecord.customer_id) ? orderRecord.customer_id : null;
-        const dbStatus = ['pending', 'paid', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'].includes(
-          String(orderRecord.supabase_status || orderRecord.status || '').toLowerCase()
-        )
-          ? String(orderRecord.supabase_status || orderRecord.status).toLowerCase()
-          : 'pending';
-        const dbPaymentStatus = ['unpaid', 'paid', 'refunded'].includes(
-          String(orderRecord.supabase_payment_status || orderRecord.payment_status || '').toLowerCase()
-        )
-          ? String(orderRecord.supabase_payment_status || orderRecord.payment_status).toLowerCase()
-          : 'unpaid';
 
         const insertOrderPayload = {
           customer_id: supabaseCustomerId,
@@ -337,8 +336,8 @@ async function saveOrderToSupabaseAndLocal({ orderRecord, cartItems, saveAddress
           subtotal: subtotalNum,
           delivery_fee: deliveryFeeNum,
           total_amount: totalNum,
-          status: dbStatus,
-          payment_status: dbPaymentStatus
+          status: 'pending',
+          payment_status: 'unpaid'
         };
 
         const { data: insertedOrder, error: orderErr } = await sb
@@ -354,6 +353,8 @@ async function saveOrderToSupabaseAndLocal({ orderRecord, cartItems, saveAddress
           effectiveOrderId = String(insertedOrder.id);
           effectiveOrderNumber = String(insertedOrder.order_number || effectiveOrderNumber);
 
+          // Step 2: Insert all purchased line items into public.order_items BEFORE marking order paid
+          //         so trg_orders_sync_inventory sees every line item when it fires!
           const sbOrderItems = (cartItems || []).map((item) => {
             const numericProdId = Number(item.product_id);
             const qty = Math.max(1, parseInt(item.quantity || 1, 10));
@@ -375,6 +376,91 @@ async function saveOrderToSupabaseAndLocal({ orderRecord, cartItems, saveAddress
               console.warn('[Orders Store]', supabaseWarning);
             }
           }
+
+          // Step 3: Finalize order to status='paid', payment_status='paid' (triggers trg_orders_sync_inventory)
+          if (orderRecord.finalize_as_paid !== false) {
+            const { data: finalizedOrder, error: finErr } = await sb
+              .from('orders')
+              .update({
+                status: 'paid',
+                payment_status: 'paid',
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', effectiveOrderId)
+              .select('*')
+              .single();
+
+            if (!finErr && finalizedOrder) {
+              stockDeductedByTrigger = Boolean(finalizedOrder.stock_deducted);
+              if (stockDeductedByTrigger) {
+                stockSynced = true;
+                invalidateSupabaseCatalogueCache();
+              } else if (orderRecord.deduct_inventory_if_needed !== false) {
+                // Fallback: trigger did not mark stock_deducted, so update public.products safely once
+                const dedRes = await deductSupabaseStockAfterOrder(cartItems).catch((e) => ({
+                  updated: false,
+                  reason: e.message
+                }));
+                if (dedRes?.updated) {
+                  stockSynced = true;
+                  await sb
+                    .from('orders')
+                    .update({ stock_deducted: true, updated_at: new Date().toISOString() })
+                    .eq('id', effectiveOrderId);
+                }
+              }
+            }
+          }
+
+          // Step 4: If logged in (valid UUID customer_id), update public.customers profile & clear public.cart_items
+          if (supabaseCustomerId) {
+            try {
+              const { data: existingCust } = await sb
+                .from('customers')
+                .select('id, phone, default_address, city, postal_code, delivery_notes')
+                .eq('id', supabaseCustomerId)
+                .maybeSingle();
+
+              if (existingCust) {
+                const custPatch = { updated_at: new Date().toISOString() };
+                if (orderRecord.customer_phone && orderRecord.customer_phone !== existingCust.phone) {
+                  custPatch.phone = String(orderRecord.customer_phone).trim();
+                }
+                if (deliveryAddressStr && deliveryAddressStr !== existingCust.default_address) {
+                  custPatch.default_address = deliveryAddressStr;
+                }
+                if (cityStr && cityStr !== existingCust.city) {
+                  custPatch.city = cityStr;
+                }
+                if (addr.postal_code && String(addr.postal_code).trim() !== existingCust.postal_code) {
+                  custPatch.postal_code = String(addr.postal_code).trim();
+                }
+                if (deliveryNotesStr && deliveryNotesStr !== existingCust.delivery_notes) {
+                  custPatch.delivery_notes = deliveryNotesStr;
+                }
+                if (Object.keys(custPatch).length > 1) {
+                  const { error: custErr } = await sb
+                    .from('customers')
+                    .update(custPatch)
+                    .eq('id', supabaseCustomerId);
+                  if (!custErr) customerProfileSynced = true;
+                }
+              }
+            } catch (custSyncErr) {
+              console.warn('[Orders Store] Customer profile sync warning:', custSyncErr.message);
+            }
+
+            try {
+              const { error: cartDelErr } = await sb
+                .from('cart_items')
+                .delete()
+                .eq('customer_id', supabaseCustomerId);
+              if (!cartDelErr) cartClearedInSupabase = true;
+            } catch (cartSyncErr) {
+              console.warn('[Orders Store] Supabase cart clear warning:', cartSyncErr.message);
+            }
+          }
+
           supabaseSynced = true;
         }
       } catch (err) {
@@ -481,6 +567,10 @@ async function saveOrderToSupabaseAndLocal({ orderRecord, cartItems, saveAddress
     order: localOrder,
     orderItems,
     supabaseSynced,
+    stockDeductedByTrigger,
+    stockSynced,
+    customerProfileSynced,
+    cartClearedInSupabase,
     supabaseWarning
   };
 }

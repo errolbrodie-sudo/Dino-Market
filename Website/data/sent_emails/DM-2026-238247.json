@@ -1,0 +1,9 @@
+{
+  "from": "Dinu Market <orders@dinumarket.co.il>",
+  "to": "errolbrodie@gmail.com",
+  "subject": "ORDER - DM-2026-238247 - Dinu Market Administrator",
+  "is_test_order": true,
+  "order_number": "DM-2026-238247",
+  "generated_at": "2026-12-07T06:59:51.989Z",
+  "text": "ORDER - DM-2026-238247 - Dinu Market Administrator\n==================================================\n*** TEST ORDER — NO ACTUAL PAYMENT CHARGED / NO PRODUCTION INVENTORY REDUCED ***\n\nORDER INFORMATION\nOrder Number:       DM-2026-238247\nOrder Date & Time:  07/12/2026, 8:59:51 (Israel Time)\nOrder Status:       confirmed\nPayment Status:     test_paid (TEST PAYMENT)\nPayment Method:     Credit / Debit Card (Sandbox) (•••• 4242)\nOrder Type:         TEST ORDER\n\nCUSTOMER INFORMATION\nFull Name:          Dinu Market Administrator\nEmail Address:      admin@dinumarket.co.il\nTelephone Number:   054-800-1000\nDelivery Address:   Ehud manor, Apt/Floor: 46, Netanya 4265939, Zone: IL-Z1, Israel\n\n\nORDERED PRODUCTS\n| Barcode | Product Name | Volume-Weight | Quantity | Unit Price (₪) | Total (₪) |\n| 8850153333058 | Sardines in Tomato Sauce 155g | 155g | 1 | ₪6.00 | ₪6.00 |\n| 8850206010028 | Healthy Boy Brand Mushroom Soy Sauce (700 ml) | 700 ml | 1 | ₪22.00 | ₪22.00 |\n\nORDER FINANCIAL SUMMARY\nProduct Subtotal:   ₪28.00\n\nDelivery Charges:   ₪30.00\nIncluded 18% VAT:   ₪8.85 (already included in prices)\nFinal Order Total:  ₪58.00\nTest Payment Conf.: Simulated sandbox payment approved (TEST-TXN-CREDIT_CARD-91B869EC)."
+}

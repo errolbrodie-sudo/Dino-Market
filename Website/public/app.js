@@ -852,6 +852,912 @@ function t(key) {
   return dict[key] || I18N_DICTIONARY.en[key] || key;
 }
 
+const ACCOUNT_I18N = {
+  en: {
+    page_title: 'My Dinu Market Account:',
+    email: 'Email',
+    role: 'Role',
+    continue_shopping: '← Continue Shopping',
+    sign_out: 'Sign Out',
+    profile_heading: 'Profile & Default Delivery Address',
+    full_name: 'Full Name',
+    mobile_phone: 'Mobile Phone',
+    default_address: 'Default Delivery Address',
+    default_address_ph: 'Street, Building, Floor, Apt',
+    city: 'City',
+    postal_code: 'Postal Code',
+    delivery_notes: 'Delivery Notes',
+    delivery_notes_ph: 'Entrance code, ring bell, leave at door...',
+    change_password: 'Change Password (Optional - leave blank to keep current)',
+    new_password_ph: 'New password (min 8 chars)',
+    marketing_opt_in: 'Receive promotional emails & new arrival updates',
+    save_profile: 'Save Profile Changes',
+    saved_addresses: 'Saved Delivery Addresses',
+    delete_btn: 'Delete',
+    add_new_address: 'Add New Delivery Address',
+    addr_label: 'Label (Home/Office)',
+    addr_label_default: 'Home',
+    delivery_zone: 'Delivery Zone',
+    city_req: 'City *',
+    street_req: 'Street & Number *',
+    floor_apt: 'Floor / Apt / Entrance Code',
+    floor_apt_ph: 'Floor 2, Apt 5, Code 1122#',
+    phone_req: 'Phone *',
+    save_new_address: 'Save New Address',
+    order_history: 'Order History & Live Tracking',
+    no_orders: 'You have not placed any orders yet.',
+    total: 'Total',
+    payment: 'Payment',
+    reorder_items: '↻ Reorder Items',
+    view_order_details: 'Click to view full order details →',
+    status_pending: 'Pending',
+    status_paid: 'Paid',
+    status_preparing: 'Preparing',
+    status_out_for_delivery: 'Out for Delivery',
+    status_delivered: 'Delivered',
+    status_cancelled: 'Cancelled',
+    status_confirmed: 'Confirmed',
+    status_unpaid: 'Unpaid',
+    status_refunded: 'Refunded',
+    status_captured: 'Paid',
+    status_test_paid: 'Test Paid'
+  },
+  he: {
+    page_title: 'החשבון שלי בדינו מרקט:',
+    email: 'אימייל',
+    role: 'תפקיד',
+    continue_shopping: 'המשך בקניות →',
+    sign_out: 'התנתקות',
+    profile_heading: 'פרופיל וכתובת משלוח ברירת מחדל',
+    full_name: 'שם מלא',
+    mobile_phone: 'טלפון נייד',
+    default_address: 'כתובת משלוח ברירת מחדל',
+    default_address_ph: 'רחוב, מספר בניין, קומה, דירה',
+    city: 'עיר',
+    postal_code: 'מיקוד',
+    delivery_notes: 'הערות למשלוח',
+    delivery_notes_ph: 'קוד כניסה, לצלצל בפעמון, להשאיר ליד הדלת...',
+    change_password: 'שינוי סיסמה (אופציונלי — השאירו ריק כדי לשמור על הקיימת)',
+    new_password_ph: 'סיסמה חדשה (לפחות 8 תווים)',
+    marketing_opt_in: 'קבלת אימיילים על מבצעים ומוצרים חדשים',
+    save_profile: 'שמירת שינויים בפרופיל',
+    saved_addresses: 'כתובות משלוח שמורות',
+    delete_btn: 'מחיקה',
+    add_new_address: 'הוספת כתובת משלוח חדשה',
+    addr_label: 'תווית (בית / משרד)',
+    addr_label_default: 'בית',
+    delivery_zone: 'אזור משלוח',
+    city_req: 'עיר *',
+    street_req: 'רחוב ומספר *',
+    floor_apt: 'קומה / דירה / קוד כניסה',
+    floor_apt_ph: 'קומה 2, דירה 5, קוד 1122#',
+    phone_req: 'טלפון *',
+    save_new_address: 'שמירת כתובת חדשה',
+    order_history: 'היסטוריית הזמנות ומעקב חי',
+    no_orders: 'עדיין לא ביצעתם הזמנות.',
+    total: 'סה״כ',
+    payment: 'תשלום',
+    reorder_items: '↻ הזמנה חוזרת',
+    view_order_details: 'לחצו לצפייה בפרטי ההזמנה המלאים ←',
+    status_pending: 'ממתין',
+    status_paid: 'שולם',
+    status_preparing: 'בהכנה',
+    status_out_for_delivery: 'בדרך ללקוח',
+    status_delivered: 'נמסר',
+    status_cancelled: 'בוטל',
+    status_confirmed: 'אושר',
+    status_unpaid: 'לא שולם',
+    status_refunded: 'זוכה',
+    status_captured: 'שולם',
+    status_test_paid: 'תשלום בדיקה'
+  },
+  tl: {
+    page_title: 'Aking Dinu Market Account:',
+    email: 'Email',
+    role: 'Tungkulin',
+    continue_shopping: '← Magpatuloy sa Pamimili',
+    sign_out: 'Mag-sign Out',
+    profile_heading: 'Profile at Default na Delivery Address',
+    full_name: 'Buong Pangalan',
+    mobile_phone: 'Numero ng Mobile',
+    default_address: 'Default na Delivery Address',
+    default_address_ph: 'Kalye, Gusali, Palapag, Apt',
+    city: 'Lungsod',
+    postal_code: 'Postal Code',
+    delivery_notes: 'Mga Tala sa Delivery',
+    delivery_notes_ph: 'Entrance code, pindutin ang doorbell, iwan sa pinto...',
+    change_password: 'Palitan ang Password (Opsyonal - iwang blangko kung hindi papalitan)',
+    new_password_ph: 'Bagong password (min 8 karakter)',
+    marketing_opt_in: 'Tumanggap ng mga promo email at bagong dating na produkto',
+    save_profile: 'I-save ang Profile',
+    saved_addresses: 'Mga Naka-save na Delivery Address',
+    delete_btn: 'Tanggalin',
+    add_new_address: 'Magdagdag ng Bagong Delivery Address',
+    addr_label: 'Label (Bahay/Opisina)',
+    addr_label_default: 'Bahay',
+    delivery_zone: 'Delivery Zone',
+    city_req: 'Lungsod *',
+    street_req: 'Kalye at Numero *',
+    floor_apt: 'Palapag / Apt / Entrance Code',
+    floor_apt_ph: 'Floor 2, Apt 5, Code 1122#',
+    phone_req: 'Telepono *',
+    save_new_address: 'I-save ang Bagong Address',
+    order_history: 'Kasaysayan ng Order at Live Tracking',
+    no_orders: 'Wala ka pang nagagawang order.',
+    total: 'Kabuuan',
+    payment: 'Bayad',
+    reorder_items: '↻ Umorder Muli',
+    view_order_details: 'I-click upang makita ang detalye ng order →',
+    status_pending: 'Nakabinbin',
+    status_paid: 'Bayad na',
+    status_preparing: 'Inihahanda',
+    status_out_for_delivery: 'Idinideliver na',
+    status_delivered: 'Naihatid na',
+    status_cancelled: 'Kinansela',
+    status_confirmed: 'Kumpirmado',
+    status_unpaid: 'Hindi pa bayad',
+    status_refunded: 'Na-refund',
+    status_captured: 'Bayad na',
+    status_test_paid: 'Test na Bayad'
+  },
+  th: {
+    page_title: 'บัญชี Dinu Market ของฉัน:',
+    email: 'อีเมล',
+    role: 'บทบาท',
+    continue_shopping: '← เลือกซื้อสินค้าต่อ',
+    sign_out: 'ออกจากระบบ',
+    profile_heading: 'โปรไฟล์และที่อยู่จัดส่งเริ่มต้น',
+    full_name: 'ชื่อ-นามสกุล',
+    mobile_phone: 'เบอร์โทรศัพท์มือถือ',
+    default_address: 'ที่อยู่จัดส่งเริ่มต้น',
+    default_address_ph: 'ถนน อาคาร ชั้น ห้อง',
+    city: 'เมือง',
+    postal_code: 'รหัสไปรษณีย์',
+    delivery_notes: 'หมายเหตุการจัดส่ง',
+    delivery_notes_ph: 'รหัสประตู กดกริ่ง วางไว้หน้าประตู...',
+    change_password: 'เปลี่ยนรหัสผ่าน (ไม่บังคับ - เว้นว่างไว้หากไม่ต้องการเปลี่ยน)',
+    new_password_ph: 'รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)',
+    marketing_opt_in: 'รับอีเมลโปรโมชั่นและสินค้ามาใหม่',
+    save_profile: 'บันทึกการเปลี่ยนแปลงโปรไฟล์',
+    saved_addresses: 'ที่อยู่จัดส่งที่บันทึกไว้',
+    delete_btn: 'ลบ',
+    add_new_address: 'เพิ่มที่อยู่จัดส่งใหม่',
+    addr_label: 'ชื่อเรียก (บ้าน/ที่ทำงาน)',
+    addr_label_default: 'บ้าน',
+    delivery_zone: 'โซนจัดส่ง',
+    city_req: 'เมือง *',
+    street_req: 'ถนนและบ้านเลขที่ *',
+    floor_apt: 'ชั้น / ห้อง / รหัสประตู',
+    floor_apt_ph: 'ชั้น 2 ห้อง 5 รหัส 1122#',
+    phone_req: 'โทรศัพท์ *',
+    save_new_address: 'บันทึกที่อยู่ใหม่',
+    order_history: 'ประวัติคำสั่งซื้อและการติดตามพัสดุ',
+    no_orders: 'คุณยังไม่มีคำสั่งซื้อ',
+    total: 'ยอดรวม',
+    payment: 'การชำระเงิน',
+    reorder_items: '↻ สั่งซื้ออีกครั้ง',
+    view_order_details: 'คลิกเพื่อดูรายละเอียดคำสั่งซื้อทั้งหมด →',
+    status_pending: 'รอดำเนินการ',
+    status_paid: 'ชำระเงินแล้ว',
+    status_preparing: 'กำลังเตรียมสินค้า',
+    status_out_for_delivery: 'กำลังจัดส่ง',
+    status_delivered: 'จัดส่งแล้ว',
+    status_cancelled: 'ยกเลิกแล้ว',
+    status_confirmed: 'ยืนยันแล้ว',
+    status_unpaid: 'ยังไม่ชำระ',
+    status_refunded: 'คืนเงินแล้ว',
+    status_captured: 'ชำระเงินแล้ว',
+    status_test_paid: 'ชำระเงินทดสอบ'
+  },
+  hi: {
+    page_title: 'मेरा Dinu Market खाता:',
+    email: 'ईमेल',
+    role: 'भूमिका',
+    continue_shopping: '← खरीदारी जारी रखें',
+    sign_out: 'साइन आउट',
+    profile_heading: 'प्रोफ़ाइल और डिफ़ॉल्ट डिलीवरी पता',
+    full_name: 'पूरा नाम',
+    mobile_phone: 'मोबाइल फ़ोन',
+    default_address: 'डिफ़ॉल्ट डिलीवरी पता',
+    default_address_ph: 'गली, बिल्डिंग, मंज़िल, अपार्टमेंट',
+    city: 'शहर',
+    postal_code: 'पिन / पोस्टल कोड',
+    delivery_notes: 'डिलीवरी निर्देश',
+    delivery_notes_ph: 'एंट्रेंस कोड, घंटी बजाएं, दरवाजे पर रखें...',
+    change_password: 'पासवर्ड बदलें (वैकल्पिक - वर्तमान रखने के लिए खाली छोड़ें)',
+    new_password_ph: 'नया पासवर्ड (न्यूनतम 8 अक्षर)',
+    marketing_opt_in: 'प्रमोशनल ईमेल और नए उत्पादों की जानकारी प्राप्त करें',
+    save_profile: 'प्रोफ़ाइल परिवर्तन सहेजें',
+    saved_addresses: 'सहेजे गए डिलीवरी पते',
+    delete_btn: 'हटाएं',
+    add_new_address: 'नया डिलीवरी पता जोड़ें',
+    addr_label: 'लेबल (घर/ऑफ़िस)',
+    addr_label_default: 'घर',
+    delivery_zone: 'डिलीवरी क्षेत्र',
+    city_req: 'शहर *',
+    street_req: 'सड़क और मकान नंबर *',
+    floor_apt: 'मंज़िल / अपार्टमेंट / एंट्रेंस कोड',
+    floor_apt_ph: 'मंज़िल 2, अपार्टमेंट 5, कोड 1122#',
+    phone_req: 'फ़ोन *',
+    save_new_address: 'नया पता सहेजें',
+    order_history: 'ऑर्डर इतिहास और लाइव ट्रैकिंग',
+    no_orders: 'आपने अभी तक कोई ऑर्डर नहीं दिया है।',
+    total: 'कुल',
+    payment: 'भुगतान',
+    reorder_items: '↻ फिर से ऑर्डर करें',
+    view_order_details: 'पूर्ण ऑर्डर विवरण देखने के लिए क्लिक करें →',
+    status_pending: 'लंबित',
+    status_paid: 'भुगतान किया गया',
+    status_preparing: 'तैयार किया जा रहा है',
+    status_out_for_delivery: 'डिलीवरी के लिए निकला',
+    status_delivered: 'डिलीवर हो गया',
+    status_cancelled: 'रद्द किया गया',
+    status_confirmed: 'पुष्टि की गई',
+    status_unpaid: 'अवैतनिक',
+    status_refunded: 'धनवापसी की गई',
+    status_captured: 'भुगतान किया गया',
+    status_test_paid: 'टेस्ट भुगतान'
+  },
+  si: {
+    page_title: 'මගේ Dinu Market ගිණුම:',
+    email: 'විද්‍යුත් තැපෑල',
+    role: 'භූමිකාව',
+    continue_shopping: '← සාප්පු සවාරිය දිගටම කරගෙන යන්න',
+    sign_out: 'ඉවත් වන්න',
+    profile_heading: 'පැතිකඩ සහ ප්‍රධාන බෙදාහැරීමේ ලිපිනය',
+    full_name: 'සම්පූර්ණ නම',
+    mobile_phone: 'ජංගම දුරකථන අංකය',
+    default_address: 'ප්‍රධාන බෙදාහැරීමේ ලිපිනය',
+    default_address_ph: 'වීදිය, ගොඩනැගිල්ල, මහල, නිවස',
+    city: 'නගරය',
+    postal_code: 'තැපැල් කේතය',
+    delivery_notes: 'බෙදාහැරීමේ සටහන්',
+    delivery_notes_ph: 'ප්‍රවේශ කේතය, සීනුව නාද කරන්න, දොර ළඟ තබන්න...',
+    change_password: 'මුරපදය වෙනස් කරන්න (විකල්ප - පවතින මුරපදය තබා ගැනීමට හිස්ව තබන්න)',
+    new_password_ph: 'නව මුරපදය (අවම අක්ෂර 8)',
+    marketing_opt_in: 'වට්ටම් ඊමේල් සහ නව භාණ්ඩ තොරතුරු ලබා ගන්න',
+    save_profile: 'පැතිකඩ වෙනස්කම් සුරකින්න',
+    saved_addresses: 'සුරකින ලද බෙදාහැරීමේ ලිපින',
+    delete_btn: 'මකන්න',
+    add_new_address: 'නව බෙදාහැරීමේ ලිපිනයක් එක් කරන්න',
+    addr_label: 'ලේබලය (නිවස/කාර්යාලය)',
+    addr_label_default: 'නිවස',
+    delivery_zone: 'බෙදාහැරීමේ කලාපය',
+    city_req: 'නගරය *',
+    street_req: 'වීදිය සහ අංකය *',
+    floor_apt: 'මහල / නිවස / ප්‍රවේශ කේතය',
+    floor_apt_ph: 'මහල 2, නිවස 5, කේතය 1122#',
+    phone_req: 'දුරකථනය *',
+    save_new_address: 'නව ලිපිනය සුරකින්න',
+    order_history: 'ඇණවුම් ඉතිහාසය සහ සජීවී ලුහුබැඳීම',
+    no_orders: 'ඔබ තවමත් ඇණවුම් කර නොමැත.',
+    total: 'මුළු එකතුව',
+    payment: 'ගෙවීම',
+    reorder_items: '↻ නැවත ඇණවුම් කරන්න',
+    view_order_details: 'සම්පූර්ණ ඇණවුම් විස්තර බැලීමට ක්ලික් කරන්න →',
+    status_pending: 'පොරොත්තුවෙන්',
+    status_paid: 'ගෙවා ඇත',
+    status_preparing: 'සූදානම් කරමින්',
+    status_out_for_delivery: 'බෙදාහැරීම සඳහා පිටත්ව ඇත',
+    status_delivered: 'බෙදාහැර ඇත',
+    status_cancelled: 'අවලංගු කර ඇත',
+    status_confirmed: 'තහවුරු කර ඇත',
+    status_unpaid: 'ගෙවා නැත',
+    status_refunded: 'ආපසු ගෙවා ඇත',
+    status_captured: 'ගෙවා ඇත',
+    status_test_paid: 'පරීක්ෂණ ගෙවීම'
+  }
+};
+
+function ta(key) {
+  const lang = normalizeLanguageCode(state.lang);
+  const dict = ACCOUNT_I18N[lang] || ACCOUNT_I18N.en;
+  return dict[key] || ACCOUNT_I18N.en[key] || key;
+}
+
+const CHECKOUT_I18N = {
+  en: {
+    page_title: 'DINU MARKET Checkout',
+    back_to_storefront: '← Back to Storefront',
+    step1_chip: '1. Guest or Account',
+    step2_chip: '2. Israeli Address',
+    step3_chip: '3. Delivery Method',
+    step4_chip: '4. Cost Calculation',
+    step5_chip: '5. Order Summary',
+    step6_chip: '6. Payment Method',
+    step7_chip: '7. Payment Processing',
+    step8_chip: '8. Order Confirmation',
+    step9_chip: '9. Email & Tax Invoice',
+    step1_heading: 'Step 1: Checkout Mode (Guest Checkout or Customer Account)',
+    signed_in_as: 'Signed in as',
+    signed_in_note: 'Your order will be saved to your account history with saved addresses.',
+    switch_guest: 'Switch / Guest Mode',
+    guest_enabled: 'Guest Checkout Enabled',
+    guest_note: 'You can complete your purchase below as a Guest, or sign in to use saved addresses and order history.',
+    sign_in: 'Sign In',
+    register: 'Register',
+    demo_customer: 'Demo Customer',
+    step2_heading: 'Step 2: Contact Details & Delivery Address',
+    scope_label: 'Delivery Geographic Scope:',
+    scope_text: 'DINU MARKET delivers exclusively within Israel. International shipping addresses outside Israel are not accepted.',
+    saved_addr_label: 'Saved Account Addresses (Click to auto-fill):',
+    first_name: 'First Name *',
+    last_name: 'Last Name *',
+    email_label: 'Email Address (for Tax Invoice & Tracking) *',
+    phone_label: 'Israeli Mobile Phone (05X-XXXXXXX) *',
+    zone_label: 'Israeli Delivery Zone *',
+    street_label: 'Street Address *',
+    building_label: 'Building Number *',
+    apt_label: 'Apartment / Floor',
+    city_label: 'City / Town in Israel *',
+    postcode_label: 'Israeli Postcode (7 digits) *',
+    notes_label: 'Delivery Instructions (Courier / Entrance Code)',
+    step34_heading: 'Step 3 & Step 4: Domestic Delivery Method & Shipping Calculation',
+    selected_zone: 'Selected Zone:',
+    est_timeframe: 'Estimated Delivery Timeframe:',
+    standard_title: 'Standard Delivery within Israel (HFD / Cheetah Courier)',
+    standard_sub: 'Door-to-door delivery',
+    express_title: 'Express Delivery within Israel (Same / Next Business Day)',
+    express_sub: 'Priority dispatch with thermal protection',
+    locker_title: 'Local Pickup / 24/7 Collection Point',
+    locker_sub: 'Collect at your convenience via SMS code',
+    free_label: 'FREE (₪0.00)',
+    step67_heading: 'Step 6 & Step 7: Secure Payment Gateway (₪ ILS)',
+    test_banner_title: 'TEST MODE ACTIVE (Sandbox Payment):',
+    test_banner_body: 'Default test payment details are automatically populated below. No real financial transaction will occur, production stock will not be reduced, and order notification emails will be routed to',
+    pci_note: 'PCI-DSS Level 1 Tokenized Payment Gateway (Tranzila / Cardcom / Meshulam / PayPlus / Stripe / PayPal). Raw card numbers and CVV codes are never stored on DINU MARKET servers.',
+    pm_card: 'Credit / Debit Card (Visa/MC/Amex/Isracard)',
+    pm_bit: 'Bit (Israel)',
+    cardholder_label: 'Cardholder Name',
+    cardholder_ph: 'Full Name on Card',
+    card_last4_label: 'Tokenized Card Preview (Last 4 Digits)',
+    card_expiry_label: 'Expiry Date (MM/YY)',
+    card_cvv_label: 'Security Code (CVV — never stored)',
+    installments_label: 'Installments (Interest-Free)',
+    inst_1: '1 Regular Payment',
+    inst_2: '2 Interest-Free Payments',
+    inst_3: '3 Interest-Free Payments',
+    ready_alt_pay: 'Ready to authorize instant tokenized payment in ₪ ILS via',
+    processing_order: 'Processing Order...',
+    confirm_test_pay: 'Confirm Test Payment',
+    authorize_pay: 'Authorize Payment',
+    place_order_suffix: '& Place Order',
+    step5_heading: 'Step 5: Final Order Summary',
+    qty_label: 'Qty:',
+    subtotal_label: 'Basket Subtotal:',
+    promo_discount: 'Promo Discount',
+    delivery_label: 'Delivery',
+    vat_label: 'Included 18% Israeli VAT:',
+    total_payable: 'Total Payable:',
+    conf_badge: 'ORDER CONFIRMED • STATUS:',
+    conf_thank_you: 'Thank You! Order',
+    conf_is_confirmed: 'is Confirmed',
+    conf_tax_invoice: 'Official Israeli Tax Invoice:',
+    conf_tx_ref: 'Transaction Ref:',
+    print_receipt: 'Print Tax Invoice / Receipt',
+    conf_delivery_heading: 'Domestic Israeli Delivery & Live Tracking',
+    conf_recipient: 'Recipient:',
+    conf_address: 'Address:',
+    conf_carrier: 'Carrier:',
+    conf_tracking: 'Tracking Number:',
+    conf_email_heading: 'Confirmation Email & Payment Receipt',
+    conf_sent_to: 'Sent To:',
+    conf_subject: 'Subject:',
+    conf_pay_status: 'Payment Status:',
+    conf_pay_method: 'Payment Method:',
+    conf_total_paid: 'Total Paid (incl. 18% VAT):',
+    conf_itemized_heading: 'Itemized Order Summary',
+    col_product: 'Product',
+    col_variant: 'Pack Variant',
+    col_qty: 'Qty',
+    col_unit_price: 'Unit Price',
+    col_line_total: 'Line Total',
+    view_order_history: 'View Order History & Tracking',
+    continue_shopping: 'Continue Shopping at DINU MARKET →'
+  },
+  he: {
+    page_title: 'קופה ותשלום — DINU MARKET',
+    back_to_storefront: 'חזרה לחנות →',
+    step1_chip: '1. אורח או חשבון',
+    step2_chip: '2. כתובת בישראל',
+    step3_chip: '3. שיטת משלוח',
+    step4_chip: '4. חישוב עלויות',
+    step5_chip: '5. סיכום הזמנה',
+    step6_chip: '6. אמצעי תשלום',
+    step7_chip: '7. עיבוד תשלום',
+    step8_chip: '8. אישור הזמנה',
+    step9_chip: '9. מייל וחשבונית מס',
+    step1_heading: 'שלב 1: מצב קופה (רכישה כאורח או התחברות לחשבון)',
+    signed_in_as: 'מחובר/ת בתור',
+    signed_in_note: 'ההזמנה תישמר בהיסטוריית ההזמנות שלך עם הכתובות השמורות.',
+    switch_guest: 'החלפת משתמש / אורח',
+    guest_enabled: 'רכישה כאורח זמינה',
+    guest_note: 'ניתן להשלים את ההזמנה כאורח למטה, או להתחבר כדי להשתמש בכתובות שמורות ובהיסטוריית הזמנות.',
+    sign_in: 'התחברות',
+    register: 'הרשמה',
+    demo_customer: 'לקוח לדוגמה',
+    step2_heading: 'שלב 2: פרטי קשר וכתובת למשלוח',
+    scope_label: 'אזור משלוחים:',
+    scope_text: 'DINU MARKET מספקת משלוחים בישראל בלבד. לא ניתן להזין כתובות מחוץ לישראל.',
+    saved_addr_label: 'כתובות שמורות בחשבון (לחצו למילוי אוטומטי):',
+    first_name: 'שם פרטי *',
+    last_name: 'שם משפחה *',
+    email_label: 'כתובת אימייל (לחשבונית מס ומעקב) *',
+    phone_label: 'טלפון נייד ישראלי (05X-XXXXXXX) *',
+    zone_label: 'אזור משלוח בישראל *',
+    street_label: 'רחוב *',
+    building_label: 'מספר בית *',
+    apt_label: 'דירה / קומה',
+    city_label: 'עיר / יישוב בישראל *',
+    postcode_label: 'מיקוד ישראלי (7 ספרות) *',
+    notes_label: 'הוראות לשליח / קוד כניסה',
+    step34_heading: 'שלב 3 ושלב 4: בחירת שיטת משלוח וחישוב עלות',
+    selected_zone: 'אזור נבחר:',
+    est_timeframe: 'זמן אספקה משוער:',
+    standard_title: 'משלוח רגיל בישראל (שליח עד הבית HFD / צ׳יטה)',
+    standard_sub: 'משלוח מדלת לדלת',
+    express_title: 'משלוח אקספרס בישראל (היום / יום עסקים הבא)',
+    express_sub: 'משלוח בעדיפות עם הגנה תרמית',
+    locker_title: 'איסוף עצמי / נקודת איסוף 24/7',
+    locker_sub: 'איסוף נוח באמצעות קוד SMS',
+    free_label: 'חינם (₪0.00)',
+    step67_heading: 'שלב 6 ושלב 7: שער תשלום מאובטח (₪ ILS)',
+    test_banner_title: 'מצב בדיקה פעיל (תשלום Sandbox):',
+    test_banner_body: 'פרטי התשלום לבדיקה מולאו אוטומטית למטה. לא יתבצע חיוב אמיתי, מלאי הייצור לא יופחת, והודעת ההזמנה תישלח אל',
+    pci_note: 'שער תשלום מאובטח בתקן PCI-DSS Level 1. מספרי כרטיס מלאים וקוד CVV אינם נשמרים בשרתי DINU MARKET.',
+    pm_card: 'כרטיס אשראי / חיוב (Visa/MC/Amex/Isracard)',
+    pm_bit: 'ביט (Bit ישראל)',
+    cardholder_label: 'שם בעל הכרטיס',
+    cardholder_ph: 'שם מלא על הכרטיס',
+    card_last4_label: '4 ספרות אחרונות של הכרטיס',
+    card_expiry_label: 'תוקף (MM/YY)',
+    card_cvv_label: 'קוד אבטחה (CVV — לא נשמר)',
+    installments_label: 'תשלומים ללא ריבית',
+    inst_1: 'תשלום 1 רגיל',
+    inst_2: '2 תשלומים ללא ריבית',
+    inst_3: '3 תשלומים ללא ריבית',
+    ready_alt_pay: 'מוכן לאישור תשלום מיידי ב-₪ באמצעות',
+    processing_order: 'מעבד הזמנה...',
+    confirm_test_pay: 'אישור תשלום בדיקה',
+    authorize_pay: 'אישור תשלום',
+    place_order_suffix: 'והשלמת הזמנה',
+    step5_heading: 'שלב 5: סיכום הזמנה סופי',
+    qty_label: 'כמות:',
+    subtotal_label: 'סכום ביניים:',
+    promo_discount: 'הנחת קופון',
+    delivery_label: 'משלוח',
+    vat_label: 'כולל מע״מ 18%:',
+    total_payable: 'סה״כ לתשלום:',
+    conf_badge: 'ההזמנה אושרה • סטטוס:',
+    conf_thank_you: 'תודה! הזמנה',
+    conf_is_confirmed: 'אושרה בהצלחה',
+    conf_tax_invoice: 'חשבונית מס קבלה:',
+    conf_tx_ref: 'אסמכתא:',
+    print_receipt: 'הדפסת חשבונית / קבלה',
+    conf_delivery_heading: 'משלוח בישראל ומעקב חי',
+    conf_recipient: 'נמען:',
+    conf_address: 'כתובת:',
+    conf_carrier: 'חברת משלוחים:',
+    conf_tracking: 'מספר מעקב:',
+    conf_email_heading: 'מייל אישור וקבלת תשלום',
+    conf_sent_to: 'נשלח אל:',
+    conf_subject: 'נושא:',
+    conf_pay_status: 'סטטוס תשלום:',
+    conf_pay_method: 'אמצעי תשלום:',
+    conf_total_paid: 'סה״כ שולם (כולל 18% מע״מ):',
+    conf_itemized_heading: 'פירוט פריטי ההזמנה',
+    col_product: 'מוצר',
+    col_variant: 'אריזה',
+    col_qty: 'כמות',
+    col_unit_price: 'מחיר יחידה',
+    col_line_total: 'סה״כ שורה',
+    view_order_history: 'צפייה בהיסטוריית הזמנות ומעקב',
+    continue_shopping: 'המשך בקניות ב-DINU MARKET ←'
+  },
+  tl: {
+    page_title: 'DINU MARKET Checkout',
+    back_to_storefront: '← Bumalik sa Tindahan',
+    step1_chip: '1. Bisita o Account',
+    step2_chip: '2. Address sa Israel',
+    step3_chip: '3. Paraan ng Delivery',
+    step4_chip: '4. Kalkulasyon ng Gastos',
+    step5_chip: '5. Buod ng Order',
+    step6_chip: '6. Paraan ng Bayad',
+    step7_chip: '7. Pagproseso ng Bayad',
+    step8_chip: '8. Kumpirmasyon ng Order',
+    step9_chip: '9. Email at Resibo',
+    step1_heading: 'Hakbang 1: Checkout Mode (Guest Checkout o Customer Account)',
+    signed_in_as: 'Naka-sign in bilang',
+    signed_in_note: 'Ang iyong order ay ise-save sa iyong kasaysayan ng order.',
+    switch_guest: 'Lumipat / Guest Mode',
+    guest_enabled: 'Bukas ang Guest Checkout',
+    guest_note: 'Maaari kang mag-checkout bilang Bisita sa ibaba, o mag-sign in para sa mga naka-save na address.',
+    sign_in: 'Mag-sign In',
+    register: 'Magrehistro',
+    demo_customer: 'Demo Customer',
+    step2_heading: 'Hakbang 2: Detalye ng Pakikipag-ugnayan at Delivery Address',
+    scope_label: 'Saklaw ng Delivery:',
+    scope_text: 'Nagde-deliver lamang ang DINU MARKET sa loob ng Israel.',
+    saved_addr_label: 'Mga Naka-save na Address (I-click upang punan):',
+    first_name: 'Pangalan *',
+    last_name: 'Apelyido *',
+    email_label: 'Email Address (para sa Resibo at Tracking) *',
+    phone_label: 'Numero ng Mobile sa Israel (05X-XXXXXXX) *',
+    zone_label: 'Delivery Zone sa Israel *',
+    street_label: 'Kalye *',
+    building_label: 'Numero ng Gusali *',
+    apt_label: 'Apartment / Palapag',
+    city_label: 'Lungsod sa Israel *',
+    postcode_label: 'Postal Code sa Israel (7 digit) *',
+    notes_label: 'Mga Tagubilin sa Delivery / Entrance Code',
+    step34_heading: 'Hakbang 3 at 4: Paraan ng Delivery at Bayad sa Pagpapadala',
+    selected_zone: 'Napiling Zone:',
+    est_timeframe: 'Tinatayang Oras ng Delivery:',
+    standard_title: 'Standard Delivery sa Israel (HFD / Cheetah Courier)',
+    standard_sub: 'Door-to-door na delivery',
+    express_title: 'Express Delivery sa Israel (Pareho / Susunod na Araw)',
+    express_sub: 'Priority dispatch na may thermal protection',
+    locker_title: 'Local Pickup / 24/7 Collection Point',
+    locker_sub: 'Kunin sa iyong kaginhawahan gamit ang SMS code',
+    free_label: 'LIBRE (₪0.00)',
+    step67_heading: 'Hakbang 6 at 7: Ligtas na Pagbabayad (₪ ILS)',
+    test_banner_title: 'TEST MODE ACTIVE (Sandbox Payment):',
+    test_banner_body: 'Awtomatikong nakalagay ang test payment details sa ibaba. Walang totoong singil at ang order email ay ipapadala sa',
+    pci_note: 'PCI-DSS Level 1 Tokenized Payment Gateway. Hindi kailanman sine-save ang buong numero ng card at CVV.',
+    pm_card: 'Credit / Debit Card (Visa/MC/Amex/Isracard)',
+    pm_bit: 'Bit (Israel)',
+    cardholder_label: 'Pangalan sa Card',
+    cardholder_ph: 'Buong Pangalan sa Card',
+    card_last4_label: 'Huling 4 na Digit ng Card',
+    card_expiry_label: 'Petsa ng Pag-expire (MM/YY)',
+    card_cvv_label: 'Security Code (CVV — hindi sine-save)',
+    installments_label: 'Installments (Walang Interes)',
+    inst_1: '1 Regular na Bayad',
+    inst_2: '2 Bayad na Walang Interes',
+    inst_3: '3 Bayad na Walang Interes',
+    ready_alt_pay: 'Handang magbayad sa ₪ ILS gamit ang',
+    processing_order: 'Pinoproseso ang Order...',
+    confirm_test_pay: 'Kumpirmahin ang Test Payment',
+    authorize_pay: 'Magbayad',
+    place_order_suffix: 'at Isumite ang Order',
+    step5_heading: 'Hakbang 5: Buod ng Order',
+    qty_label: 'Dami:',
+    subtotal_label: 'Subtotal ng Basket:',
+    promo_discount: 'Diskwento',
+    delivery_label: 'Delivery',
+    vat_label: 'Kasamang 18% VAT:',
+    total_payable: 'Kabuuang Babayaran:',
+    conf_badge: 'KUMPIRMADO ANG ORDER • STATUS:',
+    conf_thank_you: 'Salamat! Ang Order',
+    conf_is_confirmed: 'ay Kumpirmado',
+    conf_tax_invoice: 'Opisyal na Tax Invoice:',
+    conf_tx_ref: 'Transaction Ref:',
+    print_receipt: 'I-print ang Resibo',
+    conf_delivery_heading: 'Delivery sa Israel at Live Tracking',
+    conf_recipient: 'Tatanggap:',
+    conf_address: 'Address:',
+    conf_carrier: 'Courier:',
+    conf_tracking: 'Tracking Number:',
+    conf_email_heading: 'Email ng Kumpirmasyon at Resibo',
+    conf_sent_to: 'Ipinadala sa:',
+    conf_subject: 'Paksa:',
+    conf_pay_status: 'Status ng Bayad:',
+    conf_pay_method: 'Paraan ng Bayad:',
+    conf_total_paid: 'Kabuuang Binayaran (kasama ang 18% VAT):',
+    conf_itemized_heading: 'Detalye ng mga Biniling Produkto',
+    col_product: 'Produkto',
+    col_variant: 'Variant',
+    col_qty: 'Dami',
+    col_unit_price: 'Presyo',
+    col_line_total: 'Kabuuan',
+    view_order_history: 'Tingnan ang Kasaysayan ng Order',
+    continue_shopping: 'Magpatuloy sa Pamimili sa DINU MARKET →'
+  },
+  th: {
+    page_title: 'ชำระเงิน — DINU MARKET',
+    back_to_storefront: '← กลับไปหน้าร้าน',
+    step1_chip: '1. ผู้เยี่ยมชมหรือบัญชี',
+    step2_chip: '2. ที่อยู่ในอิสราเอล',
+    step3_chip: '3. วิธีจัดส่ง',
+    step4_chip: '4. คำนวณค่าจัดส่ง',
+    step5_chip: '5. สรุปคำสั่งซื้อ',
+    step6_chip: '6. วิธีชำระเงิน',
+    step7_chip: '7. ดำเนินการชำระเงิน',
+    step8_chip: '8. ยืนยันคำสั่งซื้อ',
+    step9_chip: '9. อีเมลและใบกำกับภาษี',
+    step1_heading: 'ขั้นตอนที่ 1: โหมดการชำระเงิน (ผู้เยี่ยมชมหรือบัญชีลูกค้า)',
+    signed_in_as: 'เข้าสู่ระบบในชื่อ',
+    signed_in_note: 'คำสั่งซื้อของคุณจะถูกบันทึกในประวัติคำสั่งซื้อของคุณ',
+    switch_guest: 'สลับบัญชี / โหมดผู้เยี่ยมชม',
+    guest_enabled: 'รองรับการสั่งซื้อแบบผู้เยี่ยมชม',
+    guest_note: 'คุณสามารถสั่งซื้อแบบผู้เยี่ยมชมด้านล่าง หรือเข้าสู่ระบบเพื่อใช้ที่อยู่ที่บันทึกไว้',
+    sign_in: 'เข้าสู่ระบบ',
+    register: 'สมัครสมาชิก',
+    demo_customer: 'ลูกค้าทดลอง',
+    step2_heading: 'ขั้นตอนที่ 2: ข้อมูลติดต่อและที่อยู่จัดส่ง',
+    scope_label: 'พื้นที่จัดส่ง:',
+    scope_text: 'DINU MARKET จัดส่งเฉพาะภายในประเทศอิสราเอลเท่านั้น',
+    saved_addr_label: 'ที่อยู่ที่บันทึกไว้ (คลิกเพื่อกรอกอัตโนมัติ):',
+    first_name: 'ชื่อจริง *',
+    last_name: 'นามสกุล *',
+    email_label: 'อีเมล (สำหรับใบกำกับภาษีและการติดตาม) *',
+    phone_label: 'เบอร์มือถือในอิสราเอล (05X-XXXXXXX) *',
+    zone_label: 'โซนจัดส่งในอิสราเอล *',
+    street_label: 'ถนน *',
+    building_label: 'เลขที่อาคาร *',
+    apt_label: 'ห้อง / ชั้น',
+    city_label: 'เมืองในอิสราเอล *',
+    postcode_label: 'รหัสไปรษณีย์อิสราเอล (7 หลัก) *',
+    notes_label: 'คำแนะนำการจัดส่ง / รหัสประตู',
+    step34_heading: 'ขั้นตอนที่ 3 และ 4: วิธีจัดส่งและค่าจัดส่ง',
+    selected_zone: 'โซนที่เลือก:',
+    est_timeframe: 'ระยะเวลาจัดส่งโดยประมาณ:',
+    standard_title: 'จัดส่งมาตรฐานในอิสราเอล (HFD / Cheetah Courier)',
+    standard_sub: 'จัดส่งถึงหน้าบ้าน',
+    express_title: 'จัดส่งด่วนในอิสราเอล (วันเดียวกัน / วันทำการถัดไป)',
+    express_sub: 'จัดส่งด่วนพร้อมการปกป้องความร้อน',
+    locker_title: 'รับสินค้าเอง / จุดรับพัสดุ 24/7',
+    locker_sub: 'รับสินค้าได้สะดวกด้วยรหัส SMS',
+    free_label: 'ฟรี (₪0.00)',
+    step67_heading: 'ขั้นตอนที่ 6 และ 7: ช่องทางชำระเงินปลอดภัย (₪ ILS)',
+    test_banner_title: 'โหมดทดสอบทำงานอยู่ (Sandbox Payment):',
+    test_banner_body: 'ระบบกรอกข้อมูลการชำระเงินทดสอบให้อัตโนมัติ ไม่มีการตัดเงินจริง และอีเมลแจ้งเตือนจะส่งไปที่',
+    pci_note: 'ระบบชำระเงินมาตรฐาน PCI-DSS Level 1 ไม่มีการจัดเก็บหมายเลขบัตรและรหัส CVV บนเซิร์ฟเวอร์',
+    pm_card: 'บัตรเครดิต / เดบิต (Visa/MC/Amex/Isracard)',
+    pm_bit: 'Bit (อิสราเอล)',
+    cardholder_label: 'ชื่อผู้ถือบัตร',
+    cardholder_ph: 'ชื่อเต็มบนบัตร',
+    card_last4_label: 'เลข 4 หลักสุดท้ายของบัตร',
+    card_expiry_label: 'วันหมดอายุ (MM/YY)',
+    card_cvv_label: 'รหัสความปลอดภัย (CVV — ไม่บันทึก)',
+    installments_label: 'ผ่อนชำระ (ปลอดดอกเบี้ย)',
+    inst_1: 'ชำระครั้งเดียว',
+    inst_2: 'ผ่อนชำระ 2 งวด 0%',
+    inst_3: 'ผ่อนชำระ 3 งวด 0%',
+    ready_alt_pay: 'พร้อมชำระเงินในสกุล ₪ ILS ผ่าน',
+    processing_order: 'กำลังดำเนินการสั่งซื้อ...',
+    confirm_test_pay: 'ยืนยันการชำระเงินทดสอบ',
+    authorize_pay: 'ยืนยันการชำระเงิน',
+    place_order_suffix: 'และสั่งซื้อสินค้า',
+    step5_heading: 'ขั้นตอนที่ 5: สรุปคำสั่งซื้อ',
+    qty_label: 'จำนวน:',
+    subtotal_label: 'ยอดรวมสินค้า:',
+    promo_discount: 'ส่วนลดโปรโมชั่น',
+    delivery_label: 'ค่าจัดส่ง',
+    vat_label: 'รวม VAT 18% แล้ว:',
+    total_payable: 'ยอดชำระทั้งหมด:',
+    conf_badge: 'ยืนยันคำสั่งซื้อแล้ว • สถานะ:',
+    conf_thank_you: 'ขอบคุณ! คำสั่งซื้อ',
+    conf_is_confirmed: 'ได้รับการยืนยันแล้ว',
+    conf_tax_invoice: 'ใบกำกับภาษี:',
+    conf_tx_ref: 'หมายเลขอ้างอิง:',
+    print_receipt: 'พิมพ์ใบเสร็จ / ใบกำกับภาษี',
+    conf_delivery_heading: 'การจัดส่งในอิสราเอลและการติดตามพัสดุ',
+    conf_recipient: 'ผู้รับ:',
+    conf_address: 'ที่อยู่:',
+    conf_carrier: 'ผู้ให้บริการจัดส่ง:',
+    conf_tracking: 'หมายเลขติดตามพัสดุ:',
+    conf_email_heading: 'อีเมลยืนยันและใบเสร็จชำระเงิน',
+    conf_sent_to: 'ส่งไปที่:',
+    conf_subject: 'หัวข้อ:',
+    conf_pay_status: 'สถานะการชำระเงิน:',
+    conf_pay_method: 'วิธีชำระเงิน:',
+    conf_total_paid: 'ยอดที่ชำระแล้ว (รวม VAT 18%):',
+    conf_itemized_heading: 'รายการสินค้าที่สั่งซื้อ',
+    col_product: 'สินค้า',
+    col_variant: 'ขนาด/แพ็ค',
+    col_qty: 'จำนวน',
+    col_unit_price: 'ราคาต่อหน่วย',
+    col_line_total: 'รวม',
+    view_order_history: 'ดูประวัติคำสั่งซื้อและติดตามพัสดุ',
+    continue_shopping: 'เลือกซื้อสินค้าต่อที่ DINU MARKET →'
+  },
+  hi: {
+    page_title: 'DINU MARKET चेकआउट',
+    back_to_storefront: '← स्टोर पर वापस जाएं',
+    step1_chip: '1. गेस्ट या खाता',
+    step2_chip: '2. इज़राइल पता',
+    step3_chip: '3. डिलीवरी तरीका',
+    step4_chip: '4. शुल्क गणना',
+    step5_chip: '5. ऑर्डर सारांश',
+    step6_chip: '6. भुगतान तरीका',
+    step7_chip: '7. भुगतान प्रक्रिया',
+    step8_chip: '8. ऑर्डर पुष्टि',
+    step9_chip: '9. ईमेल और रसीद',
+    step1_heading: 'चरण 1: चेकआउट मोड (गेस्ट चेकआउट या ग्राहक खाता)',
+    signed_in_as: 'साइन इन हैं:',
+    signed_in_note: 'आपका ऑर्डर आपके खाता इतिहास में सहेजा जाएगा।',
+    switch_guest: 'खाता बदलें / गेस्ट मोड',
+    guest_enabled: 'गेस्ट चेकआउट उपलब्ध है',
+    guest_note: 'आप नीचे गेस्ट के रूप में ऑर्डर पूरा कर सकते हैं, या सहेजे गए पतों के लिए साइन इन कर सकते हैं।',
+    sign_in: 'साइन इन',
+    register: 'रजिस्टर करें',
+    demo_customer: 'डेमो ग्राहक',
+    step2_heading: 'चरण 2: संपर्क विवरण और डिलीवरी पता',
+    scope_label: 'डिलीवरी क्षेत्र:',
+    scope_text: 'DINU MARKET केवल इज़राइल के भीतर डिलीवरी करता है।',
+    saved_addr_label: 'सहेजे गए पते (ऑटो-फ़िल के लिए क्लिक करें):',
+    first_name: 'पहला नाम *',
+    last_name: 'अंतिम नाम *',
+    email_label: 'ईमेल पता (टैक्स इनवॉइस और ट्रैकिंग के लिए) *',
+    phone_label: 'इज़राइली मोबाइल फ़ोन (05X-XXXXXXX) *',
+    zone_label: 'इज़राइली डिलीवरी क्षेत्र *',
+    street_label: 'सड़क का पता *',
+    building_label: 'भवन संख्या *',
+    apt_label: 'अपार्टमेंट / मंज़िल',
+    city_label: 'इज़राइल में शहर / कस्बा *',
+    postcode_label: 'इज़राइली पोस्टकोड (7 अंक) *',
+    notes_label: 'डिलीवरी निर्देश / एंट्रेंस कोड',
+    step34_heading: 'चरण 3 और 4: डिलीवरी तरीका और शिपिंग गणना',
+    selected_zone: 'चयनित क्षेत्र:',
+    est_timeframe: 'अनुमानित डिलीवरी समय:',
+    standard_title: 'इज़राइल में मानक डिलीवरी (HFD / Cheetah Courier)',
+    standard_sub: 'डोर-टू-डोर डिलीवरी',
+    express_title: 'एक्सप्रेस डिलीवरी (उसी दिन / अगले कार्य दिवस)',
+    express_sub: 'थर्मल सुरक्षा के साथ प्राथमिकता डिस्पैच',
+    locker_title: 'लोकल पिकअप / 24/7 कलेक्शन पॉइंट',
+    locker_sub: 'SMS कोड से अपनी सुविधा अनुसार प्राप्त करें',
+    free_label: 'मुफ़्त (₪0.00)',
+    step67_heading: 'चरण 6 और 7: सुरक्षित भुगतान गेटवे (₪ ILS)',
+    test_banner_title: 'टेस्ट मोड सक्रिय (Sandbox भुगतान):',
+    test_banner_body: 'नीचे डिफ़ॉल्ट टेस्ट भुगतान विवरण स्वतः भरे गए हैं। कोई वास्तविक शुल्क नहीं लगेगा और ऑर्डर ईमेल भेजा जाएगा:',
+    pci_note: 'PCI-DSS Level 1 सुरक्षित भुगतान। कार्ड नंबर और CVV कभी भी सर्वर पर सहेजे नहीं जाते।',
+    pm_card: 'क्रेडिट / डेबिट कार्ड (Visa/MC/Amex/Isracard)',
+    pm_bit: 'Bit (इज़राइल)',
+    cardholder_label: 'कार्डधारक का नाम',
+    cardholder_ph: 'कार्ड पर पूरा नाम',
+    card_last4_label: 'कार्ड के अंतिम 4 अंक',
+    card_expiry_label: 'समाप्ति तिथि (MM/YY)',
+    card_cvv_label: 'सुरक्षा कोड (CVV — सहेजा नहीं जाता)',
+    installments_label: 'किश्तें (ब्याज-मुक्त)',
+    inst_1: '1 नियमित भुगतान',
+    inst_2: '2 ब्याज-मुक्त किश्तें',
+    inst_3: '3 ब्याज-मुक्त किश्तें',
+    ready_alt_pay: '₪ ILS में तुरंत भुगतान करने के लिए तैयार:',
+    processing_order: 'ऑर्डर संसाधित हो रहा है...',
+    confirm_test_pay: 'टेस्ट भुगतान पुष्टि करें',
+    authorize_pay: 'भुगतान अधिकृत करें',
+    place_order_suffix: 'और ऑर्डर दें',
+    step5_heading: 'चरण 5: अंतिम ऑर्डर सारांश',
+    qty_label: 'मात्रा:',
+    subtotal_label: 'बास्केट उप-योग:',
+    promo_discount: 'प्रोमो छूट',
+    delivery_label: 'डिलीवरी',
+    vat_label: 'शामिल 18% इज़राइली VAT:',
+    total_payable: 'कुल देय राशि:',
+    conf_badge: 'ऑर्डर की पुष्टि • स्थिति:',
+    conf_thank_you: 'धन्यवाद! ऑर्डर',
+    conf_is_confirmed: 'की पुष्टि हो गई है',
+    conf_tax_invoice: 'आधिकारिक टैक्स इनवॉइस:',
+    conf_tx_ref: 'लेनदेन संदर्भ:',
+    print_receipt: 'रसीद / इनवॉइस प्रिंट करें',
+    conf_delivery_heading: 'इज़राइल डिलीवरी और लाइव ट्रैकिंग',
+    conf_recipient: 'प्राप्तकर्ता:',
+    conf_address: 'पता:',
+    conf_carrier: 'कूरियर:',
+    conf_tracking: 'ट्रैकिंग नंबर:',
+    conf_email_heading: 'पुष्टि ईमेल और भुगतान रसीद',
+    conf_sent_to: 'भेजा गया:',
+    conf_subject: 'विषय:',
+    conf_pay_status: 'भुगतान स्थिति:',
+    conf_pay_method: 'भुगतान तरीका:',
+    conf_total_paid: 'कुल भुगतान (18% VAT सहित):',
+    conf_itemized_heading: 'ऑर्डर किए गए उत्पादों का विवरण',
+    col_product: 'उत्पाद',
+    col_variant: 'पैक',
+    col_qty: 'मात्रा',
+    col_unit_price: 'इकाई मूल्य',
+    col_line_total: 'कुल',
+    view_order_history: 'ऑर्डर इतिहास और ट्रैकिंग देखें',
+    continue_shopping: 'DINU MARKET पर खरीदारी जारी रखें →'
+  },
+  si: {
+    page_title: 'DINU MARKET ගෙවීම් පිටුව',
+    back_to_storefront: '← වෙළඳසැලට ආපසු යන්න',
+    step1_chip: '1. අමුත්තෙක් හෝ ගිණුම',
+    step2_chip: '2. ඊශ්‍රායල ලිපිනය',
+    step3_chip: '3. බෙදාහැරීමේ ක්‍රමය',
+    step4_chip: '4. ගාස්තු ගණනය',
+    step5_chip: '5. ඇණවුම් සාරාංශය',
+    step6_chip: '6. ගෙවීමේ ක්‍රමය',
+    step7_chip: '7. ගෙවීම සැකසීම',
+    step8_chip: '8. ඇණවුම තහවුරු කිරීම',
+    step9_chip: '9. ඊමේල් සහ රිසිට්පත',
+    step1_heading: 'පියවර 1: ගෙවීම් ක්‍රමය (අමුත්තෙක් හෝ පාරිභෝගික ගිණුම)',
+    signed_in_as: 'පිවිස සිටින්නේ',
+    signed_in_note: 'ඔබගේ ඇණවුම ඔබගේ ගිණුම් ඉතිහාසයේ සුරැකෙනු ඇත.',
+    switch_guest: 'මාරු වන්න / අමුත්තෙක් ලෙස',
+    guest_enabled: 'අමුත්තෙක් ලෙස ඇණවුම් කළ හැක',
+    guest_note: 'ඔබට පහතින් අමුත්තෙක් ලෙස මිලදී ගැනීම සම්පූර්ණ කළ හැක, නැතහොත් ගිණුමට පිවිසිය හැක.',
+    sign_in: 'පිවිසෙන්න',
+    register: 'ලියාපදිංචි වන්න',
+    demo_customer: 'ආදර්ශ පාරිභෝගික',
+    step2_heading: 'පියවර 2: සම්බන්ධතා විස්තර සහ බෙදාහැරීමේ ලිපිනය',
+    scope_label: 'බෙදාහැරීමේ කලාපය:',
+    scope_text: 'DINU MARKET ඊශ්‍රායලය තුළ පමණක් බෙදාහැරීම් සිදු කරයි.',
+    saved_addr_label: 'සුරකින ලද ලිපින (ස්වයංක්‍රීයව පිරවීමට ක්ලික් කරන්න):',
+    first_name: 'මුල් නම *',
+    last_name: 'අවසන් නම *',
+    email_label: 'විද්‍යුත් තැපෑල (රිසිට්පත සහ ලුහුබැඳීම සඳහා) *',
+    phone_label: 'ඊශ්‍රායල ජංගම දුරකථන අංකය (05X-XXXXXXX) *',
+    zone_label: 'ඊශ්‍රායල බෙදාහැරීමේ කලාපය *',
+    street_label: 'වීදි ලිපිනය *',
+    building_label: 'ගොඩනැගිලි අංකය *',
+    apt_label: 'නිවස / මහල',
+    city_label: 'ඊශ්‍රායලයේ නගරය *',
+    postcode_label: 'තැපැල් කේතය (අංක 7) *',
+    notes_label: 'බෙදාහැරීමේ උපදෙස් / ප්‍රවේශ කේතය',
+    step34_heading: 'පියවර 3 සහ 4: බෙදාහැරීමේ ක්‍රමය සහ ගාස්තු',
+    selected_zone: 'තෝරාගත් කලාපය:',
+    est_timeframe: 'ඇස්තමේන්තුගත කාලය:',
+    standard_title: 'සාමාන්‍ය බෙදාහැරීම (HFD / Cheetah Courier)',
+    standard_sub: 'නිවසටම බෙදාහැරීම',
+    express_title: 'ශීඝ්‍රගාමී බෙදාහැරීම (එදිනම / ඊළඟ වැඩ කරන දිනය)',
+    express_sub: 'ප්‍රමුඛතා බෙදාහැරීම',
+    locker_title: 'දේශීය ලබාගැනීම / 24/7 ලොකර්',
+    locker_sub: 'SMS කේතය මගින් පහසුවෙන් ලබාගන්න',
+    free_label: 'නොමිලේ (₪0.00)',
+    step67_heading: 'පියවර 6 සහ 7: ආරක්ෂිත ගෙවීම් ද්වාරය (₪ ILS)',
+    test_banner_title: 'පරීක්ෂණ මාදිලිය සක්‍රීයයි (Sandbox):',
+    test_banner_body: 'පරීක්ෂණ ගෙවීම් විස්තර ස්වයංක්‍රීයව පුරවා ඇත. සැබෑ මුදල් අය නොකෙරෙන අතර ඇණවුම් ඊමේල් යවනු ලබන්නේ:',
+    pci_note: 'PCI-DSS Level 1 ආරක්ෂිත ගෙවීම. කාඩ්පත් අංක සහ CVV කිසිවිටෙක සුරකිනු නොලැබේ.',
+    pm_card: 'ක්‍රෙඩිට් / ඩෙබිට් කාඩ් (Visa/MC/Amex/Isracard)',
+    pm_bit: 'Bit (ඊශ්‍රායලය)',
+    cardholder_label: 'කාඩ්පත් හිමියාගේ නම',
+    cardholder_ph: 'කාඩ්පතේ සම්පූර්ණ නම',
+    card_last4_label: 'කාඩ්පතේ අවසන් ඉලක්කම් 4',
+    card_expiry_label: 'කල් ඉකුත් වන දිනය (MM/YY)',
+    card_cvv_label: 'ආරක්ෂක කේතය (CVV — සුරකිනු නොලැබේ)',
+    installments_label: 'වාරික ගෙවීම් (පොලී රහිත)',
+    inst_1: 'සාමාන්‍ය ගෙවීම 1',
+    inst_2: 'පොලී රහිත වාරික 2',
+    inst_3: 'පොලී රහිත වාරික 3',
+    ready_alt_pay: '₪ ILS වලින් ක්ෂණික ගෙවීමට සූදානම්:',
+    processing_order: 'ඇණවුම සකසමින්...',
+    confirm_test_pay: 'පරීක්ෂණ ගෙවීම තහවුරු කරන්න',
+    authorize_pay: 'ගෙවීම අනුමත කරන්න',
+    place_order_suffix: 'සහ ඇණවුම තබන්න',
+    step5_heading: 'පියවර 5: අවසන් ඇණවුම් සාරාංශය',
+    qty_label: 'ප්‍රමාණය:',
+    subtotal_label: 'උප එකතුව:',
+    promo_discount: 'වට්ටම',
+    delivery_label: 'බෙදාහැරීම',
+    vat_label: '18% VAT ඇතුළත්:',
+    total_payable: 'ගෙවිය යුතු මුළු මුදල:',
+    conf_badge: 'ඇණවුම තහවුරුයි • තත්ත්වය:',
+    conf_thank_you: 'ස්තුතියි! ඇණවුම',
+    conf_is_confirmed: 'තහවුරු කරන ලදී',
+    conf_tax_invoice: 'නිල බදු ඉන්වොයිසිය:',
+    conf_tx_ref: 'ගනුදෙනු අංකය:',
+    print_receipt: 'රිසිට්පත මුද්‍රණය කරන්න',
+    conf_delivery_heading: 'ඊශ්‍රායල බෙදාහැරීම සහ සජීවී ලුහුබැඳීම',
+    conf_recipient: 'ලබන්නා:',
+    conf_address: 'ලිපිනය:',
+    conf_carrier: 'බෙදාහරින්නා:',
+    conf_tracking: 'ලුහුබැඳීමේ අංකය:',
+    conf_email_heading: 'තහවුරු කිරීමේ ඊමේල් සහ රිසිට්පත',
+    conf_sent_to: 'යවන ලද්දේ:',
+    conf_subject: 'මාතෘකාව:',
+    conf_pay_status: 'ගෙවීම් තත්ත්වය:',
+    conf_pay_method: 'ගෙවීමේ ක්‍රමය:',
+    conf_total_paid: 'මුළු ගෙවූ මුදල (18% VAT ඇතුළත්):',
+    conf_itemized_heading: 'ඇණවුම් කළ භාණ්ඩ විස්තර',
+    col_product: 'භාණ්ඩය',
+    col_variant: 'ඇසුරුම',
+    col_qty: 'ප්‍රමාණය',
+    col_unit_price: 'ඒකක මිල',
+    col_line_total: 'එකතුව',
+    view_order_history: 'ඇණවුම් ඉතිහාසය බලන්න',
+    continue_shopping: 'DINU MARKET හි සාප්පු සවාරිය දිගටම කරගෙන යන්න →'
+  }
+};
+
+function tc(key) {
+  const lang = normalizeLanguageCode(state.lang);
+  const dict = CHECKOUT_I18N[lang] || CHECKOUT_I18N.en;
+  return dict[key] || CHECKOUT_I18N.en[key] || key;
+}
+
 function getCategoryLabel(cat) {
   const dict = I18N_DICTIONARY[state.lang] || I18N_DICTIONARY.en;
   return (dict.categories && dict.categories[cat.slug]) || cat.name;
@@ -4046,16 +4952,17 @@ const app = {
       } catch {}
     }
 
+    const isHe = state.lang === 'he';
     const steps = [
-      '1. Guest or Account',
-      '2. Israeli Address',
-      '3. Delivery Method',
-      '4. Cost Calculation',
-      '5. Order Summary',
-      '6. Payment Method',
-      '7. Payment Processing',
-      '8. Order Confirmation',
-      '9. Email & Tax Invoice'
+      tc('step1_chip'),
+      tc('step2_chip'),
+      tc('step3_chip'),
+      tc('step4_chip'),
+      tc('step5_chip'),
+      tc('step6_chip'),
+      tc('step7_chip'),
+      tc('step8_chip'),
+      tc('step9_chip')
     ];
 
     if (state.checkout.last_confirmed_order) {
@@ -4070,44 +4977,44 @@ const app = {
             <div>
               ${
                 ord.is_test_order
-                  ? `<span style="display:inline-block;background:#FEF3C7;border:1px solid #D97706;color:#92400E;font-size:0.78rem;font-weight:800;padding:3px 10px;border-radius:999px;margin-right:6px;">TEST ORDER (SANDBOX)</span>`
+                  ? `<span style="display:inline-block;background:#FEF3C7;border:1px solid #D97706;color:#92400E;font-size:0.78rem;font-weight:800;padding:3px 10px;border-radius:999px;margin-inline-end:6px;">TEST ORDER (SANDBOX)</span>`
                   : ''
               }
-              <span class="badge-authentic" style="font-size:0.8rem;">ORDER CONFIRMED • STATUS: ${escapeHtml(ord.status || 'Payment Received')}</span>
-              <h2 style="margin:6px 0 2px;">Thank You! ${ord.is_test_order ? 'Test ' : ''}Order ${escapeHtml(ord.order_number)} is Confirmed</h2>
+              <span class="badge-authentic" style="font-size:0.8rem;">${escapeHtml(tc('conf_badge'))} ${escapeHtml(this.formatOrderStatusLabel(ord.status || 'confirmed'))}</span>
+              <h2 style="margin:6px 0 2px;">${escapeHtml(tc('conf_thank_you'))} <span dir="ltr">${escapeHtml(ord.order_number)}</span> ${escapeHtml(tc('conf_is_confirmed'))}</h2>
               <div style="font-size:0.88rem;color:var(--text-secondary);">
-                Official Israeli Tax Invoice (חשבונית מס קבלה): <strong>${escapeHtml(ord.tax_invoice_number)}</strong> • Transaction Ref: <strong>${escapeHtml(ord.transaction_ref)}</strong>
+                ${escapeHtml(tc('conf_tax_invoice'))} <strong dir="ltr">${escapeHtml(ord.tax_invoice_number)}</strong> • ${escapeHtml(tc('conf_tx_ref'))} <strong dir="ltr">${escapeHtml(ord.transaction_ref)}</strong>
               </div>
             </div>
-            <button type="button" class="btn-outline" onclick="window.print()">Print Tax Invoice / Receipt</button>
+            <button type="button" class="btn-outline" onclick="window.print()">${escapeHtml(tc('print_receipt'))}</button>
           </div>
 
           <div class="form-grid-2" style="margin-bottom:18px;">
             <div style="background:var(--surface);padding:14px;border-radius:8px;">
-              <h4>Domestic Israeli Delivery &amp; Live Tracking</h4>
+              <h4>${escapeHtml(tc('conf_delivery_heading'))}</h4>
               <div style="font-size:0.86rem;">
-                <strong>Recipient:</strong> ${escapeHtml(ord.shipping_address.recipient_name)} (${escapeHtml(ord.shipping_address.phone)})<br/>
-                <strong>Address:</strong> ${escapeHtml(ord.shipping_address.street_address)} ${escapeHtml(ord.shipping_address.building_number || '')}, ${escapeHtml(ord.shipping_address.apartment_floor || '')}, ${escapeHtml(ord.shipping_address.city)} ${escapeHtml(ord.shipping_address.postal_code || '')}, Israel (${escapeHtml(ord.zone_code)})<br/>
-                <strong>Carrier:</strong> ${escapeHtml(ord.carrier_name)}<br/>
-                <strong>Tracking Number:</strong> <span style="color:var(--brand-forest);font-weight:800;">${escapeHtml(ord.tracking_number)}</span>
+                <strong>${escapeHtml(tc('conf_recipient'))}</strong> ${escapeHtml(ord.shipping_address.recipient_name)} (<span dir="ltr">${escapeHtml(ord.shipping_address.phone)}</span>)<br/>
+                <strong>${escapeHtml(tc('conf_address'))}</strong> ${escapeHtml(ord.shipping_address.street_address)} ${escapeHtml(ord.shipping_address.building_number || '')}, ${escapeHtml(ord.shipping_address.apartment_floor || '')}, ${escapeHtml(ord.shipping_address.city)} <span dir="ltr">${escapeHtml(ord.shipping_address.postal_code || '')}</span>, Israel (${escapeHtml(ord.zone_code || '')})<br/>
+                <strong>${escapeHtml(tc('conf_carrier'))}</strong> ${escapeHtml(ord.carrier_name)}<br/>
+                <strong>${escapeHtml(tc('conf_tracking'))}</strong> <span dir="ltr" style="color:var(--brand-forest);font-weight:800;">${escapeHtml(ord.tracking_number)}</span>
               </div>
             </div>
             <div style="background:var(--surface);padding:14px;border-radius:8px;">
-              <h4>Confirmation Email &amp; Payment Receipt</h4>
+              <h4>${escapeHtml(tc('conf_email_heading'))}</h4>
               <div style="font-size:0.86rem;">
-                <strong>Sent To:</strong> ${escapeHtml(ord.email_sent_to || ord.customer_email)}${ord.is_test_order ? ' <span style="color:#B45309;font-weight:700;">(Test Mode Override)</span>' : ''}<br/>
-                ${ord.email_subject ? `<strong>Subject:</strong> ${escapeHtml(ord.email_subject)}<br/>` : ''}
-                <strong>Payment Status:</strong> ${escapeHtml(ord.payment_status || 'captured')}<br/>
-                <strong>Payment Method:</strong> ${escapeHtml(ord.payment_method.toUpperCase())} ${ord.card_last4 ? '(•••• ' + escapeHtml(ord.card_last4) + ')' : ''}<br/>
-                <strong>Total Paid (incl. 18% VAT):</strong> <span style="font-size:1.1rem;font-weight:800;color:var(--brand-forest);">₪${Number(ord.total_ils).toFixed(2)}</span> (VAT: ₪${Number(ord.vat_included_ils).toFixed(2)})
+                <strong>${escapeHtml(tc('conf_sent_to'))}</strong> <span dir="ltr">${escapeHtml(ord.email_sent_to || ord.customer_email)}</span>${ord.is_test_order ? ' <span style="color:#B45309;font-weight:700;">(Test Mode Override)</span>' : ''}<br/>
+                ${ord.email_subject ? `<strong>${escapeHtml(tc('conf_subject'))}</strong> <span dir="ltr">${escapeHtml(ord.email_subject)}</span><br/>` : ''}
+                <strong>${escapeHtml(tc('conf_pay_status'))}</strong> ${escapeHtml(this.formatOrderStatusLabel(ord.payment_status || 'unpaid'))}<br/>
+                <strong>${escapeHtml(tc('conf_pay_method'))}</strong> <span dir="ltr">${escapeHtml(String(ord.payment_method || '').toUpperCase())} ${ord.card_last4 ? '(•••• ' + escapeHtml(ord.card_last4) + ')' : ''}</span><br/>
+                <strong>${escapeHtml(tc('conf_total_paid'))}</strong> <span dir="ltr" style="font-size:1.1rem;font-weight:800;color:var(--brand-forest);">₪${Number(ord.total_ils).toFixed(2)}</span> (<span dir="ltr">₪${Number(ord.vat_included_ils).toFixed(2)}</span>)
               </div>
             </div>
           </div>
 
-          <h4>Itemized Order Summary</h4>
+          <h4>${escapeHtml(tc('conf_itemized_heading'))}</h4>
           <table class="data-table" style="margin-bottom:20px;">
             <thead>
-              <tr><th>Product</th><th>Pack Variant</th><th>Qty</th><th>Unit Price</th><th>Line Total</th></tr>
+              <tr><th>${escapeHtml(tc('col_product'))}</th><th>${escapeHtml(tc('col_variant'))}</th><th>${escapeHtml(tc('col_qty'))}</th><th>${escapeHtml(tc('col_unit_price'))}</th><th>${escapeHtml(tc('col_line_total'))}</th></tr>
             </thead>
             <tbody>
               ${(ord.items || [])
@@ -4117,8 +5024,8 @@ const app = {
                     <td><strong>${escapeHtml(it.title)}</strong></td>
                     <td>${escapeHtml(it.variant_label)}</td>
                     <td>${it.quantity}</td>
-                    <td>₪${Number(it.unit_price_ils).toFixed(2)}</td>
-                    <td><strong>₪${Number(it.line_total_ils).toFixed(2)}</strong></td>
+                    <td dir="ltr">₪${Number(it.unit_price_ils).toFixed(2)}</td>
+                    <td dir="ltr"><strong>₪${Number(it.line_total_ils).toFixed(2)}</strong></td>
                   </tr>
                 `
                 )
@@ -4130,12 +5037,12 @@ const app = {
             ${
               state.user
                 ? `<button type="button" class="btn-outline" onclick="state.checkout.last_confirmed_order=null; app.switchView('account');">
-                     View Order History &amp; Tracking
+                     ${escapeHtml(tc('view_order_history'))}
                    </button>`
                 : ''
             }
             <button type="button" class="btn-primary" onclick="state.checkout.last_confirmed_order=null; app.switchView('storefront');">
-              Continue Shopping at DINU MARKET →
+              ${escapeHtml(tc('continue_shopping'))}
             </button>
           </div>
         </div>
@@ -4144,11 +5051,12 @@ const app = {
     }
 
     const activeZone = state.shippingZones.find((z) => z.zone_code === state.checkout.zone_code) || state.shippingZones[0] || {};
+    const activeZoneLabel = isHe && activeZone.name_he ? activeZone.name_he : activeZone.name_en || '';
 
     container.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <h2 style="margin:0;">DINU MARKET Checkout</h2>
-        <button type="button" class="btn-outline" onclick="app.switchView('storefront')">← Back to Storefront</button>
+        <h2 style="margin:0;">${escapeHtml(tc('page_title'))}</h2>
+        <button type="button" class="btn-outline" onclick="app.switchView('storefront')">${escapeHtml(tc('back_to_storefront'))}</button>
       </div>
 
       <div class="checkout-steps-bar" role="navigation" aria-label="Checkout Steps">
@@ -4164,25 +5072,25 @@ const app = {
         <div>
           <!-- STEP 1: GUEST CHECKOUT OR SIGNED-IN CUSTOMER ACCOUNT -->
           <div class="card-panel" id="checkoutStep1">
-            <h3>Step 1: Checkout Mode (Guest Checkout or Customer Account)</h3>
+            <h3>${escapeHtml(tc('step1_heading'))}</h3>
             ${
               state.user
-                ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F6EE;padding:12px 16px;border-radius:8px;border:1px solid var(--brand-green);">
+                ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F6EE;padding:12px 16px;border-radius:8px;border:1px solid var(--brand-green);gap:12px;flex-wrap:wrap;">
                      <div>
-                       <strong>Signed in as ${escapeHtml(state.user.full_name)}</strong> (${escapeHtml(state.user.email)})
-                       <div style="font-size:0.8rem;color:var(--brand-forest);">Your order will be saved to your account history with saved addresses.</div>
+                       <strong>${escapeHtml(tc('signed_in_as'))} ${escapeHtml(state.user.full_name)}</strong> (<span dir="ltr">${escapeHtml(state.user.email)}</span>)
+                       <div style="font-size:0.8rem;color:var(--brand-forest);">${escapeHtml(tc('signed_in_note'))}</div>
                      </div>
-                     <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.78rem;" onclick="app.logout()">Switch / Guest Mode</button>
+                     <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.78rem;" onclick="app.logout()">${escapeHtml(tc('switch_guest'))}</button>
                    </div>`
                 : `<div style="background:var(--surface);border:1.5px solid var(--brand-gold);padding:14px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
                      <div>
-                       <strong>Guest Checkout Enabled</strong>
-                       <div style="font-size:0.82rem;color:var(--text-secondary);">You can complete your purchase below as a Guest, or sign in to use saved addresses and order history.</div>
+                       <strong>${escapeHtml(tc('guest_enabled'))}</strong>
+                       <div style="font-size:0.82rem;color:var(--text-secondary);">${escapeHtml(tc('guest_note'))}</div>
                      </div>
                      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                       <button type="button" class="btn-primary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.openAuthModal('login')">Sign In</button>
-                       <button type="button" class="btn-outline" style="padding:7px 14px;font-size:0.82rem;" onclick="app.openAuthModal('register')">Register</button>
-                       <button type="button" class="btn-secondary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.quickDemoLogin('customer')">Demo Customer</button>
+                       <button type="button" class="btn-primary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.openAuthModal('login')">${escapeHtml(tc('sign_in'))}</button>
+                       <button type="button" class="btn-outline" style="padding:7px 14px;font-size:0.82rem;" onclick="app.openAuthModal('register')">${escapeHtml(tc('register'))}</button>
+                       <button type="button" class="btn-secondary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.quickDemoLogin('customer')">${escapeHtml(tc('demo_customer'))}</button>
                      </div>
                    </div>`
             }
@@ -4191,15 +5099,15 @@ const app = {
           <form onsubmit="app.submitCheckoutOrder(event)">
             <!-- STEP 2: DELIVERY ADDRESS & CONTACT DETAILS -->
             <div class="card-panel" id="checkoutStep2">
-              <h3>Step 2: Contact Details &amp; Delivery Address</h3>
+              <h3>${escapeHtml(tc('step2_heading'))}</h3>
               <div style="background:#FFF8EB;border:1px solid var(--brand-gold);padding:10px 14px;border-radius:6px;font-size:0.83rem;margin-bottom:14px;">
-                <strong>Delivery Geographic Scope:</strong> DINU MARKET delivers exclusively within <strong>Israel</strong>. International shipping addresses outside Israel are not accepted.
+                <strong>${escapeHtml(tc('scope_label'))}</strong> ${escapeHtml(tc('scope_text'))}
               </div>
 
               ${
                 state.accountData.addresses.length > 0
                   ? `<div style="margin-bottom:14px;">
-                       <label style="font-size:0.82rem;font-weight:700;display:block;margin-bottom:6px;">Saved Account Addresses (Click to auto-fill):</label>
+                       <label style="font-size:0.82rem;font-weight:700;display:block;margin-bottom:6px;">${escapeHtml(tc('saved_addr_label'))}</label>
                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
                          ${state.accountData.addresses
                            .map(
@@ -4217,34 +5125,34 @@ const app = {
 
               <div class="form-grid-2">
                 <div class="form-field">
-                  <label>First Name (שם פרטי) *</label>
+                  <label>${escapeHtml(tc('first_name'))}</label>
                   <input type="text" required value="${escapeHtml(state.checkout.first_name || (state.user?.full_name || '').split(' ')[0] || '')}" oninput="state.checkout.first_name=this.value; state.checkout.recipient_name=(state.checkout.first_name + ' ' + (state.checkout.last_name||'')).trim();" placeholder="Maya" />
                 </div>
                 <div class="form-field">
-                  <label>Last Name (שם משפחה) *</label>
+                  <label>${escapeHtml(tc('last_name'))}</label>
                   <input type="text" required value="${escapeHtml(state.checkout.last_name || (state.user?.full_name || '').split(' ').slice(1).join(' ') || '')}" oninput="state.checkout.last_name=this.value; state.checkout.recipient_name=((state.checkout.first_name||'') + ' ' + state.checkout.last_name).trim();" placeholder="Shapira" />
                 </div>
               </div>
 
               <div class="form-grid-2">
                 <div class="form-field">
-                  <label>Email Address (for Tax Invoice &amp; Tracking) *</label>
-                  <input type="email" required value="${escapeHtml(state.checkout.email || state.user?.email || '')}" oninput="state.checkout.email=this.value" placeholder="maya@example.co.il" />
+                  <label>${escapeHtml(tc('email_label'))}</label>
+                  <input type="email" dir="ltr" required value="${escapeHtml(state.checkout.email || state.user?.email || '')}" oninput="state.checkout.email=this.value" placeholder="maya@example.co.il" />
                 </div>
                 <div class="form-field">
-                  <label>Israeli Mobile Phone (05X-XXXXXXX) *</label>
-                  <input type="tel" required value="${escapeHtml(state.checkout.phone || state.user?.phone || '')}" oninput="state.checkout.phone=this.value" placeholder="052-555-7890" />
+                  <label>${escapeHtml(tc('phone_label'))}</label>
+                  <input type="tel" dir="ltr" required value="${escapeHtml(state.checkout.phone || state.user?.phone || '')}" oninput="state.checkout.phone=this.value" placeholder="052-555-7890" />
                 </div>
               </div>
 
               <div class="form-field">
-                <label>Israeli Delivery Zone *</label>
+                <label>${escapeHtml(tc('zone_label'))}</label>
                 <select onchange="state.checkout.zone_code=this.value; app.renderCheckoutView();">
                   ${state.shippingZones
                     .map(
                       (z) => `
                       <option value="${escapeHtml(z.zone_code)}" ${state.checkout.zone_code === z.zone_code ? 'selected' : ''}>
-                        ${escapeHtml(z.name_en)} (${escapeHtml(z.name_he)})
+                        ${escapeHtml(isHe && z.name_he ? z.name_he : `${z.name_en} (${z.name_he})`)}
                       </option>
                     `
                     )
@@ -4254,52 +5162,52 @@ const app = {
 
               <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;">
                 <div class="form-field">
-                  <label>Street Address (רחוב) *</label>
+                  <label>${escapeHtml(tc('street_label'))}</label>
                   <input type="text" required value="${escapeHtml(state.checkout.street_address)}" oninput="state.checkout.street_address=this.value" placeholder="Dizengoff St" />
                 </div>
                 <div class="form-field">
-                  <label>Building Number (מס׳ בית) *</label>
-                  <input type="text" required value="${escapeHtml(state.checkout.building_number || '124')}" oninput="state.checkout.building_number=this.value" placeholder="124" />
+                  <label>${escapeHtml(tc('building_label'))}</label>
+                  <input type="text" dir="ltr" required value="${escapeHtml(state.checkout.building_number || '124')}" oninput="state.checkout.building_number=this.value" placeholder="124" />
                 </div>
                 <div class="form-field">
-                  <label>Apartment / Floor (דירה/קומה)</label>
+                  <label>${escapeHtml(tc('apt_label'))}</label>
                   <input type="text" value="${escapeHtml(state.checkout.apartment_floor)}" oninput="state.checkout.apartment_floor=this.value" placeholder="Apt 9, Floor 3" />
                 </div>
               </div>
 
               <div class="form-grid-2">
                 <div class="form-field">
-                  <label>City / Town in Israel (עיר / יישוב) *</label>
-                  <input type="text" required value="${escapeHtml(state.checkout.city)}" oninput="state.checkout.city=this.value" placeholder="Tel Aviv, Jerusalem, Haifa, Rishon LeZion..." />
+                  <label>${escapeHtml(tc('city_label'))}</label>
+                  <input type="text" required value="${escapeHtml(state.checkout.city)}" oninput="state.checkout.city=this.value" placeholder="Tel Aviv, Jerusalem, Haifa..." />
                 </div>
                 <div class="form-field">
-                  <label>Israeli Postcode (מיקוד — 7 digits) *</label>
-                  <input type="text" required pattern="\\d{7}" maxlength="7" value="${escapeHtml(state.checkout.postal_code || '6439602')}" oninput="state.checkout.postal_code=this.value" placeholder="6439602" />
+                  <label>${escapeHtml(tc('postcode_label'))}</label>
+                  <input type="text" dir="ltr" required pattern="\\d{7}" maxlength="7" value="${escapeHtml(state.checkout.postal_code || '6439602')}" oninput="state.checkout.postal_code=this.value" placeholder="6439602" />
                 </div>
               </div>
 
               <div class="form-field">
-                <label>Delivery Instructions (הוראות שליח / קוד כניסה)</label>
-                <input type="text" value="${escapeHtml(state.checkout.delivery_notes)}" oninput="state.checkout.delivery_notes=this.value" placeholder="Entrance code 1234#, leave by door and send SMS" />
+                <label>${escapeHtml(tc('notes_label'))}</label>
+                <input type="text" value="${escapeHtml(state.checkout.delivery_notes)}" oninput="state.checkout.delivery_notes=this.value" placeholder="Entrance code 1234#, leave by door..." />
               </div>
             </div>
 
             <!-- STEP 3 & STEP 4: DELIVERY METHOD SELECTION & COST CALCULATION -->
             <div class="card-panel" id="checkoutStep34">
-              <h3>Step 3 &amp; Step 4: Domestic Delivery Method &amp; Shipping Calculation</h3>
+              <h3>${escapeHtml(tc('step34_heading'))}</h3>
               <p style="font-size:0.84rem;color:var(--text-secondary);margin-top:0;">
-                Selected Zone: <strong>${escapeHtml(activeZone.name_en || '')} (${escapeHtml(activeZone.name_he || '')})</strong> • Estimated Delivery Timeframe: ${escapeHtml(activeZone.estimated_days || '1–3 Business Days')}
+                ${escapeHtml(tc('selected_zone'))} <strong>${escapeHtml(activeZoneLabel)}</strong> • ${escapeHtml(tc('est_timeframe'))} ${escapeHtml(activeZone.estimated_days || '1–3 Business Days')}
               </p>
 
               <div style="display:flex;flex-direction:column;gap:10px;">
                 <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'standard' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'standard' ? 'var(--surface)' : '#FFF'};">
                   <div>
                     <input type="radio" name="delivMethod" value="standard" ${state.checkout.delivery_method === 'standard' ? 'checked' : ''} onchange="state.checkout.delivery_method='standard'; app.renderCheckoutView();" />
-                    <strong>Standard Delivery within Israel (HFD / Cheetah Courier)</strong>
-                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-left:22px;">Door-to-door delivery (${escapeHtml(activeZone.estimated_days || '1–3 business days')})</div>
+                    <strong>${escapeHtml(tc('standard_title'))}</strong>
+                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-inline-start:22px;">${escapeHtml(tc('standard_sub'))} (${escapeHtml(activeZone.estimated_days || '1–3 business days')})</div>
                   </div>
-                  <strong style="color:var(--brand-forest);">
-                    ${state.cart.qualifies_for_free_shipping ? 'FREE (₪0.00)' : '₪' + Number(activeZone.standard_rate_ils || 29).toFixed(2)}
+                  <strong dir="ltr" style="color:var(--brand-forest);">
+                    ${state.cart.qualifies_for_free_shipping ? escapeHtml(tc('free_label')) : '₪' + Number(activeZone.standard_rate_ils || 29).toFixed(2)}
                   </strong>
                 </label>
 
@@ -4308,10 +5216,10 @@ const app = {
                     ? `<label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'express' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'express' ? 'var(--surface)' : '#FFF'};">
                          <div>
                            <input type="radio" name="delivMethod" value="express" ${state.checkout.delivery_method === 'express' ? 'checked' : ''} onchange="state.checkout.delivery_method='express'; app.renderCheckoutView();" />
-                           <strong>Express Delivery within Israel (Same / Next Business Day)</strong>
-                           <div style="font-size:0.8rem;color:var(--text-secondary);margin-left:22px;">Priority dispatch with thermal protection</div>
+                           <strong>${escapeHtml(tc('express_title'))}</strong>
+                           <div style="font-size:0.8rem;color:var(--text-secondary);margin-inline-start:22px;">${escapeHtml(tc('express_sub'))}</div>
                          </div>
-                         <strong style="color:var(--brand-forest);">₪${Number(activeZone.express_rate_ils).toFixed(2)}</strong>
+                         <strong dir="ltr" style="color:var(--brand-forest);">₪${Number(activeZone.express_rate_ils).toFixed(2)}</strong>
                        </label>`
                     : ''
                 }
@@ -4319,11 +5227,11 @@ const app = {
                 <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'locker' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'locker' ? 'var(--surface)' : '#FFF'};">
                   <div>
                     <input type="radio" name="delivMethod" value="locker" ${state.checkout.delivery_method === 'locker' ? 'checked' : ''} onchange="state.checkout.delivery_method='locker'; app.renderCheckoutView();" />
-                    <strong>Local Pickup / 24/7 Collection Point (נקודת איסוף)</strong>
-                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-left:22px;">Collect at your convenience via SMS code</div>
+                    <strong>${escapeHtml(tc('locker_title'))}</strong>
+                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-inline-start:22px;">${escapeHtml(tc('locker_sub'))}</div>
                   </div>
-                  <strong style="color:var(--brand-forest);">
-                    ${state.cart.qualifies_for_free_shipping ? 'FREE (₪0.00)' : '₪' + Number(activeZone.locker_rate_ils || 19).toFixed(2)}
+                  <strong dir="ltr" style="color:var(--brand-forest);">
+                    ${state.cart.qualifies_for_free_shipping ? escapeHtml(tc('free_label')) : '₪' + Number(activeZone.locker_rate_ils || 19).toFixed(2)}
                   </strong>
                 </label>
               </div>
@@ -4331,22 +5239,22 @@ const app = {
 
             <!-- STEP 6 & STEP 7: PAYMENT GATEWAY & TOKENIZED PROCESSING (Section 10) -->
             <div class="card-panel" id="checkoutStep67">
-              <h3>Step 6 &amp; Step 7: Secure Payment Gateway (₪ ILS)</h3>
+              <h3>${escapeHtml(tc('step67_heading'))}</h3>
               ${
                 state.testMode?.enabled
                   ? `<div id="checkoutTestModeBanner" style="background:#FEF3C7;border:1.5px solid #D97706;color:#92400E;padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;">
-                       <strong>TEST MODE ACTIVE (Sandbox Payment):</strong> Default test payment details are automatically populated below. No real financial transaction will occur, production stock will not be reduced, and order notification emails will be routed to <strong>${escapeHtml(state.testMode.order_email_override || 'errolbrodie@gmail.com')}</strong>.
+                       <strong>${escapeHtml(tc('test_banner_title'))}</strong> ${escapeHtml(tc('test_banner_body'))} <strong dir="ltr">${escapeHtml(state.testMode.order_email_override || 'errolbrodie@gmail.com')}</strong>.
                      </div>`
                   : ''
               }
               <p style="font-size:0.82rem;color:var(--text-secondary);margin-top:0;">
-                PCI-DSS Level 1 Tokenized Payment Gateway (Tranzila / Cardcom / Meshulam / PayPlus / Stripe / PayPal). Raw card numbers and CVV codes are never stored on DINU MARKET servers.
+                ${escapeHtml(tc('pci_note'))}
               </p>
 
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;">
                 ${[
-                  { id: 'credit_card', label: 'Credit / Debit Card (Visa/MC/Amex/Isracard)' },
-                  { id: 'bit', label: 'Bit (ביט ישראל)' },
+                  { id: 'credit_card', label: tc('pm_card') },
+                  { id: 'bit', label: tc('pm_bit') },
                   { id: 'apple_pay', label: 'Apple Pay' },
                   { id: 'google_pay', label: 'Google Pay' },
                   { id: 'paypal', label: 'PayPal Express' }
@@ -4359,7 +5267,7 @@ const app = {
                       style="padding:10px;font-size:0.82rem;"
                       onclick="state.checkout.payment_method='${pm.id}'; app.renderCheckoutView();"
                     >
-                      ${pm.label}
+                      ${escapeHtml(pm.label)}
                     </button>
                   `
                   )
@@ -4371,33 +5279,33 @@ const app = {
                   ? `<div style="background:var(--surface);padding:14px;border-radius:8px;border:1px solid var(--border);">
                        <div class="form-grid-2">
                          <div class="form-field">
-                           <label for="chkCardholderName">Cardholder Name</label>
-                           <input type="text" id="chkCardholderName" value="${escapeHtml(state.checkout.cardholder_name)}" oninput="state.checkout.cardholder_name=this.value" placeholder="Full Name on Card" />
+                           <label for="chkCardholderName">${escapeHtml(tc('cardholder_label'))}</label>
+                           <input type="text" id="chkCardholderName" value="${escapeHtml(state.checkout.cardholder_name)}" oninput="state.checkout.cardholder_name=this.value" placeholder="${escapeHtml(tc('cardholder_ph'))}" />
                          </div>
                          <div class="form-field">
-                           <label for="chkCardLast4">Tokenized Card Preview (Last 4 Digits${state.testMode?.enabled ? ' — Sandbox Default 4242, enter 0000 to test Decline' : ''})</label>
-                           <input type="text" id="chkCardLast4" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_last4)}" oninput="state.checkout.card_last4=this.value" placeholder="${state.testMode?.enabled ? '4242' : 'Last 4 digits'}" />
+                           <label for="chkCardLast4">${escapeHtml(tc('card_last4_label'))}</label>
+                           <input type="text" id="chkCardLast4" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_last4)}" oninput="state.checkout.card_last4=this.value" placeholder="${state.testMode?.enabled ? '4242' : '4242'}" />
                          </div>
                          <div class="form-field">
-                           <label for="chkCardExpiry">Expiry Date (MM/YY)</label>
+                           <label for="chkCardExpiry">${escapeHtml(tc('card_expiry_label'))}</label>
                            <input type="text" id="chkCardExpiry" maxlength="5" dir="ltr" value="${escapeHtml(state.checkout.card_expiry)}" oninput="state.checkout.card_expiry=this.value" placeholder="MM/YY" />
                          </div>
                          <div class="form-field">
-                           <label for="chkCardCvv">Security Code (CVV — never stored)</label>
+                           <label for="chkCardCvv">${escapeHtml(tc('card_cvv_label'))}</label>
                            <input type="text" id="chkCardCvv" maxlength="4" dir="ltr" value="${escapeHtml(state.checkout.card_cvv)}" oninput="state.checkout.card_cvv=this.value" placeholder="CVV" />
                          </div>
                          <div class="form-field">
-                           <label>Installments (תשלומים ללא ריבית)</label>
+                           <label>${escapeHtml(tc('installments_label'))}</label>
                            <select onchange="state.checkout.installments=this.value">
-                             <option value="1" ${Number(state.checkout.installments || 1) === 1 ? 'selected' : ''}>1 Regular Payment (תשלום 1)</option>
-                             <option value="2" ${Number(state.checkout.installments) === 2 ? 'selected' : ''}>2 Interest-Free Payments (2 תשלומים)</option>
-                             <option value="3" ${Number(state.checkout.installments) === 3 ? 'selected' : ''}>3 Interest-Free Payments (3 תשלומים)</option>
+                             <option value="1" ${Number(state.checkout.installments || 1) === 1 ? 'selected' : ''}>${escapeHtml(tc('inst_1'))}</option>
+                             <option value="2" ${Number(state.checkout.installments) === 2 ? 'selected' : ''}>${escapeHtml(tc('inst_2'))}</option>
+                             <option value="3" ${Number(state.checkout.installments) === 3 ? 'selected' : ''}>${escapeHtml(tc('inst_3'))}</option>
                            </select>
                          </div>
                        </div>
                      </div>`
                   : `<div style="background:#E8F6EE;padding:12px;border-radius:8px;font-size:0.86rem;color:var(--brand-forest);">
-                       Ready to authorize instant ${state.testMode?.enabled ? 'sandbox test ' : ''}tokenized payment in ₪ ILS via <strong>${escapeHtml(state.checkout.payment_method.toUpperCase())}</strong>.
+                       ${escapeHtml(tc('ready_alt_pay'))} <strong dir="ltr">${escapeHtml(state.checkout.payment_method.toUpperCase())}</strong>.
                      </div>`
               }
 
@@ -4410,8 +5318,8 @@ const app = {
               >
                 ${
                   state.checkout.submitting
-                    ? 'Processing Order...'
-                    : `${state.testMode?.enabled ? 'Confirm Test Payment' : 'Authorize Payment'} (₪${Number(state.cart.total_ils).toFixed(2)}) &amp; Place Order`
+                    ? escapeHtml(tc('processing_order'))
+                    : `${escapeHtml(state.testMode?.enabled ? tc('confirm_test_pay') : tc('authorize_pay'))} (₪${Number(state.cart.total_ils).toFixed(2)}) ${escapeHtml(tc('place_order_suffix'))}`
                 }
               </button>
             </div>
@@ -4421,7 +5329,7 @@ const app = {
         <!-- Right Column: STEP 5 ORDER SUMMARY -->
         <aside>
           <div class="card-panel" id="checkoutStep5" style="position:sticky;top:96px;">
-            <h3>Step 5: Final Order Summary</h3>
+            <h3>${escapeHtml(tc('step5_heading'))}</h3>
             <div style="max-height:320px;overflow-y:auto;margin-bottom:14px;">
               ${(state.cart.items || [])
                 .map(
@@ -4431,10 +5339,10 @@ const app = {
                       <img src="${escapeHtml(it.primary_image_url)}" alt="" style="width:42px;height:42px;border-radius:6px;object-fit:cover;" />
                       <div>
                         <div style="font-weight:700;">${escapeHtml(it.title)}</div>
-                        <div style="font-size:0.75rem;color:var(--text-secondary);">Qty: ${it.quantity} × ₪${Number(it.unit_price_ils).toFixed(2)}</div>
+                        <div style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml(tc('qty_label'))} ${it.quantity} × <span dir="ltr">₪${Number(it.unit_price_ils).toFixed(2)}</span></div>
                       </div>
                     </div>
-                    <strong>₪${Number(it.line_total_ils).toFixed(2)}</strong>
+                    <strong dir="ltr">₪${Number(it.line_total_ils).toFixed(2)}</strong>
                   </div>
                 `
                 )
@@ -4443,28 +5351,28 @@ const app = {
 
             <div style="font-size:0.9rem;display:flex;flex-direction:column;gap:6px;">
               <div style="display:flex;justify-content:space-between;">
-                <span>Basket Subtotal:</span>
-                <strong>₪${Number(state.cart.subtotal_ils).toFixed(2)}</strong>
+                <span>${escapeHtml(tc('subtotal_label'))}</span>
+                <strong dir="ltr">₪${Number(state.cart.subtotal_ils).toFixed(2)}</strong>
               </div>
               ${
                 state.cart.discount_amount_ils > 0
                   ? `<div style="display:flex;justify-content:space-between;color:var(--brand-red);">
-                       <span>Promo Discount (${escapeHtml(state.cart.discount_code)}):</span>
-                       <strong>−₪${Number(state.cart.discount_amount_ils).toFixed(2)}</strong>
+                       <span>${escapeHtml(tc('promo_discount'))} (${escapeHtml(state.cart.discount_code)}):</span>
+                       <strong dir="ltr">−₪${Number(state.cart.discount_amount_ils).toFixed(2)}</strong>
                      </div>`
                   : ''
               }
               <div style="display:flex;justify-content:space-between;">
-                <span>Delivery (${escapeHtml(state.checkout.delivery_method.toUpperCase())}):</span>
-                <strong>${state.cart.shipping_cost_ils === 0 ? 'FREE (₪0.00)' : '₪' + Number(state.cart.shipping_cost_ils).toFixed(2)}</strong>
+                <span>${escapeHtml(tc('delivery_label'))} (${escapeHtml(state.checkout.delivery_method.toUpperCase())}):</span>
+                <strong dir="ltr">${state.cart.shipping_cost_ils === 0 ? escapeHtml(tc('free_label')) : '₪' + Number(state.cart.shipping_cost_ils).toFixed(2)}</strong>
               </div>
               <div style="display:flex;justify-content:space-between;font-size:0.8rem;color:var(--text-secondary);">
-                <span>Included 18% Israeli VAT (מע״מ):</span>
-                <span>₪${Number(state.cart.vat_included_ils || 0).toFixed(2)}</span>
+                <span>${escapeHtml(tc('vat_label'))}</span>
+                <span dir="ltr">₪${Number(state.cart.vat_included_ils || 0).toFixed(2)}</span>
               </div>
               <div style="display:flex;justify-content:space-between;font-size:1.25rem;color:var(--brand-forest);border-top:2px solid var(--brand-gold);padding-top:10px;margin-top:6px;">
-                <strong>Total Payable:</strong>
-                <strong style="font-family:var(--font-heading);">₪${Number(state.cart.total_ils).toFixed(2)}</strong>
+                <strong>${escapeHtml(tc('total_payable'))}</strong>
+                <strong dir="ltr" style="font-family:var(--font-heading);">₪${Number(state.cart.total_ils).toFixed(2)}</strong>
               </div>
             </div>
           </div>
@@ -4543,95 +5451,13 @@ const app = {
         .filter(Boolean)
         .join(', ');
 
-      // Direct Supabase checkout for Supabase Auth logged-in customers (public.orders + public.order_items)
-      if (this.isSupabaseAuthed()) {
-        if (!fullName || !emailVal || !phoneVal || !deliveryAddrLine) {
-          throw new Error('Please complete your name, email, mobile phone, and delivery address.');
-        }
-        const activeItems = state.cart?.items || [];
-        if (activeItems.length === 0) {
-          throw new Error('Your shopping basket is empty.');
-        }
-        const paymentMethodDb =
-          state.checkout.payment_method === 'credit_card' ? 'card' : state.checkout.payment_method || 'card';
-
-        const { data: createdOrderRow, error: ordErr } = await state.sbClient
-          .from('orders')
-          .insert({
-            customer_id: state.user.id,
-            customer_name: fullName,
-            customer_email: emailVal,
-            customer_phone: phoneVal,
-            delivery_address: deliveryAddrLine,
-            city: String(state.checkout.city || '').trim() || null,
-            delivery_notes: String(state.checkout.delivery_notes || '').trim() || null,
-            payment_method: paymentMethodDb,
-            subtotal: Number(Number(state.cart.subtotal_ils || 0).toFixed(2)),
-            delivery_fee: Number(Number(state.cart.shipping_cost_ils || 0).toFixed(2)),
-            total_amount: Number(Number(state.cart.total_ils || 0).toFixed(2)),
-            status: 'pending',
-            payment_status: 'unpaid'
-          })
-          .select('*')
-          .single();
-
-        if (ordErr || !createdOrderRow) {
-          throw new Error(ordErr?.message || 'Could not create order in Supabase.');
-        }
-
-        const itemInserts = activeItems.map((it) => ({
-          order_id: createdOrderRow.id,
-          product_id: Number(it.product_id),
-          barcode: String(it.barcode || '').trim() || null,
-          product_name: String(it.title || it.product_name || 'Product').trim(),
-          quantity: Math.max(1, parseInt(it.quantity || 1, 10)),
-          unit_price: Number(Number(it.unit_price_ils || 0).toFixed(2))
-        }));
-
-        const { error: itemsErr } = await state.sbClient.from('order_items').insert(itemInserts);
-        if (itemsErr) {
-          throw new Error(`Order ${createdOrderRow.order_number} saved, but order items failed: ${itemsErr.message}`);
-        }
-
-        // Clear public.cart_items & localStorage guest cart
-        await state.sbClient.from('cart_items').delete().eq('customer_id', state.user.id);
-        this.clearGuestCartStorage();
-
-        state.checkout.pending_idempotency_key = '';
-        state.checkout.submitting = false;
-        state.cart = this.buildHydratedCartFromRows([]);
-        state.checkout.last_confirmed_order = {
-          ...createdOrderRow,
-          total_ils: Number(createdOrderRow.total_amount || 0),
-          subtotal_ils: Number(createdOrderRow.subtotal || 0),
-          shipping_cost_ils: Number(createdOrderRow.delivery_fee || 0),
-          vat_included_ils: Number((Number(createdOrderRow.total_amount || 0) - Number(createdOrderRow.total_amount || 0) / 1.18).toFixed(2)),
-          tax_invoice_number: createdOrderRow.order_number,
-          transaction_ref: createdOrderRow.order_number,
-          tracking_number: createdOrderRow.order_number,
-          carrier_name: 'Dinu Market Delivery (Israel)',
-          shipping_address: {
-            recipient_name: fullName,
-            phone: phoneVal,
-            street_address: deliveryAddrLine,
-            city: state.checkout.city || '',
-            postal_code: state.checkout.postal_code || '',
-            delivery_notes: state.checkout.delivery_notes || ''
-          },
-          items: activeItems
-        };
-
-        this.updateHeaderState();
-        this.renderCartDrawer();
-        this.renderHomepageSections();
-        this.renderProductGrid();
-        this.renderCheckoutView();
-        showToast(`Order ${createdOrderRow.order_number} confirmed!`);
-        return;
-      }
-
-      // Never send sensitive card details (CVV, expiry, raw card number) to server or Supabase
+      // Route both Supabase Auth and guest checkout through the server completion API so that
+      // public.orders, public.order_items, public.products (inventory), public.customers,
+      // public.cart_items, and the confirmation email are all updated atomically via service_role.
+      const isSbUser = this.isSupabaseAuthed();
       const safeCheckoutPayload = {
+        customer_id: isSbUser ? state.user.id : null,
+        items: isSbUser ? (state.cart?.items || []) : undefined,
         email: emailVal,
         customer_email: emailVal,
         recipient_name: fullName,
@@ -4662,7 +5488,7 @@ const app = {
       this.clearGuestCartStorage();
       state.checkout.pending_idempotency_key = '';
       state.checkout.submitting = false;
-      state.cart = res.cart;
+      state.cart = isSbUser ? this.buildHydratedCartFromRows([]) : res.cart;
       state.checkout.last_confirmed_order = res.order;
       const allData = await apiFetch('/api/products?limit=0&refresh=1');
       state.allProducts = allData.products || [];
@@ -4713,6 +5539,9 @@ const app = {
   },
 
   formatOrderStatusLabel(status) {
+    const key = `status_${String(status || 'pending').toLowerCase().replace(/\s+/g, '_')}`;
+    const translated = ta(key);
+    if (translated && translated !== key) return translated;
     return String(status || 'pending')
       .replace(/_/g, ' ')
       .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -4813,15 +5642,16 @@ const app = {
         state.accountData.orders = data.orders || [];
       }
 
+      const isHe = state.lang === 'he';
       container.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px;">
           <div>
-            <h2 style="margin:0;">My Dinu Market Account: ${escapeHtml(state.user.full_name)}</h2>
-            <div style="font-size:0.86rem;color:var(--text-secondary);">Email: ${escapeHtml(state.user.email)} • Role: ${escapeHtml(state.user.role)}</div>
+            <h2 style="margin:0;">${escapeHtml(ta('page_title'))} ${escapeHtml(state.user.full_name)}</h2>
+            <div style="font-size:0.86rem;color:var(--text-secondary);">${escapeHtml(ta('email'))}: <span dir="ltr">${escapeHtml(state.user.email)}</span> • ${escapeHtml(ta('role'))}: ${escapeHtml(state.user.role)}</div>
           </div>
           <div style="display:flex;gap:10px;">
-            <button type="button" class="btn-outline" onclick="app.switchView('storefront')">← Continue Shopping</button>
-            <button type="button" class="btn-red" onclick="app.logout()">Sign Out</button>
+            <button type="button" class="btn-outline" onclick="app.switchView('storefront')">${escapeHtml(ta('continue_shopping'))}</button>
+            <button type="button" class="btn-red" onclick="app.logout()">${escapeHtml(ta('sign_out'))}</button>
           </div>
         </div>
 
@@ -4829,82 +5659,82 @@ const app = {
           <!-- Profile & Saved Delivery Details (public.customers) -->
           <div>
             <div class="card-panel">
-              <h3>Profile &amp; Default Delivery Address</h3>
+              <h3>${escapeHtml(ta('profile_heading'))}</h3>
               <form onsubmit="app.saveAccountProfile(event)">
                 <div class="form-field">
-                  <label for="accFullName">Full Name</label>
+                  <label for="accFullName">${escapeHtml(ta('full_name'))}</label>
                   <input type="text" id="accFullName" value="${escapeHtml(state.user.full_name || '')}" required />
                 </div>
                 <div class="form-field">
-                  <label for="accPhone">Mobile Phone</label>
-                  <input type="tel" id="accPhone" value="${escapeHtml(state.user.phone || '')}" placeholder="05X-XXXXXXX" />
+                  <label for="accPhone">${escapeHtml(ta('mobile_phone'))}</label>
+                  <input type="tel" id="accPhone" dir="ltr" value="${escapeHtml(state.user.phone || '')}" placeholder="05X-XXXXXXX" />
                 </div>
                 <div class="form-field">
-                  <label for="accDefaultAddress">Default Delivery Address</label>
-                  <input type="text" id="accDefaultAddress" value="${escapeHtml(state.user.default_address || '')}" placeholder="Street, Building, Floor, Apt" />
+                  <label for="accDefaultAddress">${escapeHtml(ta('default_address'))}</label>
+                  <input type="text" id="accDefaultAddress" value="${escapeHtml(state.user.default_address || '')}" placeholder="${escapeHtml(ta('default_address_ph'))}" />
                 </div>
                 <div class="form-grid-2">
                   <div class="form-field">
-                    <label for="accCity">City</label>
+                    <label for="accCity">${escapeHtml(ta('city'))}</label>
                     <input type="text" id="accCity" value="${escapeHtml(state.user.city || '')}" placeholder="Tel Aviv-Yafo" />
                   </div>
                   <div class="form-field">
-                    <label for="accPostalCode">Postal Code</label>
+                    <label for="accPostalCode">${escapeHtml(ta('postal_code'))}</label>
                     <input type="text" id="accPostalCode" dir="ltr" value="${escapeHtml(state.user.postal_code || '')}" placeholder="6439602" />
                   </div>
                 </div>
                 <div class="form-field">
-                  <label for="accDeliveryNotes">Delivery Notes</label>
-                  <input type="text" id="accDeliveryNotes" value="${escapeHtml(state.user.delivery_notes || '')}" placeholder="Entrance code, ring bell, leave at door..." />
+                  <label for="accDeliveryNotes">${escapeHtml(ta('delivery_notes'))}</label>
+                  <input type="text" id="accDeliveryNotes" value="${escapeHtml(state.user.delivery_notes || '')}" placeholder="${escapeHtml(ta('delivery_notes_ph'))}" />
                 </div>
                 <div class="form-field">
-                  <label for="accNewPass">Change Password (Optional - leave blank to keep current)</label>
-                  <input type="password" id="accNewPass" minlength="8" placeholder="New password (min 8 chars)" />
+                  <label for="accNewPass">${escapeHtml(ta('change_password'))}</label>
+                  <input type="password" id="accNewPass" minlength="8" placeholder="${escapeHtml(ta('new_password_ph'))}" />
                 </div>
                 <label class="filter-check-row" style="margin-bottom:12px;">
                   <input type="checkbox" id="accMarketing" ${state.user.marketing_opt_in ? 'checked' : ''} />
-                  <span>Receive promotional emails &amp; new arrival updates</span>
+                  <span>${escapeHtml(ta('marketing_opt_in'))}</span>
                 </label>
-                <button type="submit" class="btn-primary">Save Profile Changes</button>
+                <button type="submit" class="btn-primary">${escapeHtml(ta('save_profile'))}</button>
               </form>
             </div>
 
             <div class="card-panel">
-              <h3>Saved Delivery Addresses (${state.accountData.addresses.length})</h3>
+              <h3>${escapeHtml(ta('saved_addresses'))} (${state.accountData.addresses.length})</h3>
               ${state.accountData.addresses
                 .map(
                   (a) => `
                   <div style="background:var(--surface);padding:12px;border-radius:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
                     <div style="font-size:0.86rem;">
                       <strong>${escapeHtml(a.label)} - ${escapeHtml(a.recipient_name)}</strong> (${escapeHtml(a.zone_code)})<br/>
-                      ${escapeHtml(a.street_address)}, ${escapeHtml(a.apartment_floor || '')}, ${escapeHtml(a.city)} • ${escapeHtml(a.phone)}
+                      ${escapeHtml(a.street_address)}, ${escapeHtml(a.apartment_floor || '')}, ${escapeHtml(a.city)} • <span dir="ltr">${escapeHtml(a.phone)}</span>
                     </div>
-                    <button type="button" style="background:none;border:none;color:var(--brand-red);cursor:pointer;font-weight:700;" onclick="app.deleteSavedAddress('${escapeHtml(a.id)}')">Delete</button>
+                    <button type="button" style="background:none;border:none;color:var(--brand-red);cursor:pointer;font-weight:700;" onclick="app.deleteSavedAddress('${escapeHtml(a.id)}')">${escapeHtml(ta('delete_btn'))}</button>
                   </div>
                 `
                 )
                 .join('')}
 
               <form onsubmit="app.addAccountAddress(event)" style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
-                <h4>Add New Delivery Address</h4>
+                <h4>${escapeHtml(ta('add_new_address'))}</h4>
                 <div class="form-grid-2">
-                  <div class="form-field"><label>Label (Home/Office)</label><input type="text" id="newAddrLabel" value="Home" required /></div>
+                  <div class="form-field"><label>${escapeHtml(ta('addr_label'))}</label><input type="text" id="newAddrLabel" value="${escapeHtml(ta('addr_label_default'))}" required /></div>
                   <div class="form-field">
-                    <label>Delivery Zone</label>
+                    <label>${escapeHtml(ta('delivery_zone'))}</label>
                     <select id="newAddrZone">
-                      ${state.shippingZones.map((z) => `<option value="${escapeHtml(z.zone_code)}">${escapeHtml(z.name_en)}</option>`).join('')}
+                      ${state.shippingZones.map((z) => `<option value="${escapeHtml(z.zone_code)}">${escapeHtml(isHe && z.name_he ? z.name_he : z.name_en)}</option>`).join('')}
                     </select>
                   </div>
                 </div>
                 <div class="form-grid-2">
-                  <div class="form-field"><label>City *</label><input type="text" id="newAddrCity" required placeholder="Tel Aviv" /></div>
-                  <div class="form-field"><label>Street &amp; Number *</label><input type="text" id="newAddrStreet" required placeholder="Herzl St 45" /></div>
+                  <div class="form-field"><label>${escapeHtml(ta('city_req'))}</label><input type="text" id="newAddrCity" required placeholder="Tel Aviv" /></div>
+                  <div class="form-field"><label>${escapeHtml(ta('street_req'))}</label><input type="text" id="newAddrStreet" required placeholder="Herzl St 45" /></div>
                 </div>
                 <div class="form-grid-2">
-                  <div class="form-field"><label>Floor / Apt / Entrance Code</label><input type="text" id="newAddrApt" placeholder="Floor 2, Apt 5, Code 1122#" /></div>
-                  <div class="form-field"><label>Phone *</label><input type="tel" id="newAddrPhone" value="${escapeHtml(state.user.phone || '')}" required /></div>
+                  <div class="form-field"><label>${escapeHtml(ta('floor_apt'))}</label><input type="text" id="newAddrApt" placeholder="${escapeHtml(ta('floor_apt_ph'))}" /></div>
+                  <div class="form-field"><label>${escapeHtml(ta('phone_req'))}</label><input type="tel" id="newAddrPhone" dir="ltr" value="${escapeHtml(state.user.phone || '')}" required /></div>
                 </div>
-                <button type="submit" class="btn-outline">Save New Address</button>
+                <button type="submit" class="btn-outline">${escapeHtml(ta('save_new_address'))}</button>
               </form>
             </div>
           </div>
@@ -4912,10 +5742,10 @@ const app = {
           <!-- Order History & Live Order Tracking -->
           <div>
             <div class="card-panel">
-              <h3>Order History &amp; Live Tracking (${state.accountData.orders.length})</h3>
+              <h3>${escapeHtml(ta('order_history'))} (${state.accountData.orders.length})</h3>
               ${
                 state.accountData.orders.length === 0
-                  ? `<p style="color:var(--text-secondary);font-size:0.9rem;">You have not placed any orders yet.</p>`
+                  ? `<p style="color:var(--text-secondary);font-size:0.9rem;">${escapeHtml(ta('no_orders'))}</p>`
                   : state.accountData.orders
                       .map(
                         (o) => `
@@ -4929,22 +5759,22 @@ const app = {
                         >
                           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
                             <div>
-                              <strong style="color:var(--brand-forest);font-size:0.96rem;">${escapeHtml(o.order_number)}</strong>
-                              <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:8px;">${new Date(o.created_at).toLocaleDateString()}</span>
+                              <strong style="color:var(--brand-forest);font-size:0.96rem;" dir="ltr">${escapeHtml(o.order_number)}</strong>
+                              <span style="font-size:0.78rem;color:var(--text-secondary);margin-inline-start:8px;">${new Date(o.created_at).toLocaleDateString()}</span>
                             </div>
                             <span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:0.74rem;font-weight:800;${this.getOrderStatusBadgeStyle(o.status)}">${escapeHtml(this.formatOrderStatusLabel(o.status))}</span>
                           </div>
                           <div style="font-size:0.84rem;margin-bottom:8px;">
-                            <strong>Total:</strong> ₪${Number(o.total_ils ?? o.total_amount ?? 0).toFixed(2)} • <strong>Payment:</strong> ${escapeHtml(this.formatOrderStatusLabel(o.payment_status || 'unpaid'))}
+                            <strong>${escapeHtml(ta('total'))}:</strong> <span dir="ltr">₪${Number(o.total_ils ?? o.total_amount ?? 0).toFixed(2)}</span> • <strong>${escapeHtml(ta('payment'))}:</strong> ${escapeHtml(this.formatOrderStatusLabel(o.payment_status || 'unpaid'))}
                           </div>
                           ${
                             (o.items || o.order_items || []).length > 0
-                              ? `<ul style="margin:0 0 10px;padding-left:18px;font-size:0.8rem;color:var(--text-secondary);">
+                              ? `<ul style="margin:0 0 10px;padding-inline-start:18px;font-size:0.8rem;color:var(--text-secondary);">
                                    ${(o.items || o.order_items || [])
                                      .slice(0, 5)
                                      .map(
                                        (it) =>
-                                         `<li>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} — ₪${Number(it.line_total_ils ?? it.line_total ?? Number(it.unit_price_ils ?? it.unit_price ?? 0) * Number(it.quantity || 1)).toFixed(2)}</li>`
+                                         `<li>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} — <span dir="ltr">₪${Number(it.line_total_ils ?? it.line_total ?? Number(it.unit_price_ils ?? it.unit_price ?? 0) * Number(it.quantity || 1)).toFixed(2)}</span></li>`
                                      )
                                      .join('')}
                                  </ul>`
@@ -4956,9 +5786,9 @@ const app = {
                               class="btn-outline"
                               style="padding:5px 12px;font-size:0.78rem;"
                               onclick="event.stopPropagation(); app.reorderOrder('${escapeHtml(String(o.order_number))}')"
-                            >↻ Reorder Items</button>
+                            >${escapeHtml(ta('reorder_items'))}</button>
                             <span style="font-size:0.8rem;font-weight:700;color:var(--dm-green);">
-                              Click to view full order details →
+                              ${escapeHtml(ta('view_order_details'))}
                             </span>
                           </div>
                         </div>
