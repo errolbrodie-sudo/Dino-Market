@@ -79,6 +79,21 @@ const {
   sendOrderNotificationEmail
 } = require('./email-service');
 
+const {
+  listAllManagedCustomers,
+  computeCustomerDashboardStats,
+  filterManagedCustomers,
+  getManagedCustomerById,
+  getCustomerOrdersById,
+  adminCreateCustomer,
+  adminUpdateCustomer,
+  adminChangeCustomerStatus,
+  adminSendPasswordResetEmail,
+  exportFilteredCustomers,
+  checkCustomerAccountRestriction,
+  recordCustomerLastLogin
+} = require('./customers-admin-store');
+
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUPABASE_UMD_PATH = path.join(__dirname, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
@@ -886,6 +901,19 @@ const server = http.createServer(async (req, res) => {
 
       clearLoginLockout(email || clientIp);
 
+      // Server-side enforcement: block suspended or deactivated customer accounts from signing in
+      const restriction = await checkCustomerAccountRestriction({ userId: userRow.id, email: userRow.email });
+      if (restriction.blocked || userRow.is_suspended) {
+        return sendJson(res, 403, {
+          error:
+            restriction.status === 'deactivated'
+              ? 'This account has been deactivated. Please contact Dinu Market support.'
+              : 'This account is currently suspended and cannot sign in. Please contact Dinu Market support.'
+        });
+      }
+
+      await recordCustomerLastLogin(userRow.id, userRow.email);
+
       const cat = await fetchSupabaseCatalogue();
       mergeGuestCartIntoUserCart(sessionToken, userRow.id, cat.byId);
 
@@ -1158,6 +1186,20 @@ const server = http.createServer(async (req, res) => {
       const effectiveEmail = user ? user.email : guestEmail;
       const effectiveName = sanitizeText(body.recipient_name || (user ? user.full_name : ''), 100);
       const effectivePhone = sanitizeText(body.phone || (user ? user.phone : ''), 30);
+
+      // Server-side enforcement: block suspended or deactivated customer accounts from placing orders
+      const checkoutRestriction = await checkCustomerAccountRestriction({
+        userId: user?.id || body.customer_id || '',
+        email: effectiveEmail
+      });
+      if (checkoutRestriction.blocked) {
+        return sendJson(res, 403, {
+          error:
+            checkoutRestriction.status === 'deactivated'
+              ? 'This account has been deactivated and cannot place orders.'
+              : 'This account is currently suspended and cannot place orders.'
+        });
+      }
 
       const shippingAddress = {
         recipient_name: effectiveName,
@@ -1753,6 +1795,195 @@ const server = http.createServer(async (req, res) => {
 
         logAdminAction(user.email, 'PROCESS_REFUND', 'orders', order.order_number, `Refunded ₪${order.total_ils} (${creditInvoice})`);
         return sendJson(res, 200, { message: `Refunded ₪${order.total_ils.toFixed(2)} for Order ${order.order_number}. Credit Invoice ${creditInvoice} issued.` });
+      }
+
+      // =========================================================================
+      // CUSTOMER ACCOUNT MANAGEMENT API (RBAC Protected, Supabase Auth + DB)
+      // =========================================================================
+      const canWriteCustomers = ['admin', 'super_admin'].includes(user.role);
+
+      if (pathname === '/api/admin/customers' && method === 'GET') {
+        try {
+          const allCustomers = await listAllManagedCustomers();
+          const stats = computeCustomerDashboardStats(allCustomers);
+          const filters = {
+            q: parsedUrl.searchParams.get('q') || '',
+            status: parsedUrl.searchParams.get('status') || '',
+            reg_from: parsedUrl.searchParams.get('reg_from') || '',
+            reg_to: parsedUrl.searchParams.get('reg_to') || '',
+            login_from: parsedUrl.searchParams.get('login_from') || '',
+            login_to: parsedUrl.searchParams.get('login_to') || '',
+            orders: parsedUrl.searchParams.get('orders') || ''
+          };
+          const filtered = filterManagedCustomers(allCustomers, filters);
+          return sendJson(res, 200, {
+            customers: filtered,
+            stats,
+            permissions: {
+              can_write: canWriteCustomers,
+              can_export: canWriteCustomers
+            }
+          });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 500, { error: err.message || 'Unable to load customer accounts.' });
+        }
+      }
+
+      if (pathname === '/api/admin/customers/export' && method === 'GET') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        try {
+          const format = parsedUrl.searchParams.get('format') || 'csv';
+          const filters = {
+            q: parsedUrl.searchParams.get('q') || '',
+            status: parsedUrl.searchParams.get('status') || '',
+            reg_from: parsedUrl.searchParams.get('reg_from') || '',
+            reg_to: parsedUrl.searchParams.get('reg_to') || '',
+            login_from: parsedUrl.searchParams.get('login_from') || '',
+            login_to: parsedUrl.searchParams.get('login_to') || '',
+            orders: parsedUrl.searchParams.get('orders') || ''
+          };
+          const exported = await exportFilteredCustomers(filters, format, user);
+          res.writeHead(200, {
+            'Content-Type': exported.contentType,
+            'Content-Disposition': `attachment; filename="${exported.filename}"`,
+            'Cache-Control': 'no-store'
+          });
+          res.end(exported.body);
+          return;
+        } catch (err) {
+          return sendJson(res, err.statusCode || 500, { error: err.message || 'Unable to export customer list.' });
+        }
+      }
+
+      if (pathname === '/api/admin/customers' && method === 'POST') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        const body = await readJsonBody(req);
+        try {
+          const result = await adminCreateCustomer(body, user);
+          return sendJson(res, 201, {
+            message: 'Customer account successfully created.',
+            customer: result.customer,
+            activation_email_sent: result.activation_email_sent
+          });
+        } catch (err) {
+          const payload = { error: err.message || 'Unable to create customer account.' };
+          if (err.code) payload.code = err.code;
+          if (err.existing_customer) payload.existing_customer = err.existing_customer;
+          return sendJson(res, err.statusCode || 400, payload);
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && pathname.endsWith('/orders') && method === 'GET') {
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').replace('/orders', '').trim());
+        try {
+          const data = await getCustomerOrdersById(customerId);
+          if (!data) return sendJson(res, 404, { error: 'Customer account not found.' });
+          return sendJson(res, 200, data);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 500, { error: err.message || 'Unable to load customer orders.' });
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && pathname.endsWith('/suspend') && method === 'POST') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').replace('/suspend', '').trim());
+        const body = await readJsonBody(req);
+        try {
+          const customer = await adminChangeCustomerStatus(
+            customerId,
+            { targetStatus: 'suspended', reason: body.reason || '' },
+            user
+          );
+          return sendJson(res, 200, { message: 'Customer account suspended.', customer });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, { error: err.message || 'Unable to suspend customer account.' });
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && pathname.endsWith('/reactivate') && method === 'POST') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').replace('/reactivate', '').trim());
+        const body = await readJsonBody(req);
+        try {
+          const customer = await adminChangeCustomerStatus(
+            customerId,
+            { targetStatus: 'active', reason: body.reason || '' },
+            user
+          );
+          return sendJson(res, 200, { message: 'Customer account reactivated.', customer });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, { error: err.message || 'Unable to reactivate customer account.' });
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && pathname.endsWith('/reset-password') && method === 'POST') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').replace('/reset-password', '').trim());
+        try {
+          const result = await adminSendPasswordResetEmail(customerId, user);
+          return sendJson(res, 200, { message: 'Password reset email sent.', ...result });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, { error: err.message || 'Unable to send password reset email.' });
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && method === 'GET') {
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').trim());
+        try {
+          const data = await getCustomerOrdersById(customerId);
+          if (!data) return sendJson(res, 404, { error: 'Customer account not found.' });
+          return sendJson(res, 200, data);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 500, { error: err.message || 'Unable to load customer details.' });
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && method === 'PATCH') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').trim());
+        const body = await readJsonBody(req);
+        try {
+          const customer = await adminUpdateCustomer(customerId, body, user);
+          return sendJson(res, 200, { message: 'Customer information successfully updated.', customer });
+        } catch (err) {
+          const payload = { error: err.message || 'Unable to update customer information.' };
+          if (err.code) payload.code = err.code;
+          return sendJson(res, err.statusCode || 400, payload);
+        }
+      }
+
+      if (pathname.startsWith('/api/admin/customers/') && method === 'DELETE') {
+        if (!canWriteCustomers) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').trim());
+        const body = await readJsonBody(req);
+        try {
+          // Default removal method: soft-delete / account deactivation preserving all historical orders
+          const customer = await adminChangeCustomerStatus(
+            customerId,
+            { targetStatus: 'deactivated', reason: body.reason || 'Account removed by administrator (soft deactivation).' },
+            user
+          );
+          return sendJson(res, 200, {
+            message: 'Customer account deactivated (historical orders preserved).',
+            customer
+          });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, { error: err.message || 'Unable to remove customer account.' });
+        }
       }
 
       // Admin Update Shipping Zone Rates & Free-Shipping Threshold

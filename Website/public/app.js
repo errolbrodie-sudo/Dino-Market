@@ -8022,6 +8022,9 @@ const app = {
         }
       </div>
 
+      <!-- Module 2B: Customer Account Management (Supabase Auth + public.customers) -->
+      <div id="adminCustomerManagementRoot"></div>
+
       <!-- Module 3: Israeli Delivery Zones -->
       <div class="card-panel">
         <h3>${isHe ? 'אזורי משלוח ותעריפים בישראל' : 'Configurable Israeli Domestic Delivery Zones'}</h3>
@@ -8064,6 +8067,18 @@ const app = {
         state.adminResetCatalogueScroll = false;
       } else if (state.adminCatalogueScrollTop > 0) {
         nextWrap.scrollTop = state.adminCatalogueScrollTop;
+      }
+    }
+
+    // Mount / refresh Customer Account Management section
+    window.state = state;
+    window.apiFetch = apiFetch;
+    window.showToast = showToast;
+    if (window.adminCustomers) {
+      window.adminCustomers.render();
+      if (!this._adminCustomersLoadedOnce) {
+        this._adminCustomersLoadedOnce = true;
+        window.adminCustomers.load({ silent: true });
       }
     }
   },
