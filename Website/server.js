@@ -88,6 +88,7 @@ const {
   adminCreateCustomer,
   adminUpdateCustomer,
   adminChangeCustomerStatus,
+  adminPermanentlyDeleteCustomer,
   adminSendPasswordResetEmail,
   exportFilteredCustomers,
   checkCustomerAccountRestriction,
@@ -1969,20 +1970,16 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
         }
         const customerId = decodeURIComponent(pathname.replace('/api/admin/customers/', '').trim());
-        const body = await readJsonBody(req);
         try {
-          // Default removal method: soft-delete / account deactivation preserving all historical orders
-          const customer = await adminChangeCustomerStatus(
-            customerId,
-            { targetStatus: 'deactivated', reason: body.reason || 'Account removed by administrator (soft deactivation).' },
-            user
-          );
+          const result = await adminPermanentlyDeleteCustomer(customerId, user);
           return sendJson(res, 200, {
-            message: 'Customer account deactivated (historical orders preserved).',
-            customer
+            message: 'Customer account has been permanently deleted successfully.',
+            ...result
           });
         } catch (err) {
-          return sendJson(res, err.statusCode || 400, { error: err.message || 'Unable to remove customer account.' });
+          return sendJson(res, err.statusCode || 400, {
+            error: err.message || 'Unable to permanently delete customer account.'
+          });
         }
       }
 

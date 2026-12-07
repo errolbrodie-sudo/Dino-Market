@@ -23,6 +23,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^[+\d][\d\s\-()]{6,20}$/;
 const VALID_STATUSES = new Set(['active', 'pending_verification', 'suspended', 'deactivated']);
 const VALID_LANGUAGES = new Set(['en', 'he', 'tl', 'th', 'hi', 'si']);
+const PROTECTED_ADMIN_ROLES = new Set(['admin', 'super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent']);
+const inFlightCustomerDeletions = new Set();
 
 let mockStoreForTests = null;
 
@@ -513,11 +515,16 @@ async function listAllManagedCustomers() {
 function attachOrderAggregates(customer, allOrders = []) {
   const cid = String(customer.id || '');
   const cEmail = String(customer.email || '').toLowerCase();
-  const custOrders = allOrders.filter(
-    (o) =>
-      (cid && (String(o.customer_id || '') === cid || String(o.user_id || '') === cid)) ||
-      (cEmail && String(o.customer_email || '').toLowerCase() === cEmail)
-  );
+  const custOrders = allOrders.filter((o) => {
+    const oCustId = o.customer_id ? String(o.customer_id) : '';
+    const oUserId = o.user_id ? String(o.user_id) : '';
+    // Never link historical orders detached from a deleted account to a new account
+    if (oUserId === 'deleted-account' || o.customer_deleted === true) return false;
+    if (cid && (oCustId === cid || oUserId === cid)) return true;
+    // Only fall back to email match if the order was not explicitly detached
+    if (!oCustId && !oUserId && cEmail && String(o.customer_email || '').toLowerCase() === cEmail) return true;
+    return false;
+  });
 
   const completedOrders = custOrders.filter((o) => {
     const st = String(o.status || '').toLowerCase();
@@ -1359,6 +1366,218 @@ async function exportFilteredCustomers(filters = {}, format = 'csv', adminUser =
   };
 }
 
+/**
+ * Permanently deletes a customer account from:
+ *  - Supabase `public.cart_items` (non-essential shopping basket)
+ *  - Supabase `public.customers` & `public.users` (physical row deletion, NOT soft delete)
+ *  - Supabase Authentication (`supabase.auth.admin.deleteUser` + session revocation)
+ *  - Local SQLite non-essential records (`customer_addresses`, `carts`, `cart_items`, `customer_admin_metadata`, `users`)
+ *
+ * Preserves all historical orders, invoices, and financial records by detaching `customer_id = NULL`
+ * (never cascade-deleting orders or order_items).
+ * Blocks deletion of administrator accounts and prevents duplicate concurrent deletions.
+ */
+async function adminPermanentlyDeleteCustomer(customerId, adminUser = {}) {
+  const idStr = String(customerId || '').trim();
+  if (!idStr) {
+    const err = new Error('A valid Customer ID is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (inFlightCustomerDeletions.has(idStr)) {
+    const err = new Error('Deletion is already in progress for this customer account.');
+    err.statusCode = 409;
+    throw err;
+  }
+
+  inFlightCustomerDeletions.add(idStr);
+  try {
+    const existing = await getManagedCustomerById(idStr);
+    if (!existing) {
+      const err = new Error('Customer account not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    // Security: Prevent accidental deletion of administrator accounts or self-deletion
+    if (
+      PROTECTED_ADMIN_ROLES.has(String(existing.role || '').toLowerCase()) ||
+      String(existing.id) === String(adminUser?.id || '')
+    ) {
+      const err = new Error('Administrator accounts cannot be permanently deleted.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    // Mock store path for deterministic automated tests
+    if (mockStoreForTests && Array.isArray(mockStoreForTests.customers)) {
+      if (mockStoreForTests.failNextAuthDelete) {
+        mockStoreForTests.failNextAuthDelete = false;
+        await recordCustomerAuditLog({
+          customerId: existing.id,
+          adminUser,
+          action: 'PERMANENT_DELETE_CUSTOMER',
+          previousValues: { role: existing.role, account_status: existing.account_status },
+          newValues: { permanently_deleted: false },
+          reason: 'Simulated Supabase Auth deletion failure',
+          result: 'failed'
+        });
+        const err = new Error('Failed to delete customer from Supabase Authentication. Customer account was not fully removed.');
+        err.statusCode = 502;
+        throw err;
+      }
+
+      // Preserve historical orders by detaching customer_id (never delete historical orders!)
+      if (Array.isArray(mockStoreForTests.orders)) {
+        for (const o of mockStoreForTests.orders) {
+          if (String(o.customer_id || '') === String(existing.id) || String(o.user_id || '') === String(existing.id)) {
+            o.customer_id = null;
+            o.user_id = 'deleted-account';
+            o.customer_deleted = true;
+          }
+        }
+      }
+      // Remove non-essential cart items
+      if (Array.isArray(mockStoreForTests.cart_items)) {
+        mockStoreForTests.cart_items = mockStoreForTests.cart_items.filter(
+          (ci) => String(ci.customer_id || '') !== String(existing.id)
+        );
+      }
+      // Physically remove customer record
+      mockStoreForTests.customers = mockStoreForTests.customers.filter((c) => String(c.id) !== String(existing.id));
+      if (Array.isArray(mockStoreForTests.deleted_auth_user_ids)) {
+        mockStoreForTests.deleted_auth_user_ids.push(existing.id);
+      }
+
+      // Record PII-minimised audit log
+      await recordCustomerAuditLog({
+        customerId: existing.id,
+        adminUser,
+        action: 'PERMANENT_DELETE_CUSTOMER',
+        previousValues: { role: existing.role, account_status: existing.account_status },
+        newValues: { permanently_deleted: true, historical_orders_preserved: true },
+        result: 'success'
+      });
+
+      return {
+        deleted: true,
+        customer_id: existing.id,
+        db_deleted: true,
+        auth_deleted: true
+      };
+    }
+
+    const sb = getServiceSupabase();
+    if (!sb) {
+      const err = new Error('Supabase service role key is required on the server to permanently delete customer accounts.');
+      err.statusCode = 503;
+      throw err;
+    }
+
+    let dbDeleted = false;
+    let authDeleted = !existing.has_supabase_auth;
+
+    // 1. Detach historical orders in Supabase (preserve all financial records; prevent FK block)
+    if (isValidUuid(existing.id)) {
+      const { error: detachErr } = await sb
+        .from('orders')
+        .update({ customer_id: null, updated_at: new Date().toISOString() })
+        .eq('customer_id', existing.id);
+      if (detachErr) {
+        throw new Error(`Unable to detach historical orders before customer deletion: ${detachErr.message}`);
+      }
+
+      // 2. Delete non-essential shopping basket items in Supabase public.cart_items
+      const { error: cartErr } = await sb.from('cart_items').delete().eq('customer_id', existing.id);
+      if (cartErr) {
+        throw new Error(`Unable to remove customer cart items: ${cartErr.message}`);
+      }
+
+      // 3. Permanently delete from public.customers and public.users
+      const { error: custDelErr } = await sb.from('customers').delete().eq('id', existing.id);
+      if (custDelErr) {
+        throw new Error(`Unable to delete customer record from Supabase database: ${custDelErr.message}`);
+      }
+
+      await Promise.resolve(sb.from('users').delete().eq('id', existing.id)).catch(() => {});
+      dbDeleted = true;
+
+      // 4. Revoke sessions & permanently delete Supabase Auth user (with 1x retry)
+      if (existing.has_supabase_auth) {
+        if (typeof sb.auth.admin.signOut === 'function') {
+          await Promise.resolve(sb.auth.admin.signOut(existing.id)).catch(() => {});
+        }
+        let lastAuthErr = null;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          const { error: authDelErr } = await sb.auth.admin.deleteUser(existing.id);
+          if (!authDelErr || /user not found/i.test(authDelErr.message || '')) {
+            authDeleted = true;
+            lastAuthErr = null;
+            break;
+          }
+          lastAuthErr = authDelErr;
+        }
+        if (!authDeleted) {
+          await recordCustomerAuditLog({
+            customerId: existing.id,
+            adminUser,
+            action: 'PERMANENT_DELETE_CUSTOMER',
+            previousValues: { role: existing.role, account_status: existing.account_status },
+            newValues: { db_deleted: dbDeleted, auth_deleted: false },
+            reason: lastAuthErr?.message || 'Supabase Auth deleteUser failed',
+            result: 'partial_failure'
+          });
+          const err = new Error(
+            `Customer database record was removed, but Supabase Authentication deletion failed: ${lastAuthErr?.message || 'Unknown error'}. Please retry.`
+          );
+          err.statusCode = 502;
+          throw err;
+        }
+      }
+    } else {
+      dbDeleted = true;
+    }
+
+    // 5. Remove non-essential local SQLite records & detach local orders
+    db.exec('BEGIN IMMEDIATE TRANSACTION;');
+    try {
+      db.prepare("UPDATE orders SET user_id = 'deleted-account' WHERE user_id = ?").run(existing.id);
+      db.prepare('DELETE FROM customer_addresses WHERE user_id = ?').run(existing.id);
+      const userCarts = db.prepare('SELECT id FROM carts WHERE user_id = ?').all(existing.id);
+      for (const c of userCarts) {
+        db.prepare('DELETE FROM cart_items WHERE cart_id = ?').run(c.id);
+      }
+      db.prepare('DELETE FROM carts WHERE user_id = ?').run(existing.id);
+      db.prepare('DELETE FROM customer_admin_metadata WHERE customer_id = ?').run(existing.id);
+      db.prepare('DELETE FROM users WHERE id = ?').run(existing.id);
+      db.exec('COMMIT;');
+    } catch (sqlErr) {
+      db.exec('ROLLBACK;');
+      console.warn('[Customers Store] Local SQLite cleanup warning:', sqlErr.message);
+    }
+
+    // 6. Record PII-minimised administrative audit log (no personal details retained)
+    await recordCustomerAuditLog({
+      customerId: existing.id,
+      adminUser,
+      action: 'PERMANENT_DELETE_CUSTOMER',
+      previousValues: { role: existing.role, account_status: existing.account_status },
+      newValues: { permanently_deleted: true, historical_orders_preserved: true },
+      result: 'success'
+    });
+
+    return {
+      deleted: true,
+      customer_id: existing.id,
+      db_deleted: dbDeleted,
+      auth_deleted: authDeleted
+    };
+  } finally {
+    inFlightCustomerDeletions.delete(idStr);
+  }
+}
+
 module.exports = {
   listAllManagedCustomers,
   computeCustomerDashboardStats,
@@ -1368,6 +1587,7 @@ module.exports = {
   adminCreateCustomer,
   adminUpdateCustomer,
   adminChangeCustomerStatus,
+  adminPermanentlyDeleteCustomer,
   adminSendPasswordResetEmail,
   exportFilteredCustomers,
   checkCustomerAccountRestriction,

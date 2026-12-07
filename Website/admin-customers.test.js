@@ -51,6 +51,8 @@ function makeMockCustomerStore() {
   return {
     audit_logs: [],
     sent_auth_emails: [],
+    deleted_auth_user_ids: [],
+    cart_items: [{ id: 1, customer_id: 'cust-1', product_id: 1, quantity: 2 }],
     orders: [
       {
         id: 'ord-1',
@@ -316,16 +318,6 @@ test('4. Edit, Suspend (with server-side login & checkout block), Reactivate, So
   assert.equal(ordRes.json.orders.length, 1);
   assert.equal(ordRes.json.orders[0].order_number, 'DM-10001');
 
-  // Soft-delete / remove preserves historical orders
-  const delRes = await httpReq('/api/admin/customers/cust-1', {
-    method: 'DELETE',
-    cookie: adminCookie,
-    body: { reason: 'Customer requested account closure' }
-  });
-  assert.equal(delRes.status, 200);
-  assert.equal(delRes.json.customer.account_status, 'deactivated');
-  assert.equal(store.orders.length, 1, 'Historical orders must remain intact after customer removal');
-
   // Export CSV excludes internal admin_notes and logs audit entry
   const csvRes = await httpReq('/api/admin/customers/export?format=csv', { cookie: adminCookie });
   assert.equal(csvRes.status, 200);
@@ -338,14 +330,65 @@ test('4. Edit, Suspend (with server-side login & checkout block), Reactivate, So
   const xlsRes = await httpReq('/api/admin/customers/export?format=xls', { cookie: adminCookie });
   assert.equal(xlsRes.status, 200);
   assert.ok(xlsRes.text.includes('<Workbook'));
+
+  // Permanent deletion: Auth failure returns 502 and does NOT report success
+  store.failNextAuthDelete = true;
+  const failDel = await httpReq('/api/admin/customers/cust-1', { method: 'DELETE', cookie: adminCookie });
+  assert.equal(failDel.status, 502);
+  assert.ok(store.customers.some((c) => c.id === 'cust-1'), 'Failed delete must not silently pretend success');
+
+  // Permanent deletion: blocks deleting an administrator account (403)
+  store.customers.push({
+    id: 'adm-99',
+    email: 'other-admin@dinumarket.co.il',
+    full_name: 'Other Admin',
+    first_name: 'Other',
+    last_name: 'Admin',
+    role: 'admin',
+    account_status: 'active'
+  });
+  const blockAdminDel = await httpReq('/api/admin/customers/adm-99', { method: 'DELETE', cookie: adminCookie });
+  assert.equal(blockAdminDel.status, 403);
+
+  // Permanent deletion succeeds: physically removes customer & cart_items, deletes Auth user, preserves & detaches historical orders
+  const delRes = await httpReq('/api/admin/customers/cust-1', {
+    method: 'DELETE',
+    cookie: adminCookie
+  });
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.json.message, 'Customer account has been permanently deleted successfully.');
+  assert.equal(delRes.json.deleted, true);
+  assert.ok(!store.customers.some((c) => c.id === 'cust-1'), 'Customer must be physically removed from DB');
+  assert.ok(store.deleted_auth_user_ids.includes('cust-1'), 'Supabase Auth user must be permanently deleted');
+  assert.equal(store.cart_items.length, 0, 'Non-essential customer cart_items must be removed');
+  assert.equal(store.orders.length, 1, 'Historical orders must remain intact after permanent deletion');
+  assert.equal(store.orders[0].customer_id, null, 'Historical order must be detached from deleted customer ID');
+
+  // Deleted customer can re-register with the same email, receiving a new unique ID and 0 linked historical orders
+  const rereg = await httpReq('/api/admin/customers', {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { first_name: 'Maya', last_name: 'New', email: 'customer@dinumarket.co.il', phone: '052-555-7890' }
+  });
+  assert.equal(rereg.status, 201);
+  assert.notEqual(rereg.json.customer.id, 'cust-1');
+  assert.equal(rereg.json.customer.total_orders, 0, 'Re-registered account must NOT inherit deleted account orders');
+
+  // Audit log entry for permanent deletion exists without unnecessary customer PII
+  const delAudit = store.audit_logs.find((a) => a.action === 'PERMANENT_DELETE_CUSTOMER' && a.result === 'success');
+  assert.ok(delAudit);
+  assert.equal(delAudit.new_values.email, undefined, 'Audit log must not retain unnecessary customer email PII');
 });
 
-test('5. Frontend admin-customers.js supports all 6 languages and never exposes service role keys', () => {
+test('5. Frontend admin-customers.js supports all 6 languages, exact permanent delete warning, and never exposes service role keys', () => {
   const src = fs.readFileSync(path.join(__dirname, 'public', 'admin-customers.js'), 'utf8');
   for (const lang of ['en:', 'he:', 'tl:', 'th:', 'hi:', 'si:']) {
     assert.ok(src.includes(lang), `Missing language block ${lang}`);
   }
   assert.ok(src.includes('Customer Account Management'));
+  assert.ok(src.includes('Are you sure you want to permanently delete this customer account? This action cannot be undone.'));
+  assert.ok(src.includes('Permanently Delete Customer'));
+  assert.ok(src.includes('Customer account has been permanently deleted successfully.'));
   assert.ok(src.includes('position:sticky;top:0;'));
   assert.ok(!src.includes('SUPABASE_SERVICE_ROLE_KEY'));
 });

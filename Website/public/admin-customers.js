@@ -107,8 +107,11 @@
       status_deactivated: 'Deactivated',
       modal_suspend_title: 'Suspend Customer Account',
       modal_suspend_desc: 'Suspending this account will immediately prevent sign-in and checkout while preserving all historical orders.',
-      modal_remove_title: 'Remove (Deactivate) Customer Account',
-      modal_remove_desc: 'Default removal deactivates the account indefinitely while preserving historical orders, invoices, and financial records.',
+      modal_remove_title: 'Permanently Delete Customer Account',
+      modal_remove_desc: 'Are you sure you want to permanently delete this customer account? This action cannot be undone.',
+      modal_remove_confirm_btn: 'Permanently Delete Customer',
+      modal_remove_deleting: 'Deleting...',
+      msg_deleted_success: 'Customer account has been permanently deleted successfully.',
       modal_reactivate_title: 'Reactivate Customer Account',
       modal_reactivate_desc: 'Reactivating this account will restore customer sign-in and ordering access.',
       modal_reason_label: 'Reason (Required) *',
@@ -224,8 +227,11 @@
       status_deactivated: 'מושבת',
       modal_suspend_title: 'השעיית חשבון לקוח',
       modal_suspend_desc: 'השעיית החשבון תחסום התחברות ורכישות באופן מיידי תוך שמירה על היסטוריית ההזמנות.',
-      modal_remove_title: 'הסרת (השבתת) חשבון לקוח',
-      modal_remove_desc: 'הסרה משביתה את החשבון לצמיתות תוך שמירה על הזמנות, חשבוניות ורשומות פיננסיות.',
+      modal_remove_title: 'מחיקה לצמיתות של חשבון לקוח',
+      modal_remove_desc: 'האם אתם בטוחים שברצונכם למחוק חשבון לקוח זה לצמיתות? פעולה זו אינה ניתנת לביטול.',
+      modal_remove_confirm_btn: 'מחיקת לקוח לצמיתות',
+      modal_remove_deleting: 'מוחק...',
+      msg_deleted_success: 'חשבון הלקוח נמחק לצמיתות בהצלחה.',
       modal_reactivate_title: 'הפעלת חשבון לקוח מחדש',
       modal_reactivate_desc: 'הפעלה מחדש תחזיר ללקוח גישה להתחברות וביצוע הזמנות.',
       modal_reason_label: 'סיבה (חובה) *',
@@ -277,7 +283,11 @@
       status_active: 'Aktibo',
       status_pending_verification: 'Naghihintay ng Beripikasyon',
       status_suspended: 'Suspendido',
-      status_deactivated: 'Na-deactivate'
+      status_deactivated: 'Na-deactivate',
+      modal_remove_title: 'Permanenteng Tanggalin ang Customer Account',
+      modal_remove_desc: 'Sigurado ka bang gusto mong permanenteng tanggalin ang customer account na ito? Hindi na ito maibabalik.',
+      modal_remove_confirm_btn: 'Permanenteng Tanggalin ang Customer',
+      msg_deleted_success: 'Matagumpay na permanenteng natanggal ang customer account.'
     },
     th: {
       section_title: 'การจัดการบัญชีลูกค้า',
@@ -307,7 +317,11 @@
       status_active: 'ใช้งานอยู่',
       status_pending_verification: 'รอการยืนยัน',
       status_suspended: 'ถูกระงับ',
-      status_deactivated: 'ปิดใช้งานแล้ว'
+      status_deactivated: 'ปิดใช้งานแล้ว',
+      modal_remove_title: 'ลบบัญชีลูกค้าถาวร',
+      modal_remove_desc: 'คุณแน่ใจหรือไม่ว่าต้องการลบบัญชีลูกค้านี้อย่างถาวร? การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      modal_remove_confirm_btn: 'ลบบัญชีลูกค้าถาวร',
+      msg_deleted_success: 'ลบบัญชีลูกค้าอย่างถาวรเรียบร้อยแล้ว'
     },
     hi: {
       section_title: 'ग्राहक खाता प्रबंधन',
@@ -337,7 +351,11 @@
       status_active: 'सक्रिय',
       status_pending_verification: 'सत्यापन लंबित',
       status_suspended: 'निलंबित',
-      status_deactivated: 'निष्क्रिय'
+      status_deactivated: 'निष्क्रिय',
+      modal_remove_title: 'ग्राहक खाता स्थायी रूप से हटाएं',
+      modal_remove_desc: 'क्या आप वाकई इस ग्राहक खाते को स्थायी रूप से हटाना चाहते हैं? यह क्रिया पूर्ववत नहीं की जा सकती।',
+      modal_remove_confirm_btn: 'ग्राहक को स्थायी रूप से हटाएं',
+      msg_deleted_success: 'ग्राहक खाता सफलतापूर्वक स्थायी रूप से हटा दिया गया है।'
     },
     si: {
       section_title: 'පාරිභෝගික ගිණුම් කළමනාකරණය',
@@ -367,7 +385,11 @@
       status_active: 'සක්‍රීය',
       status_pending_verification: 'තහවුරු කිරීමට ඇති',
       status_suspended: 'අත්හිටුවූ',
-      status_deactivated: 'අක්‍රීය කළ'
+      status_deactivated: 'අක්‍රීය කළ',
+      modal_remove_title: 'පාරිභෝගික ගිණුම ස්ථිරවම මකන්න',
+      modal_remove_desc: 'ඔබට මෙම පාරිභෝගික ගිණුම ස්ථිරවම මැකීමට අවශ්‍ය බව විශ්වාසද? මෙම ක්‍රියාව ආපසු හැරවිය නොහැක.',
+      modal_remove_confirm_btn: 'පාරිභෝගිකයා ස්ථිරවම මකන්න',
+      msg_deleted_success: 'පාරිභෝගික ගිණුම සාර්ථකව ස්ථිරවම මකා දමන ලදී.'
     }
   };
 
@@ -729,25 +751,31 @@
       const content = document.getElementById('genericModalContent');
       if (!bd || !content) return;
 
-      const needsReason = actionType === 'suspend' || actionType === 'remove';
+      const isRemove = actionType === 'remove';
+      const needsReason = actionType === 'suspend';
       const title =
         actionType === 'suspend'
           ? cmT('modal_suspend_title')
-          : actionType === 'remove'
+          : isRemove
           ? cmT('modal_remove_title')
           : cmT('modal_reactivate_title');
       const desc =
         actionType === 'suspend'
           ? cmT('modal_suspend_desc')
-          : actionType === 'remove'
+          : isRemove
           ? cmT('modal_remove_desc')
           : cmT('modal_reactivate_desc');
+      const confirmLabel = isRemove ? cmT('modal_remove_confirm_btn') : cmT('confirm_btn');
 
       content.innerHTML = `
-        <h3 style="margin-top:0;">${esc(title)}</h3>
-        <p style="font-size:0.9rem;color:var(--text-secondary);">${esc(desc)}</p>
-        <div style="background:var(--surface);padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;">
-          <strong>${esc(cust.full_name)}</strong> (<span dir="ltr">${esc(cust.email)}</span>)
+        <h3 style="margin-top:0;${isRemove ? 'color:var(--brand-red);' : ''}">${esc(title)}</h3>
+        <div style="${isRemove ? 'background:#FFF1F0;border:1.5px solid #FFCCC7;color:#A8071A;padding:12px 14px;border-radius:8px;margin-bottom:14px;font-weight:700;' : 'font-size:0.9rem;color:var(--text-secondary);margin-bottom:12px;'}">
+          ${esc(desc)}
+        </div>
+        <div style="background:var(--surface);padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;line-height:1.6;">
+          <div><strong>${esc(cmT('col_id'))}:</strong> <code dir="ltr">${esc(cust.id)}</code></div>
+          <div><strong>${esc(cmT('f_first_name').replace(' *', ''))} / ${esc(cmT('f_last_name').replace(' *', ''))}:</strong> ${esc(cust.full_name)}</div>
+          <div><strong>${esc(cmT('col_email'))}:</strong> <span dir="ltr">${esc(cust.email)}</span></div>
         </div>
         ${
           needsReason
@@ -759,19 +787,26 @@
         }
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
           <button type="button" class="btn-outline" onclick="app.closeGenericModal()">${esc(cmT('btn_cancel'))}</button>
-          <button type="button" class="${actionType === 'reactivate' ? 'btn-primary' : 'btn-red'}" onclick="adminCustomers.confirmStatusAction('${esc(actionType)}', '${esc(cust.id)}')">${esc(cmT('confirm_btn'))}</button>
+          <button type="button" id="cmConfirmStatusBtn" class="${actionType === 'reactivate' ? 'btn-primary' : 'btn-red'}" onclick="adminCustomers.confirmStatusAction('${esc(actionType)}', '${esc(cust.id)}')">${esc(confirmLabel)}</button>
         </div>
       `;
       bd.style.display = 'flex';
     },
 
     async confirmStatusAction(actionType, customerId) {
+      if (this._actionInFlight) return;
       const reasonEl = document.getElementById('cmStatusReasonInput');
       const reason = reasonEl ? reasonEl.value.trim() : '';
-      if ((actionType === 'suspend' || actionType === 'remove') && !reason) {
+      if (actionType === 'suspend' && !reason) {
         notify('Please enter a reason before confirming.');
         reasonEl?.focus();
         return;
+      }
+      const btn = document.getElementById('cmConfirmStatusBtn');
+      this._actionInFlight = true;
+      if (btn) {
+        btn.disabled = true;
+        if (actionType === 'remove') btn.textContent = cmT('modal_remove_deleting');
       }
       try {
         let res;
@@ -787,15 +822,28 @@
           });
         } else {
           res = await api(`/api/admin/customers/${encodeURIComponent(customerId)}`, {
-            method: 'DELETE',
-            body: JSON.stringify({ reason })
+            method: 'DELETE'
           });
+          // Immediately remove deleted customer from local list and clear selection
+          cmState.customers = cmState.customers.filter((c) => String(c.id) !== String(customerId));
+          cmState.selectedId = null;
+          if (cmState.form && String(cmState.form.id) === String(customerId)) {
+            cmState.formMode = null;
+            cmState.form = null;
+            cmState.formSnapshot = null;
+          }
         }
         if (window.app?.closeGenericModal) window.app.closeGenericModal();
-        notify(res.message);
+        notify(actionType === 'remove' ? cmT('msg_deleted_success') : res.message);
         await this.load();
       } catch (err) {
+        if (btn) {
+          btn.disabled = false;
+          if (actionType === 'remove') btn.textContent = cmT('modal_remove_confirm_btn');
+        }
         notify(err.message || 'Action failed.');
+      } finally {
+        this._actionInFlight = false;
       }
     },
 
@@ -931,9 +979,11 @@
       const selected = this.getSelectedCustomer();
       const canWrite = Boolean(cmState.permissions?.can_write);
       const selStatus = String(selected?.account_status || '').toLowerCase();
+      const selRole = String(selected?.role || 'customer').toLowerCase();
+      const isProtectedAdmin = ['admin', 'super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(selRole);
       const canSuspend = Boolean(selected && canWrite && ['active', 'pending_verification'].includes(selStatus));
       const canReactivate = Boolean(selected && canWrite && ['suspended', 'deactivated'].includes(selStatus));
-      const canRemove = Boolean(selected && canWrite && selStatus !== 'deactivated');
+      const canRemove = Boolean(selected && canWrite && !isProtectedAdmin);
 
       const st = cmState.stats;
 
