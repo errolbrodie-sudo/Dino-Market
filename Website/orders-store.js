@@ -605,25 +605,70 @@ async function markOrderEmailDispatched(orderId, { sent, recipient, subject, del
 
 /**
  * Fetch all orders from Supabase `public.orders` joined with `public.order_items`,
- * merged with any local-only SQLite fallback orders (deduplicated by order_number).
+ * merged with any local-only SQLite fallback orders (deduplicated by order_number),
+ * together with live-connection metadata and the authoritative total count.
  */
-async function listAllOrdersMerged() {
+async function listAllOrdersWithMeta() {
+  if (mockOrdersStoreForTests && Array.isArray(mockOrdersStoreForTests.orders)) {
+    const itemsByOrder = new Map();
+    for (const it of mockOrdersStoreForTests.order_items || []) {
+      const oid = String(it.order_id || '');
+      if (!itemsByOrder.has(oid)) itemsByOrder.set(oid, []);
+      itemsByOrder.get(oid).push(it);
+    }
+    const mockFormatted = mockOrdersStoreForTests.orders
+      .map((o) =>
+        formatSupabaseOrderRow({
+          ...o,
+          order_items: Array.isArray(o.order_items)
+            ? o.order_items
+            : Array.isArray(o.items)
+              ? o.items
+              : itemsByOrder.get(String(o.id)) || []
+        })
+      )
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const isLive = mockOrdersStoreForTests.supabaseLive !== false;
+    return {
+      orders: mockFormatted,
+      supabase_live: isLive,
+      total_orders_count: mockFormatted.length,
+      supabase_orders_count: isLive ? mockFormatted.length : 0,
+      source: isLive ? 'supabase' : 'local'
+    };
+  }
+
   const localOrders = db
     .prepare('SELECT * FROM orders ORDER BY created_at DESC')
     .all()
     .map(formatSqliteOrderRow);
 
   const sb = getServiceSupabase();
-  if (!sb) return localOrders;
+  if (!sb) {
+    return {
+      orders: localOrders,
+      supabase_live: false,
+      total_orders_count: localOrders.length,
+      supabase_orders_count: 0,
+      source: 'local'
+    };
+  }
 
   try {
     const { data, error } = await sb
       .from('orders')
       .select('*, order_items(*)')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .range(0, 4999);
 
     if (error || !Array.isArray(data)) {
-      return localOrders;
+      return {
+        orders: localOrders,
+        supabase_live: false,
+        total_orders_count: localOrders.length,
+        supabase_orders_count: 0,
+        source: 'local'
+      };
     }
 
     const sbFormatted = data.map(formatSupabaseOrderRow);
@@ -636,10 +681,152 @@ async function listAllOrdersMerged() {
         merged.push(loc);
       }
     }
-    return merged.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    merged.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    return {
+      orders: merged,
+      supabase_live: true,
+      total_orders_count: merged.length,
+      supabase_orders_count: sbFormatted.length,
+      source: 'supabase'
+    };
   } catch {
-    return localOrders;
+    return {
+      orders: localOrders,
+      supabase_live: false,
+      total_orders_count: localOrders.length,
+      supabase_orders_count: 0,
+      source: 'local'
+    };
   }
+}
+
+async function listAllOrdersMerged() {
+  const meta = await listAllOrdersWithMeta();
+  return meta.orders;
+}
+
+/**
+ * Search ALL orders stored in Supabase (never limited to 10 visible rows)
+ * by Order # or by Customer name (first, last, or full name — case-insensitive),
+ * returning both matching orders and auto-suggest dropdown items.
+ */
+async function searchAdminOrders({
+  searchBy = 'order_number',
+  q = '',
+  customerId = '',
+  customerEmail = '',
+  orderNumber = '',
+  limit = 25
+} = {}) {
+  const mode = String(searchBy || 'order_number').trim().toLowerCase() === 'customer' ? 'customer' : 'order_number';
+  const query = String(q || '').trim();
+  const qLower = query.toLowerCase();
+  const exactOrderNum = String(orderNumber || '').trim();
+  const exactCustomerId = String(customerId || '').trim();
+  const exactCustomerEmail = String(customerEmail || '').trim().toLowerCase();
+  const maxSuggestions = Math.max(1, Math.min(100, parseInt(limit, 10) || 25));
+
+  const meta = await listAllOrdersWithMeta();
+  const allOrders = meta.orders || [];
+
+  let matchingOrders = [];
+  let suggestions = [];
+
+  if (exactOrderNum) {
+    const targetLower = exactOrderNum.toLowerCase();
+    matchingOrders = allOrders.filter(
+      (o) => String(o.order_number || '').trim().toLowerCase() === targetLower
+    );
+    suggestions = matchingOrders.slice(0, maxSuggestions).map((o) => ({
+      order_id: o.id,
+      order_number: o.order_number,
+      customer_id: o.customer_id || null,
+      customer_name: o.customer_name || '',
+      customer_email: o.customer_email || '',
+      total_amount: Number(o.total_amount ?? o.total_ils ?? 0),
+      status: o.status || 'pending',
+      created_at: o.created_at || ''
+    }));
+  } else if (exactCustomerId || exactCustomerEmail) {
+    matchingOrders = allOrders.filter((o) => {
+      if (exactCustomerId) {
+        return String(o.customer_id || '').trim() === exactCustomerId;
+      }
+      return String(o.customer_email || '').trim().toLowerCase() === exactCustomerEmail;
+    });
+  } else if (mode === 'order_number') {
+    matchingOrders = !qLower
+      ? allOrders
+      : allOrders.filter((o) => String(o.order_number || '').toLowerCase().includes(qLower));
+
+    suggestions = matchingOrders.slice(0, maxSuggestions).map((o) => ({
+      order_id: o.id,
+      order_number: o.order_number,
+      customer_id: o.customer_id || null,
+      customer_name: o.customer_name || '',
+      customer_email: o.customer_email || '',
+      total_amount: Number(o.total_amount ?? o.total_ils ?? 0),
+      status: o.status || 'pending',
+      created_at: o.created_at || ''
+    }));
+  } else {
+    // Customer search: case-insensitive match on first name, last name, or full name
+    const tokens = qLower.split(/\s+/).filter(Boolean);
+    matchingOrders = !qLower
+      ? allOrders
+      : allOrders.filter((o) => {
+          const fullName = String(o.customer_name || '').trim().toLowerCase();
+          if (!fullName) return false;
+          if (fullName.includes(qLower)) return true;
+          const nameParts = fullName.split(/\s+/).filter(Boolean);
+          return tokens.every((tok) => nameParts.some((part) => part.includes(tok)));
+        });
+
+    // Aggregate distinct customers (by unique customer_id when available, else guest email)
+    const customerMap = new Map();
+    for (const o of matchingOrders) {
+      const cid = o.customer_id ? String(o.customer_id).trim() : '';
+      const email = String(o.customer_email || '').trim();
+      const name = String(o.customer_name || '').trim();
+      const key = cid ? `id:${cid}` : `guest:${email.toLowerCase() || name.toLowerCase()}`;
+      if (!customerMap.has(key)) {
+        customerMap.set(key, {
+          key,
+          customer_id: cid || null,
+          customer_name: name || email || 'Guest Customer',
+          customer_email: email,
+          order_count: 0
+        });
+      }
+      customerMap.get(key).order_count += 1;
+    }
+
+    const distinctCustomers = Array.from(customerMap.values());
+    // Count how many distinct customers share the exact same normalized name
+    const nameCounts = new Map();
+    for (const c of distinctCustomers) {
+      const normName = String(c.customer_name || '').trim().toLowerCase();
+      nameCounts.set(normName, (nameCounts.get(normName) || 0) + 1);
+    }
+
+    suggestions = distinctCustomers
+      .sort((a, b) => a.customer_name.localeCompare(b.customer_name))
+      .slice(0, maxSuggestions)
+      .map((c) => ({
+        ...c,
+        has_duplicate_name: (nameCounts.get(String(c.customer_name || '').trim().toLowerCase()) || 0) > 1
+      }));
+  }
+
+  return {
+    search_by: mode,
+    query,
+    orders: matchingOrders,
+    total_matches: matchingOrders.length,
+    total_orders_count: meta.total_orders_count,
+    supabase_live: meta.supabase_live,
+    suggestions
+  };
 }
 
 /**
@@ -711,7 +898,9 @@ module.exports = {
   findOrderByIdempotencyKey,
   saveOrderToSupabaseAndLocal,
   markOrderEmailDispatched,
+  listAllOrdersWithMeta,
   listAllOrdersMerged,
+  searchAdminOrders,
   updateOrderStatusAndPayment,
   sanitizeOrderItemForStorage,
   formatSupabaseOrderRow,

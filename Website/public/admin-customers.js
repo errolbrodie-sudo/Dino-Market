@@ -793,6 +793,19 @@
       bd.style.display = 'flex';
     },
 
+    closeModal() {
+      if (typeof window !== 'undefined' && window.app && typeof window.app.closeGenericModal === 'function') {
+        window.app.closeGenericModal();
+      }
+      const bd = document.getElementById('genericModalBackdrop');
+      if (bd) {
+        bd.style.display = 'none';
+        bd.classList.remove('open');
+      }
+      const content = document.getElementById('genericModalContent');
+      if (content) content.innerHTML = '';
+    },
+
     async confirmStatusAction(actionType, customerId) {
       if (this._actionInFlight) return;
       const reasonEl = document.getElementById('cmStatusReasonInput');
@@ -807,6 +820,9 @@
       if (btn) {
         btn.disabled = true;
         if (actionType === 'remove') btn.textContent = cmT('modal_remove_deleting');
+      }
+      if (actionType === 'remove') {
+        this.closeModal();
       }
       try {
         let res;
@@ -833,7 +849,7 @@
             cmState.formSnapshot = null;
           }
         }
-        if (window.app?.closeGenericModal) window.app.closeGenericModal();
+        this.closeModal();
         notify(actionType === 'remove' ? cmT('msg_deleted_success') : res.message);
         await this.load();
       } catch (err) {
@@ -871,7 +887,7 @@
           method: 'POST',
           body: JSON.stringify({})
         });
-        if (window.app?.closeGenericModal) window.app.closeGenericModal();
+        this.closeModal();
         notify(res.message || 'Password reset email sent.');
       } catch (err) {
         notify(err.message || 'Unable to send password reset email.');
@@ -1115,9 +1131,13 @@
           ${cmState.formMode && cmState.form ? this.renderCustomerFormPanel() : ''}
 
           <!-- 12-Column Scrollable Customer Listing Table (Max 10 Visible Rows, Sticky Headings) -->
-          <div style="max-height:460px;overflow:auto;border:1px solid var(--border);border-radius:10px;">
-            <table class="data-table" style="margin:0;">
-              <thead style="position:sticky;top:0;z-index:3;background:#F8FAFC;">
+          <div
+            id="adminCustomersTableWrap"
+            class="admin-catalogue-scroll-wrap ${cmState.customers.length <= 10 ? 'no-vscroll' : ''}"
+            onscroll="adminCustomers._scrollTop = this.scrollTop"
+          >
+            <table class="data-table admin-catalogue-table admin-customers-table" style="margin:0;">
+              <thead>
                 <tr>
                   <th style="width:42px;text-align:center;">${esc(cmT('col_select'))}</th>
                   <th>${esc(cmT('col_id'))}</th>
@@ -1143,6 +1163,7 @@
                           const stKey = `status_${String(c.account_status || 'active').toLowerCase()}`;
                           return `
                           <tr
+                            data-customer-id="${esc(c.id)}"
                             class="${isSel ? 'admin-product-row-selected' : ''}"
                             style="cursor:pointer;"
                             onclick="adminCustomers.toggleSelect('${esc(c.id)}')"
@@ -1181,6 +1202,71 @@
           </div>
         </div>
       `;
+      this.syncCustomersScrollContainer();
+      const nextCustWrap = document.getElementById('adminCustomersTableWrap');
+      if (nextCustWrap && this._scrollTop > 0 && cmState.customers.length > 10) {
+        nextCustWrap.scrollTop = this._scrollTop;
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.syncCustomersScrollContainer());
+      }
+      setTimeout(() => this.syncCustomersScrollContainer(), 180);
+      if (!this._resizeListenerBound && typeof window !== 'undefined') {
+        this._resizeListenerBound = true;
+        window.addEventListener('resize', () => this.syncCustomersScrollContainer());
+      }
+    },
+
+    syncCustomersScrollContainer() {
+      const wrap = document.getElementById('adminCustomersTableWrap');
+      if (!wrap) return;
+      const table = wrap.querySelector('table.admin-customers-table');
+      if (!table) return;
+      const thead = table.querySelector('thead');
+      const dataRows = Array.from(table.querySelectorAll('tbody tr[data-customer-id]'));
+      const maxVisibleRows = 10;
+
+      if (dataRows.length <= maxVisibleRows) {
+        wrap.classList.add('no-vscroll');
+        wrap.style.height = 'auto';
+        wrap.style.maxHeight = 'none';
+        wrap.style.overflowY = 'visible';
+        wrap.scrollTop = 0;
+        this._scrollTop = 0;
+        return;
+      }
+
+      wrap.classList.remove('no-vscroll');
+      wrap.style.overflowY = 'auto';
+
+      const rawHeaderH = thead ? thead.getBoundingClientRect().height : 0;
+      const headerHeight = rawHeaderH > 0 ? rawHeaderH : 44;
+      const rowHeights = dataRows.map((tr) => {
+        const h = tr.getBoundingClientRect().height;
+        return h > 0 ? h : 46;
+      });
+
+      let windowSum = 0;
+      for (let i = 0; i < maxVisibleRows; i++) {
+        windowSum += rowHeights[i];
+      }
+      let minTenRowsHeight = windowSum;
+      for (let i = maxVisibleRows; i < rowHeights.length; i++) {
+        windowSum += rowHeights[i] - rowHeights[i - maxVisibleRows];
+        if (windowSum < minTenRowsHeight) {
+          minTenRowsHeight = windowSum;
+        }
+      }
+
+      const targetHeight = Math.floor(headerHeight + minTenRowsHeight);
+      const isSmallViewport = typeof window !== 'undefined' && window.innerWidth <= 1024;
+      const viewportCap = isSmallViewport
+        ? Math.max(320, Math.floor(window.innerHeight * 0.58))
+        : targetHeight;
+      const finalHeight = Math.min(targetHeight, viewportCap);
+
+      wrap.style.height = `${finalHeight}px`;
+      wrap.style.maxHeight = `${finalHeight}px`;
     },
 
     renderCustomerFormPanel() {

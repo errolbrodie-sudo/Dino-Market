@@ -1527,25 +1527,49 @@ body[data-view="region"] .header-whatsapp-btn span {
   width: 100%;
   overflow-x: auto;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dm-green) #ECE7DC;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  max-height: 640px;
+  max-height: 600px;
   background: var(--dm-white);
   border: 1px solid var(--dm-line);
   border-radius: 12px;
+  box-sizing: border-box;
+}
+
+.admin-catalogue-scroll-wrap::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.admin-catalogue-scroll-wrap::-webkit-scrollbar-track {
+  background: #F1ECE2;
+  border-radius: 8px;
+}
+
+.admin-catalogue-scroll-wrap::-webkit-scrollbar-thumb {
+  background: var(--dm-green);
+  border-radius: 8px;
+  border: 2px solid #F1ECE2;
 }
 
 .admin-catalogue-scroll-wrap.no-vscroll {
-  max-height: none;
-  overflow-y: visible;
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: visible !important;
+  scrollbar-gutter: auto;
 }
 
+.data-table.admin-catalogue-table,
 .admin-catalogue-table {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
 }
 
+.data-table.admin-catalogue-table thead th,
 .admin-catalogue-table thead th {
   position: sticky;
   top: 0;
@@ -1554,6 +1578,7 @@ body[data-view="region"] .header-whatsapp-btn span {
   border-bottom: 1.5px solid var(--dm-line-strong);
   box-shadow: 0 1px 0 var(--dm-line-strong);
   white-space: nowrap;
+  text-align: start;
 }
 
 .admin-catalogue-table tbody td {
@@ -1806,7 +1831,7 @@ body[data-view="region"] .header-whatsapp-btn span {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  text-align: left;
+  text-align: start;
   padding: 9px 12px;
   border: none;
   border-bottom: 1px solid #F1ECE2;
@@ -1874,6 +1899,84 @@ body[data-view="region"] .header-whatsapp-btn span {
   color: var(--dm-green);
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+/* Admin Orders Search Panel */
+.admin-orders-search-by-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.admin-orders-search-by-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--dm-text-2);
+}
+
+.admin-orders-search-select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 10px;
+  background: #FFFFFF;
+  font-size: 0.92rem;
+  color: var(--dm-ink);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.admin-orders-search-select:focus {
+  outline: 2px solid var(--dm-green);
+  outline-offset: 1px;
+  border-color: var(--dm-green);
+}
+
+.admin-orders-search-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-orders-dropdown-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-orders-dropdown-sub {
+  font-size: 0.76rem;
+  color: var(--dm-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-orders-results-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #E7F4EC;
+  border: 1px solid var(--dm-green);
+  color: var(--dm-green);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.admin-orders-empty-state {
+  padding: 22px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-weight: 600;
+  background: var(--dm-cream);
+  border: 1px solid var(--dm-line);
+  border-radius: 12px;
 }
 
 .country-pill-badge {

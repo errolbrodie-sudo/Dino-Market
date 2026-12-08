@@ -124,6 +124,20 @@ const state = {
   adminBarcodeFilter: null, // null | { id: string, barcode: string, product: object }
   adminCatalogueScrollTop: 0,
   adminResetCatalogueScroll: false,
+  adminOrderSearchOpen: false,
+  adminOrderSearchBy: 'order_number', // 'order_number' | 'customer'
+  adminOrderSearchQuery: '',
+  adminOrderSearchSuggestions: [],
+  adminOrderSearchLoading: false,
+  adminOrderSearchError: '',
+  adminOrderSearchDropdownOpen: false,
+  adminOrderSearchActiveIdx: -1,
+  adminOrderSearchSeq: 0,
+  adminOrderSearchTimer: null,
+  adminOrderActiveFilter: null, // null | { type, label, order_number?, customer_id?, customer_email?, customer_name?, query? }
+  adminFilteredOrders: null, // null | Array of matching orders
+  adminOrdersScrollTop: 0,
+  adminResetOrdersScroll: false,
   adminAddProductOpen: false,
   adminProductFormMode: null, // null | 'add' | 'edit'
   adminSelectedProductId: null,
@@ -161,32 +175,245 @@ const state = {
 };
 
 const WORLD_COUNTRIES = [
-  'Afghanistan','Albania','Algeria','Andorra','Angola','Antigua and Barbuda','Argentina','Armenia','Australia','Austria','Azerbaijan',
-  'Bahamas','Bahrain','Bangladesh','Barbados','Belarus','Belgium','Belize','Benin','Bhutan','Bolivia','Bosnia and Herzegovina','Botswana','Brazil','Brunei','Bulgaria','Burkina Faso','Burundi',
-  'Cabo Verde','Cambodia','Cameroon','Canada','Central African Republic','Chad','Chile','China','Colombia','Comoros','Congo','Costa Rica','Croatia','Cuba','Cyprus','Czechia',
-  'Denmark','Djibouti','Dominica','Dominican Republic',
-  'Ecuador','Egypt','El Salvador','Equatorial Guinea','Eritrea','Estonia','Eswatini','Ethiopia',
-  'Fiji','Finland','France',
-  'Gabon','Gambia','Georgia','Germany','Ghana','Greece','Grenada','Guatemala','Guinea','Guinea-Bissau','Guyana',
-  'Haiti','Honduras','Hong Kong','Hungary',
-  'Iceland','India','Indonesia','Iran','Iraq','Ireland','Israel','Italy',
-  'Jamaica','Japan','Jordan',
-  'Kazakhstan','Kenya','Kiribati','Kuwait','Kyrgyzstan',
-  'Laos','Latvia','Lebanon','Lesotho','Liberia','Libya','Liechtenstein','Lithuania','Luxembourg',
-  'Madagascar','Malawi','Malaysia','Maldives','Mali','Malta','Marshall Islands','Mauritania','Mauritius','Mexico','Micronesia','Moldova','Monaco','Mongolia','Montenegro','Morocco','Mozambique','Myanmar',
-  'Namibia','Nauru','Nepal','Netherlands','New Zealand','Nicaragua','Niger','Nigeria','North Korea','North Macedonia','Norway',
+  'Afghanistan', 'Albania', 'Algeria', 'Andorra', 'Angola', 'Antigua and Barbuda', 'Argentina', 'Armenia', 'Australia', 'Austria', 'Azerbaijan',
+  'Bahamas', 'Bahrain', 'Bangladesh', 'Barbados', 'Belarus', 'Belgium', 'Belize', 'Benin', 'Bhutan', 'Bolivia', 'Bosnia and Herzegovina', 'Botswana', 'Brazil', 'Brunei', 'Bulgaria', 'Burkina Faso', 'Burundi',
+  'Cabo Verde', 'Cambodia', 'Cameroon', 'Canada', 'Central African Republic', 'Chad', 'Chile', 'China', 'Colombia', 'Comoros', 'Congo', 'Costa Rica', 'Croatia', 'Cuba', 'Cyprus', 'Czechia',
+  'Denmark', 'Djibouti', 'Dominica', 'Dominican Republic',
+  'Ecuador', 'Egypt', 'El Salvador', 'Equatorial Guinea', 'Eritrea', 'Estonia', 'Eswatini', 'Ethiopia',
+  'Fiji', 'Finland', 'France',
+  'Gabon', 'Gambia', 'Georgia', 'Germany', 'Ghana', 'Greece', 'Grenada', 'Guatemala', 'Guinea', 'Guinea-Bissau', 'Guyana',
+  'Haiti', 'Honduras', 'Hong Kong', 'Hungary',
+  'Iceland', 'India', 'Indonesia', 'Iran', 'Iraq', 'Ireland', 'Israel', 'Italy',
+  'Jamaica', 'Japan', 'Jordan',
+  'Kazakhstan', 'Kenya', 'Kiribati', 'Kuwait', 'Kyrgyzstan',
+  'Laos', 'Latvia', 'Lebanon', 'Lesotho', 'Liberia', 'Libya', 'Liechtenstein', 'Lithuania', 'Luxembourg',
+  'Madagascar', 'Malawi', 'Malaysia', 'Maldives', 'Mali', 'Malta', 'Marshall Islands', 'Mauritania', 'Mauritius', 'Mexico', 'Micronesia', 'Moldova', 'Monaco', 'Mongolia', 'Montenegro', 'Morocco', 'Mozambique', 'Myanmar',
+  'Namibia', 'Nauru', 'Nepal', 'Netherlands', 'New Zealand', 'Nicaragua', 'Niger', 'Nigeria', 'North Korea', 'North Macedonia', 'Norway',
   'Oman',
-  'Pakistan','Palau','Palestine','Panama','Papua New Guinea','Paraguay','Peru','Philippines','Poland','Portugal',
+  'Pakistan', 'Palau', 'Palestine', 'Panama', 'Papua New Guinea', 'Paraguay', 'Peru', 'Philippines', 'Poland', 'Portugal',
   'Qatar',
-  'Romania','Russia','Rwanda',
-  'Saint Kitts and Nevis','Saint Lucia','Saint Vincent and the Grenadines','Samoa','San Marino','Sao Tome and Principe','Saudi Arabia','Senegal','Serbia','Seychelles','Sierra Leone','Singapore','Slovakia','Slovenia','Solomon Islands','Somalia','South Africa','South Korea','South Sudan','Spain','Sri Lanka','Sudan','Suriname','Sweden','Switzerland','Syria',
-  'Taiwan','Tajikistan','Tanzania','Thailand','Timor-Leste','Togo','Tonga','Trinidad and Tobago','Tunisia','Turkey','Turkmenistan','Tuvalu',
-  'Uganda','Ukraine','United Arab Emirates','United Kingdom','United States','Uruguay','Uzbekistan',
-  'Vanuatu','Vatican City','Venezuela','Vietnam',
-  'Yemen','Zambia','Zimbabwe'
+  'Romania', 'Russia', 'Rwanda',
+  'Saint Kitts and Nevis', 'Saint Lucia', 'Saint Vincent and the Grenadines', 'Samoa', 'San Marino', 'Sao Tome and Principe', 'Saudi Arabia', 'Senegal', 'Serbia', 'Seychelles', 'Sierra Leone', 'Singapore', 'Slovakia', 'Slovenia', 'Solomon Islands', 'Somalia', 'South Africa', 'South Korea', 'South Sudan', 'Spain', 'Sri Lanka', 'Sudan', 'Suriname', 'Sweden', 'Switzerland', 'Syria',
+  'Taiwan', 'Tajikistan', 'Tanzania', 'Thailand', 'Timor-Leste', 'Togo', 'Tonga', 'Trinidad and Tobago', 'Tunisia', 'Turkey', 'Turkmenistan', 'Tuvalu',
+  'Uganda', 'Ukraine', 'United Arab Emirates', 'United Kingdom', 'United States', 'Uruguay', 'Uzbekistan',
+  'Vanuatu', 'Vatican City', 'Venezuela', 'Vietnam',
+  'Yemen', 'Zambia', 'Zimbabwe'
 ];
 
 const FOUR_REGION_COUNTRIES = ['India', 'Thailand', 'Sri Lanka', 'Philippines'];
+
+const ADMIN_ORDERS_I18N = {
+  en: {
+    headingTitle: 'Orders Management',
+    ordersWord: 'Orders',
+    supabaseLive: 'Supabase Live',
+    searchAnOrder: 'Search an order',
+    refresh: 'Refresh',
+    searchBy: 'Search By',
+    orderNumberOption: 'Order #',
+    customerOption: 'Customer',
+    searchLabel: 'Search',
+    searchOrderPlaceholder: 'Enter complete or partial Order #...',
+    searchCustomerPlaceholder: 'Enter customer first name, last name, or full name...',
+    clearSearch: 'Clear Search',
+    cancel: 'Cancel',
+    noMatchingOrders: 'No matching orders found.',
+    noOrdersYet: 'No customer orders placed yet. Complete a test checkout (Guest or Signed-In) to manage orders here.',
+    searching: 'Searching orders in Supabase...',
+    searchError: 'Unable to search orders. Please try again.',
+    showingMatching: 'Showing {count} matching order(s)',
+    filteredByOrder: 'Order #',
+    filteredByCustomer: 'Customer',
+    ordersCountBadge: '{count} order(s)',
+    colOrderNum: 'Order #',
+    colCustomer: 'Customer',
+    colItems: 'Items',
+    colTotal: 'Total (₪)',
+    colOrderStatus: 'Order Status',
+    colPaymentStatus: 'Payment Status',
+    colActions: 'Actions',
+    btnUpdate: 'Update',
+    btnRefund: 'Refund',
+    stockDeducted: '✓ Stock Deducted'
+  },
+  he: {
+    headingTitle: 'ניהול הזמנות',
+    ordersWord: 'הזמנות',
+    supabaseLive: 'Supabase חי',
+    searchAnOrder: 'חיפוש הזמנה',
+    refresh: 'רענון',
+    searchBy: 'חיפוש לפי',
+    orderNumberOption: 'מס׳ הזמנה',
+    customerOption: 'לקוח',
+    searchLabel: 'חיפוש',
+    searchOrderPlaceholder: 'הזינו מספר הזמנה מלא או חלקי...',
+    searchCustomerPlaceholder: 'הזינו שם פרטי, שם משפחה או שם מלא של לקוח...',
+    clearSearch: 'נקה חיפוש',
+    cancel: 'ביטול',
+    noMatchingOrders: 'לא נמצאו הזמנות תואמות.',
+    noOrdersYet: 'טרם בוצעו הזמנות לקוחות. בצעו הזמנה לדוגמה כדי לנהל הזמנות כאן.',
+    searching: 'מחפש הזמנות ב-Supabase...',
+    searchError: 'לא ניתן לחפש הזמנות כרגע. אנא נסו שוב.',
+    showingMatching: 'מציג {count} הזמנות תואמות',
+    filteredByOrder: 'מס׳ הזמנה',
+    filteredByCustomer: 'לקוח',
+    ordersCountBadge: '{count} הזמנות',
+    colOrderNum: 'מס׳ הזמנה',
+    colCustomer: 'לקוח',
+    colItems: 'פריטים',
+    colTotal: 'סה״כ (₪)',
+    colOrderStatus: 'סטטוס הזמנה',
+    colPaymentStatus: 'סטטוס תשלום',
+    colActions: 'פעולות',
+    btnUpdate: 'עדכון',
+    btnRefund: 'זיכוי',
+    stockDeducted: '✓ מלאי עודכן'
+  },
+  tl: {
+    headingTitle: 'Pamamahala ng mga Order',
+    ordersWord: 'mga Order',
+    supabaseLive: 'Supabase Live',
+    searchAnOrder: 'Maghanap ng order',
+    refresh: 'I-refresh',
+    searchBy: 'Hanapin ayon sa',
+    orderNumberOption: 'Order #',
+    customerOption: 'Customer',
+    searchLabel: 'Maghanap',
+    searchOrderPlaceholder: 'Ilagay ang kumpleto o bahaging Order #...',
+    searchCustomerPlaceholder: 'Ilagay ang pangalan, apelyido, o buong pangalan ng customer...',
+    clearSearch: 'I-clear ang Paghahanap',
+    cancel: 'Kanselahin',
+    noMatchingOrders: 'Walang nahanap na katugmang order.',
+    noOrdersYet: 'Wala pang order ng customer. Kumpletuhin ang isang test checkout upang pamahalaan ang mga order dito.',
+    searching: 'Naghahanap ng mga order sa Supabase...',
+    searchError: 'Hindi mahanap ang mga order. Pakisubukan muli.',
+    showingMatching: 'Nagpapakita ng {count} katugmang order',
+    filteredByOrder: 'Order #',
+    filteredByCustomer: 'Customer',
+    ordersCountBadge: '{count} order',
+    colOrderNum: 'Order #',
+    colCustomer: 'Customer',
+    colItems: 'Mga Item',
+    colTotal: 'Kabuuan (₪)',
+    colOrderStatus: 'Status ng Order',
+    colPaymentStatus: 'Status ng Bayad',
+    colActions: 'Mga Aksyon',
+    btnUpdate: 'I-update',
+    btnRefund: 'I-refund',
+    stockDeducted: '✓ Nabawas sa Stock'
+  },
+  th: {
+    headingTitle: 'การจัดการคำสั่งซื้อ',
+    ordersWord: 'คำสั่งซื้อ',
+    supabaseLive: 'Supabase Live',
+    searchAnOrder: 'ค้นหาคำสั่งซื้อ',
+    refresh: 'รีเฟรช',
+    searchBy: 'ค้นหาตาม',
+    orderNumberOption: 'หมายเลขคำสั่งซื้อ',
+    customerOption: 'ลูกค้า',
+    searchLabel: 'ค้นหา',
+    searchOrderPlaceholder: 'กรอกหมายเลขคำสั่งซื้อทั้งหมดหรือบางส่วน...',
+    searchCustomerPlaceholder: 'กรอกชื่อ นามสกุล หรือชื่อเต็มของลูกค้า...',
+    clearSearch: 'ล้างการค้นหา',
+    cancel: 'ยกเลิก',
+    noMatchingOrders: 'ไม่พบคำสั่งซื้อที่ตรงกัน',
+    noOrdersYet: 'ยังไม่มีคำสั่งซื้อจากลูกค้า',
+    searching: 'กำลังค้นหาคำสั่งซื้อใน Supabase...',
+    searchError: 'ไม่สามารถค้นหาคำสั่งซื้อได้ กรุณาลองใหม่อีกครั้ง',
+    showingMatching: 'แสดง {count} คำสั่งซื้อที่ตรงกัน',
+    filteredByOrder: 'หมายเลขคำสั่งซื้อ',
+    filteredByCustomer: 'ลูกค้า',
+    ordersCountBadge: '{count} คำสั่งซื้อ',
+    colOrderNum: 'หมายเลขคำสั่งซื้อ',
+    colCustomer: 'ลูกค้า',
+    colItems: 'รายการสินค้า',
+    colTotal: 'ยอดรวม (₪)',
+    colOrderStatus: 'สถานะคำสั่งซื้อ',
+    colPaymentStatus: 'สถานะการชำระเงิน',
+    colActions: 'การดำเนินการ',
+    btnUpdate: 'อัปเดต',
+    btnRefund: 'คืนเงิน',
+    stockDeducted: '✓ ตัดสต็อกแล้ว'
+  },
+  hi: {
+    headingTitle: 'ऑर्डर प्रबंधन',
+    ordersWord: 'ऑर्डर',
+    supabaseLive: 'Supabase लाइव',
+    searchAnOrder: 'ऑर्डर खोजें',
+    refresh: 'रीफ़्रेश करें',
+    searchBy: 'खोज का प्रकार',
+    orderNumberOption: 'ऑर्डर #',
+    customerOption: 'ग्राहक',
+    searchLabel: 'खोजें',
+    searchOrderPlaceholder: 'पूरा या आंशिक ऑर्डर # दर्ज करें...',
+    searchCustomerPlaceholder: 'ग्राहक का पहला नाम, उपनाम या पूरा नाम दर्ज करें...',
+    clearSearch: 'खोज साफ़ करें',
+    cancel: 'रद्द करें',
+    noMatchingOrders: 'कोई मेल खाता ऑर्डर नहीं मिला।',
+    noOrdersYet: 'अभी तक कोई ग्राहक ऑर्डर नहीं दिया गया है।',
+    searching: 'Supabase में ऑर्डर खोजे जा रहे हैं...',
+    searchError: 'ऑर्डर खोजने में असमर्थ। कृपया पुनः प्रयास करें।',
+    showingMatching: '{count} मेल खाते ऑर्डर दिखाए जा रहे हैं',
+    filteredByOrder: 'ऑर्डर #',
+    filteredByCustomer: 'ग्राहक',
+    ordersCountBadge: '{count} ऑर्डर',
+    colOrderNum: 'ऑर्डर #',
+    colCustomer: 'ग्राहक',
+    colItems: 'आइटम',
+    colTotal: 'कुल (₪)',
+    colOrderStatus: 'ऑर्डर स्थिति',
+    colPaymentStatus: 'भुगतान स्थिति',
+    colActions: 'कार्रवाई',
+    btnUpdate: 'अपडेट करें',
+    btnRefund: 'रिफ़ंड',
+    stockDeducted: '✓ स्टॉक घटाया गया'
+  },
+  si: {
+    headingTitle: 'ඇණවුම් කළමනාකරණය',
+    ordersWord: 'ඇණවුම්',
+    supabaseLive: 'Supabase සජීවී',
+    searchAnOrder: 'ඇණවුමක් සොයන්න',
+    refresh: 'නැවුම් කරන්න',
+    searchBy: 'සෙවුම් ක්‍රමය',
+    orderNumberOption: 'ඇණවුම් #',
+    customerOption: 'පාරිභෝගිකයා',
+    searchLabel: 'සොයන්න',
+    searchOrderPlaceholder: 'සම්පූර්ණ හෝ අර්ධ ඇණවුම් අංකය ඇතුළත් කරන්න...',
+    searchCustomerPlaceholder: 'පාරිභෝගිකයාගේ මුල් නම, අවසන් නම හෝ සම්පූර්ණ නම ඇතුළත් කරන්න...',
+    clearSearch: 'සෙවුම මකන්න',
+    cancel: 'අවලංගු කරන්න',
+    noMatchingOrders: 'ගැලපෙන ඇණවුම් හමු නොවීය.',
+    noOrdersYet: 'තවම පාරිභෝගික ඇණවුම් කිසිවක් නොමැත.',
+    searching: 'Supabase හි ඇණවුම් සොයමින්...',
+    searchError: 'ඇණවුම් සෙවීමට නොහැකි විය. කරුණාකර නැවත උත්සාහ කරන්න.',
+    showingMatching: 'ගැලපෙන ඇණවුම් {count} ක් පෙන්වයි',
+    filteredByOrder: 'ඇණවුම් #',
+    filteredByCustomer: 'පාරිභෝගිකයා',
+    ordersCountBadge: 'ඇණවුම් {count}',
+    colOrderNum: 'ඇණවුම් #',
+    colCustomer: 'පාරිභෝගිකයා',
+    colItems: 'අයිතම',
+    colTotal: 'මුළු එකතුව (₪)',
+    colOrderStatus: 'ඇණවුම් තත්ත්වය',
+    colPaymentStatus: 'ගෙවීම් තත්ත්වය',
+    colActions: 'ක්‍රියා',
+    btnUpdate: 'යාවත්කාලීන කරන්න',
+    btnRefund: 'මුදල් ආපසු ගෙවන්න',
+    stockDeducted: '✓ තොග අඩු කරන ලදී'
+  }
+};
+
+function tao(key, vars = null) {
+  const lang = state.lang || 'en';
+  const dict = ADMIN_ORDERS_I18N[lang] || ADMIN_ORDERS_I18N.en;
+  let str = dict[key] !== undefined ? dict[key] : (ADMIN_ORDERS_I18N.en[key] ?? key);
+  if (vars && typeof vars === 'object') {
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+    }
+  }
+  return str;
+}
 
 function getCookie(name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1944,7 +2171,7 @@ const PLACEHOLDER_PRODUCT_IMG = '/images/brand/product-placeholder.svg';
  */
 try {
   localStorage.removeItem('dinu_catalog_products');
-} catch {}
+} catch { }
 
 function getLocalProducts() {
   return [];
@@ -2351,6 +2578,7 @@ const app = {
         this.syncHeaderHeight();
         if (state.currentView === 'admin') {
           this.syncAdminCatalogueScrollContainer();
+          this.syncAdminOrdersScrollContainer();
         }
       });
       await this.loadProducts();
@@ -2432,7 +2660,7 @@ const app = {
             await this.hydrateSupabaseCustomerSession(data.session.user);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
 
       sbClient.auth.onAuthStateChange(async (event, session) => {
         if (event === 'SIGNED_IN' && session?.user) {
@@ -2470,13 +2698,13 @@ const app = {
         }))
         .filter((it) => it.product_id && it.quantity > 0);
       localStorage.setItem('dinu_guest_cart_v1', JSON.stringify(minimal));
-    } catch {}
+    } catch { }
   },
 
   clearGuestCartStorage() {
     try {
       localStorage.removeItem('dinu_guest_cart_v1');
-    } catch {}
+    } catch { }
   },
 
   buildHydratedCartFromRows(rows) {
@@ -2525,12 +2753,12 @@ const app = {
       items.length === 0
         ? 0
         : qualifiesFree
-        ? 0
-        : state.checkout.delivery_method === 'locker'
-        ? Number(activeZone.locker_rate_ils || 19)
-        : state.checkout.delivery_method === 'express'
-        ? Number(activeZone.standard_rate_ils || 29) + 15
-        : Number(activeZone.standard_rate_ils || 29);
+          ? 0
+          : state.checkout.delivery_method === 'locker'
+            ? Number(activeZone.locker_rate_ils || 19)
+            : state.checkout.delivery_method === 'express'
+              ? Number(activeZone.standard_rate_ils || 29) + 15
+              : Number(activeZone.standard_rate_ils || 29);
     const total = Number((subtotal + deliveryFee).toFixed(2));
     const vatIncluded = Number((total - total / 1.18).toFixed(2));
 
@@ -2667,7 +2895,7 @@ const app = {
     if (state.realtimeDebounceTimer) clearTimeout(state.realtimeDebounceTimer);
     state.realtimeDebounceTimer = setTimeout(async () => {
       try {
-        await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => {});
+        await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => { });
         const [allData, cartData] = await Promise.all([
           apiFetch('/api/products?limit=0&refresh=1'),
           apiFetch('/api/cart')
@@ -2999,8 +3227,8 @@ const app = {
         <div style="font-family:var(--dm-font-display);font-weight:800;font-size:0.86rem;letter-spacing:0.6px;text-transform:uppercase;color:var(--dm-muted);margin-bottom:10px;">Four Home Kitchens</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           ${KITCHEN_ORDER.map((slug) => {
-            const k = KITCHEN_STOREFRONTS[slug];
-            return `
+      const k = KITCHEN_STOREFRONTS[slug];
+      return `
               <button
                 type="button"
                 class="${k.tintClass}"
@@ -3011,15 +3239,15 @@ const app = {
                 <span>${escapeHtml(k.name)}</span>
               </button>
             `;
-          }).join('')}
+    }).join('')}
         </div>
       </div>
       <div>
         <div style="font-family:var(--dm-font-display);font-weight:800;font-size:0.86rem;letter-spacing:0.6px;text-transform:uppercase;color:var(--dm-muted);margin-bottom:8px;">Shop Aisles</div>
         <div style="display:flex;flex-direction:column;gap:4px;">
           ${activeDepts
-            .map(
-              (cat) => `
+        .map(
+          (cat) => `
               <button
                 type="button"
                 style="min-height:44px;text-align:left;background:none;border:none;border-radius:12px;padding:8px 10px;font-weight:700;color:var(--dm-ink);cursor:pointer;"
@@ -3028,8 +3256,8 @@ const app = {
                 ${escapeHtml(getCategoryLabel(cat))}
               </button>
             `
-            )
-            .join('')}
+        )
+        .join('')}
         </div>
       </div>
     `;
@@ -3078,14 +3306,14 @@ const app = {
           </div>
           <div class="kitchen-packshots-row" aria-hidden="true">
             ${shots
-              .map(
-                (src) => `
+          .map(
+            (src) => `
                 <div class="kitchen-packshot-well">
                   <img src="${escapeHtml(src)}" alt="" loading="lazy" />
                 </div>
               `
-              )
-              .join('')}
+          )
+          .join('')}
           </div>
         </article>
       `;
@@ -3113,11 +3341,10 @@ const app = {
       <article class="product-card" data-product-id="${escapeHtml(String(p.id))}">
         <div class="product-card-media" onclick="app.openPdpModal('${escapeHtml(p.slug)}')">
           <span class="country-pill-badge ${escapeHtml(badgeClass)}" lang="${isHeBadge ? 'he' : 'en'}" dir="${isHeBadge ? 'rtl' : 'ltr'}">${escapeHtml(countryName)}</span>
-          ${
-            hasGenuineDiscount
-              ? `<span class="badge-sale" lang="en" dir="ltr">SAVE ${p.discount_percent}%</span>`
-              : ''
-          }
+          ${hasGenuineDiscount
+        ? `<span class="badge-sale" lang="en" dir="ltr">SAVE ${p.discount_percent}%</span>`
+        : ''
+      }
           <img
             src="${escapeHtml(imgUrl)}"
             alt="${escapeHtml(localizedTitle)}"
@@ -3126,11 +3353,10 @@ const app = {
             onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';"
           />
         </div>
-        ${
-          barcodeText
-            ? `<div class="product-card-barcode" lang="en" dir="ltr" style="font-size:12px;color:var(--dm-muted);margin:6px 0 2px;font-weight:600;">Barcode: ${escapeHtml(barcodeText)}</div>`
-            : ''
-        }
+        ${barcodeText
+        ? `<div class="product-card-barcode" lang="en" dir="ltr" style="font-size:12px;color:var(--dm-muted);margin:6px 0 2px;font-weight:600;">Barcode: ${escapeHtml(barcodeText)}</div>`
+        : ''
+      }
 
         <div class="product-card-body">
           <div class="product-meta-top" lang="en" dir="ltr">
@@ -3143,29 +3369,26 @@ const app = {
             <div lang="en" dir="ltr">
               <div>
                 <span class="price-current">₪${Number(p.price_ils).toFixed(2)}</span>
-                ${
-                  hasGenuineDiscount
-                    ? `<span class="price-compare">₪${Number(p.compare_at_price_ils).toFixed(2)}</span>`
-                    : ''
-                }
+                ${hasGenuineDiscount
+        ? `<span class="price-compare">₪${Number(p.compare_at_price_ils).toFixed(2)}</span>`
+        : ''
+      }
               </div>
-              ${
-                p.price_per_100_ils
-                  ? `<div class="price-unit">₪${Number(p.price_per_100_ils).toFixed(2)} / ${escapeHtml(p.unit_measure_type || '100g')}</div>`
-                  : ''
-              }
+              ${p.price_per_100_ils
+        ? `<div class="price-unit">₪${Number(p.price_per_100_ils).toFixed(2)} / ${escapeHtml(p.unit_measure_type || '100g')}</div>`
+        : ''
+      }
             </div>
 
-            ${
-              inCartItem
-                ? `
+            ${inCartItem
+        ? `
                   <div class="inline-qty-stepper" onclick="event.stopPropagation()">
                     <button type="button" class="qty-step-btn" onclick="app.updateCartItemQuantity('${escapeHtml(inCartItem.cart_item_id)}', ${inCartItem.quantity - 1})" aria-label="Decrease quantity">−</button>
                     <span>${inCartItem.quantity}</span>
                     <button type="button" class="qty-step-btn" onclick="app.updateCartItemQuantity('${escapeHtml(inCartItem.cart_item_id)}', ${inCartItem.quantity + 1})" aria-label="Increase quantity">+</button>
                   </div>
                 `
-                : `
+        : `
                   <button
                     type="button"
                     class="add-circle-btn"
@@ -3174,7 +3397,7 @@ const app = {
                     title="${escapeHtml(t('add_to_basket'))}"
                   >+</button>
                 `
-            }
+      }
           </div>
         </div>
       </article>
@@ -4101,14 +4324,12 @@ const app = {
               <img id="pdpMainImage" src="${escapeHtml(p.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(p.title)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" />
               <span class="pdp-zoom-hint">Click packet to zoom</span>
             </div>
-            ${
-              p.barcode || p.barcode_ean
-                ? `<div lang="en" dir="ltr" style="font-size:13px;color:var(--dm-muted);margin:8px 0 4px;font-weight:600;">Barcode: ${escapeHtml(String(p.barcode || p.barcode_ean))}</div>`
-                : ''
-            }
-            ${
-              p.secondary_image_url
-                ? `
+            ${p.barcode || p.barcode_ean
+          ? `<div lang="en" dir="ltr" style="font-size:13px;color:var(--dm-muted);margin:8px 0 4px;font-weight:600;">Barcode: ${escapeHtml(String(p.barcode || p.barcode_ean))}</div>`
+          : ''
+        }
+            ${p.secondary_image_url
+          ? `
                   <div style="display:flex;gap:10px;align-items:center;">
                     <button type="button" class="pill-control" style="flex:1;font-size:0.84rem;" onclick="document.getElementById('pdpMainImage').src='${escapeHtml(p.primary_image_url)}'">
                       Front packet
@@ -4118,24 +4339,23 @@ const app = {
                     </button>
                   </div>
                 `
-                : ''
-            }
+          : ''
+        }
             <div style="margin-top:16px;">
               <h4 style="margin-top:0;">Nutrition per 100g / 100ml (<span lang="he" dir="rtl">סימון תזונתי</span>)</h4>
-              ${
-                nutritionEntries.length > 0
-                  ? `<table class="data-table">
+              ${nutritionEntries.length > 0
+          ? `<table class="data-table">
                       <tbody>
                         ${nutritionEntries
-                          .map(
-                            ([kName, vVal]) =>
-                              `<tr><td><strong>${escapeHtml(kName.replace(/_/g, ' ').toUpperCase())}</strong></td><td>${escapeHtml(vVal)}</td></tr>`
-                          )
-                          .join('')}
+            .map(
+              ([kName, vVal]) =>
+                `<tr><td><strong>${escapeHtml(kName.replace(/_/g, ' ').toUpperCase())}</strong></td><td>${escapeHtml(vVal)}</td></tr>`
+            )
+            .join('')}
                       </tbody>
                     </table>`
-                  : `<p style="font-size:14px;color:var(--dm-muted);">Full nutritional table printed on packaging.</p>`
-              }
+          : `<p style="font-size:14px;color:var(--dm-muted);">Full nutritional table printed on packaging.</p>`
+        }
             </div>
           </div>
 
@@ -4147,11 +4367,10 @@ const app = {
             </div>
 
             <h2 style="font-size:1.65rem;margin-bottom:6px;">${escapeHtml(getProductLocalizedTitle(p))}</h2>
-            ${
-              p.title_he
-                ? `<div lang="he" dir="rtl" style="font-size:1rem;color:var(--dm-text-2);margin-bottom:12px;">${escapeHtml(p.title_he)}</div>`
-                : ''
-            }
+            ${p.title_he
+          ? `<div lang="he" dir="rtl" style="font-size:1rem;color:var(--dm-text-2);margin-bottom:12px;">${escapeHtml(p.title_he)}</div>`
+          : ''
+        }
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
               ${dietaryHtml}
@@ -4161,11 +4380,10 @@ const app = {
             <div style="background:var(--dm-cream);padding:16px;border-radius:18px;border:1px solid var(--dm-line);margin-bottom:16px;">
               <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">
                 <span id="pdpDynamicPrice" style="font-family:var(--dm-font-display);font-size:1.85rem;font-weight:800;color:var(--dm-ink);">₪${Number(p.price_ils).toFixed(2)}</span>
-                ${
-                  hasGenuineDiscount
-                    ? `<span style="text-decoration:line-through;color:var(--dm-muted);font-size:1rem;">₪${Number(p.compare_at_price_ils).toFixed(2)}</span>`
-                    : ''
-                }
+                ${hasGenuineDiscount
+          ? `<span style="text-decoration:line-through;color:var(--dm-muted);font-size:1rem;">₪${Number(p.compare_at_price_ils).toFixed(2)}</span>`
+          : ''
+        }
               </div>
               <div style="font-size:14px;color:var(--dm-muted);margin-top:4px;">
                 Includes 18% VAT (<span lang="he" dir="rtl">כולל מע״מ</span>) · ₪${Number(p.price_per_100_ils).toFixed(2)} per ${escapeHtml(p.unit_measure_type)}${p.volume_weight || p.size_label ? ` · Net: ${escapeHtml(p.volume_weight || p.size_label)}` : ''}
@@ -4181,11 +4399,11 @@ const app = {
                 onchange="const mult = this.options[this.selectedIndex].dataset.mult; document.getElementById('pdpDynamicPrice').textContent = '₪' + (${Number(p.price_ils)} * Number(mult)).toFixed(2);"
               >
                 ${(p.variants || [])
-                  .map(
-                    (v) =>
-                      `<option value="${escapeHtml(v.code)}" data-mult="${v.multiplier}">${escapeHtml(v.label)} — ₪${(p.price_ils * v.multiplier).toFixed(2)}</option>`
-                  )
-                  .join('')}
+          .map(
+            (v) =>
+              `<option value="${escapeHtml(v.code)}" data-mult="${v.multiplier}">${escapeHtml(v.label)} — ₪${(p.price_ils * v.multiplier).toFixed(2)}</option>`
+          )
+          .join('')}
               </select>
             </div>
 
@@ -4211,26 +4429,24 @@ const app = {
 
             <div style="margin-top:18px;font-size:14px;color:var(--dm-text-2);border-top:1px solid var(--dm-line);padding-top:12px;line-height:1.6;">
               <div><strong>Ingredients:</strong> ${escapeHtml(p.ingredients || 'See package label.')}</div>
-              ${
-                p.allergens?.length > 0
-                  ? `<div style="color:var(--dm-chili);"><strong>Allergens:</strong> ${escapeHtml(p.allergens.join(', '))}</div>`
-                  : `<div><strong>Allergens:</strong> None declared (see package label).</div>`
-              }
+              ${p.allergens?.length > 0
+          ? `<div style="color:var(--dm-chili);"><strong>Allergens:</strong> ${escapeHtml(p.allergens.join(', '))}</div>`
+          : `<div><strong>Allergens:</strong> None declared (see package label).</div>`
+        }
               <div><strong>Importer (Israel):</strong> ${escapeHtml(p.importer_israel)}</div>
               <div><strong>Storage:</strong> ${escapeHtml(p.storage_instructions)}</div>
             </div>
           </div>
         </div>
 
-        ${
-          related.length > 0
-            ? `
+        ${related.length > 0
+          ? `
               <div style="margin-top:22px;border-top:1px solid var(--dm-line);padding-top:16px;">
                 <h4>More from this kitchen</h4>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
                   ${related
-                    .map(
-                      (rp) => `
+            .map(
+              (rp) => `
                       <div style="border:1px solid var(--dm-line);border-radius:16px;padding:12px;cursor:pointer;background:var(--dm-white);" onclick="app.openPdpModal('${escapeHtml(rp.slug)}')">
                         <div style="height:110px;background:var(--dm-well);border-radius:12px;padding:8px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;">
                           <img src="${escapeHtml(rp.primary_image_url || PLACEHOLDER_PRODUCT_IMG)}" alt="${escapeHtml(rp.title)}" loading="lazy" onerror="this.onerror=null;this.src='${PLACEHOLDER_PRODUCT_IMG}';" style="max-width:100%;max-height:100%;object-fit:contain;" />
@@ -4239,12 +4455,12 @@ const app = {
                         <div style="font-family:var(--dm-font-display);font-weight:800;color:var(--dm-ink);font-size:15px;">₪${Number(rp.price_ils).toFixed(2)}</div>
                       </div>
                     `
-                    )
-                    .join('')}
+            )
+            .join('')}
                 </div>
               </div>
             `
-            : ''
+          : ''
         }
       `;
 
@@ -4440,13 +4656,12 @@ const app = {
       barEl.innerHTML = `
         <div>Domestic Delivery Across Israel Only · All Prices Include 18% VAT (₪ ILS)</div>
         <div style="font-size:13px;color:var(--dm-green);margin-top:3px;">
-          ${
-            freeThreshold > 0
-              ? remainingForFree <= 0 && (cart.item_count || 0) > 0
-                ? `Unlocked free standard delivery across Gush Dan (over ₪${freeThreshold})`
-                : `Add ₪${remainingForFree.toFixed(2)} more for free delivery over ₪${freeThreshold}`
-              : ''
-          }
+          ${freeThreshold > 0
+          ? remainingForFree <= 0 && (cart.item_count || 0) > 0
+            ? `Unlocked free standard delivery across Gush Dan (over ₪${freeThreshold})`
+            : `Add ₪${remainingForFree.toFixed(2)} more for free delivery over ₪${freeThreshold}`
+          : ''
+        }
         </div>
       `;
     }
@@ -4505,14 +4720,13 @@ const app = {
           <span>Subtotal (${cart.item_count} items):</span>
           <strong>₪${Number(cart.subtotal_ils).toFixed(2)}</strong>
         </div>
-        ${
-          cart.discount_amount_ils > 0
-            ? `<div style="display:flex;justify-content:space-between;color:var(--dm-chili);">
+        ${cart.discount_amount_ils > 0
+        ? `<div style="display:flex;justify-content:space-between;color:var(--dm-chili);">
                  <span>Discount (${escapeHtml(cart.discount_code)}):</span>
                  <strong>−₪${Number(cart.discount_amount_ils).toFixed(2)}</strong>
                </div>`
-            : ''
-        }
+        : ''
+      }
         <div style="display:flex;justify-content:space-between;">
           <span>Delivery (${escapeHtml(cart.zone_name || 'Israel')}):</span>
           <strong>${cart.shipping_cost_ils === 0 ? '<span style="color:var(--dm-green);">FREE (₪0.00)</span>' : '₪' + Number(cart.shipping_cost_ils).toFixed(2)}</strong>
@@ -4579,7 +4793,7 @@ const app = {
       if (['storefront', 'shop', 'region'].includes(viewName) && window.location.pathname !== targetPath) {
         try {
           window.history.pushState({ view: viewName, region: state.activeRegionPage }, '', targetPath);
-        } catch {}
+        } catch { }
       }
     }
 
@@ -4645,9 +4859,8 @@ const app = {
         <button type="button" class="${mode === 'reset' ? 'btn-primary' : 'pill-control'}" style="flex:1;" onclick="app.openAuthModal('reset')">Reset Password</button>
       </div>
 
-      ${
-        mode === 'login'
-          ? `
+      ${mode === 'login'
+        ? `
             <form onsubmit="app.submitLoginForm(event)">
               <div class="form-field">
                 <label>Email Address</label>
@@ -4673,7 +4886,7 @@ const app = {
               <button type="button" class="pill-control" onclick="app.quickDemoLogin('admin')">Admin Dashboard</button>
             </div>
           `
-          : mode === 'register'
+        : mode === 'register'
           ? `
             <form onsubmit="app.submitRegisterForm(event)">
               <div class="form-field">
@@ -4882,7 +5095,7 @@ const app = {
   async logout() {
     try {
       if (state.sbClient) {
-        await state.sbClient.auth.signOut().catch(() => {});
+        await state.sbClient.auth.signOut().catch(() => { });
       }
       const res = await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => ({ message: 'Signed out.' }));
       state.user = null;
@@ -4949,7 +5162,7 @@ const app = {
           state.checkout.postal_code = def.postal_code || '6439602';
           state.checkout.delivery_notes = def.delivery_notes;
         }
-      } catch {}
+      } catch { }
     }
 
     const isHe = state.lang === 'he';
@@ -4975,11 +5188,10 @@ const app = {
         <div class="card-panel" style="border-top:5px solid var(--brand-green);max-width:860px;margin:0 auto;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:2px solid var(--border);padding-bottom:16px;margin-bottom:18px;">
             <div>
-              ${
-                ord.is_test_order
-                  ? `<span style="display:inline-block;background:#FEF3C7;border:1px solid #D97706;color:#92400E;font-size:0.78rem;font-weight:800;padding:3px 10px;border-radius:999px;margin-inline-end:6px;">TEST ORDER (SANDBOX)</span>`
-                  : ''
-              }
+              ${ord.is_test_order
+          ? `<span style="display:inline-block;background:#FEF3C7;border:1px solid #D97706;color:#92400E;font-size:0.78rem;font-weight:800;padding:3px 10px;border-radius:999px;margin-inline-end:6px;">TEST ORDER (SANDBOX)</span>`
+          : ''
+        }
               <span class="badge-authentic" style="font-size:0.8rem;">${escapeHtml(tc('conf_badge'))} ${escapeHtml(this.formatOrderStatusLabel(ord.status || 'confirmed'))}</span>
               <h2 style="margin:6px 0 2px;">${escapeHtml(tc('conf_thank_you'))} <span dir="ltr">${escapeHtml(ord.order_number)}</span> ${escapeHtml(tc('conf_is_confirmed'))}</h2>
               <div style="font-size:0.88rem;color:var(--text-secondary);">
@@ -5018,8 +5230,8 @@ const app = {
             </thead>
             <tbody>
               ${(ord.items || [])
-                .map(
-                  (it) => `
+          .map(
+            (it) => `
                   <tr>
                     <td><strong>${escapeHtml(it.title)}</strong></td>
                     <td>${escapeHtml(it.variant_label)}</td>
@@ -5028,19 +5240,18 @@ const app = {
                     <td dir="ltr"><strong>₪${Number(it.line_total_ils).toFixed(2)}</strong></td>
                   </tr>
                 `
-                )
-                .join('')}
+          )
+          .join('')}
             </tbody>
           </table>
 
           <div class="modal-actions-end">
-            ${
-              state.user
-                ? `<button type="button" class="btn-outline" onclick="state.checkout.last_confirmed_order=null; app.switchView('account');">
+            ${state.user
+          ? `<button type="button" class="btn-outline" onclick="state.checkout.last_confirmed_order=null; app.switchView('account');">
                      ${escapeHtml(tc('view_order_history'))}
                    </button>`
-                : ''
-            }
+          : ''
+        }
             <button type="button" class="btn-primary" onclick="state.checkout.last_confirmed_order=null; app.switchView('storefront');">
               ${escapeHtml(tc('continue_shopping'))}
             </button>
@@ -5061,11 +5272,11 @@ const app = {
 
       <div class="checkout-steps-bar" role="navigation" aria-label="Checkout Steps">
         ${steps
-          .map(
-            (s, idx) =>
-              `<button type="button" class="checkout-step-chip" onclick="app.jumpToCheckoutStep(${idx})">${escapeHtml(s)}</button>`
-          )
-          .join('')}
+        .map(
+          (s, idx) =>
+            `<button type="button" class="checkout-step-chip" onclick="app.jumpToCheckoutStep(${idx})">${escapeHtml(s)}</button>`
+        )
+        .join('')}
       </div>
 
       <div class="checkout-grid">
@@ -5073,16 +5284,15 @@ const app = {
           <!-- STEP 1: GUEST CHECKOUT OR SIGNED-IN CUSTOMER ACCOUNT -->
           <div class="card-panel" id="checkoutStep1">
             <h3>${escapeHtml(tc('step1_heading'))}</h3>
-            ${
-              state.user
-                ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F6EE;padding:12px 16px;border-radius:8px;border:1px solid var(--brand-green);gap:12px;flex-wrap:wrap;">
+            ${state.user
+        ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F6EE;padding:12px 16px;border-radius:8px;border:1px solid var(--brand-green);gap:12px;flex-wrap:wrap;">
                      <div>
                        <strong>${escapeHtml(tc('signed_in_as'))} ${escapeHtml(state.user.full_name)}</strong> (<span dir="ltr">${escapeHtml(state.user.email)}</span>)
                        <div style="font-size:0.8rem;color:var(--brand-forest);">${escapeHtml(tc('signed_in_note'))}</div>
                      </div>
                      <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.78rem;" onclick="app.logout()">${escapeHtml(tc('switch_guest'))}</button>
                    </div>`
-                : `<div style="background:var(--surface);border:1.5px solid var(--brand-gold);padding:14px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        : `<div style="background:var(--surface);border:1.5px solid var(--brand-gold);padding:14px 16px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
                      <div>
                        <strong>${escapeHtml(tc('guest_enabled'))}</strong>
                        <div style="font-size:0.82rem;color:var(--text-secondary);">${escapeHtml(tc('guest_note'))}</div>
@@ -5093,7 +5303,7 @@ const app = {
                        <button type="button" class="btn-secondary" style="padding:7px 14px;font-size:0.82rem;" onclick="app.quickDemoLogin('customer')">${escapeHtml(tc('demo_customer'))}</button>
                      </div>
                    </div>`
-            }
+      }
           </div>
 
           <form onsubmit="app.submitCheckoutOrder(event)">
@@ -5104,24 +5314,23 @@ const app = {
                 <strong>${escapeHtml(tc('scope_label'))}</strong> ${escapeHtml(tc('scope_text'))}
               </div>
 
-              ${
-                state.accountData.addresses.length > 0
-                  ? `<div style="margin-bottom:14px;">
+              ${state.accountData.addresses.length > 0
+        ? `<div style="margin-bottom:14px;">
                        <label style="font-size:0.82rem;font-weight:700;display:block;margin-bottom:6px;">${escapeHtml(tc('saved_addr_label'))}</label>
                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
                          ${state.accountData.addresses
-                           .map(
-                             (a, i) => `
+          .map(
+            (a, i) => `
                              <button type="button" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;" onclick="app.SelectSavedAddressInCheckout(${i})">
                                ${escapeHtml(a.label)}: ${escapeHtml(a.street_address)}, ${escapeHtml(a.city)}
                              </button>
                            `
-                           )
-                           .join('')}
+          )
+          .join('')}
                        </div>
                      </div>`
-                  : ''
-              }
+        : ''
+      }
 
               <div class="form-grid-2">
                 <div class="form-field">
@@ -5149,14 +5358,14 @@ const app = {
                 <label>${escapeHtml(tc('zone_label'))}</label>
                 <select onchange="state.checkout.zone_code=this.value; app.renderCheckoutView();">
                   ${state.shippingZones
-                    .map(
-                      (z) => `
+        .map(
+          (z) => `
                       <option value="${escapeHtml(z.zone_code)}" ${state.checkout.zone_code === z.zone_code ? 'selected' : ''}>
                         ${escapeHtml(isHe && z.name_he ? z.name_he : `${z.name_en} (${z.name_he})`)}
                       </option>
                     `
-                    )
-                    .join('')}
+        )
+        .join('')}
                 </select>
               </div>
 
@@ -5211,9 +5420,8 @@ const app = {
                   </strong>
                 </label>
 
-                ${
-                  activeZone.express_rate_ils !== null && activeZone.express_rate_ils !== undefined
-                    ? `<label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'express' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'express' ? 'var(--surface)' : '#FFF'};">
+                ${activeZone.express_rate_ils !== null && activeZone.express_rate_ils !== undefined
+        ? `<label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'express' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'express' ? 'var(--surface)' : '#FFF'};">
                          <div>
                            <input type="radio" name="delivMethod" value="express" ${state.checkout.delivery_method === 'express' ? 'checked' : ''} onchange="state.checkout.delivery_method='express'; app.renderCheckoutView();" />
                            <strong>${escapeHtml(tc('express_title'))}</strong>
@@ -5221,8 +5429,8 @@ const app = {
                          </div>
                          <strong dir="ltr" style="color:var(--brand-forest);">₪${Number(activeZone.express_rate_ils).toFixed(2)}</strong>
                        </label>`
-                    : ''
-                }
+        : ''
+      }
 
                 <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:2px solid ${state.checkout.delivery_method === 'locker' ? 'var(--brand-forest)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${state.checkout.delivery_method === 'locker' ? 'var(--surface)' : '#FFF'};">
                   <div>
@@ -5240,27 +5448,26 @@ const app = {
             <!-- STEP 6 & STEP 7: PAYMENT GATEWAY & TOKENIZED PROCESSING (Section 10) -->
             <div class="card-panel" id="checkoutStep67">
               <h3>${escapeHtml(tc('step67_heading'))}</h3>
-              ${
-                state.testMode?.enabled
-                  ? `<div id="checkoutTestModeBanner" style="background:#FEF3C7;border:1.5px solid #D97706;color:#92400E;padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;">
+              ${state.testMode?.enabled
+        ? `<div id="checkoutTestModeBanner" style="background:#FEF3C7;border:1.5px solid #D97706;color:#92400E;padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:0.86rem;">
                        <strong>${escapeHtml(tc('test_banner_title'))}</strong> ${escapeHtml(tc('test_banner_body'))} <strong dir="ltr">${escapeHtml(state.testMode.order_email_override || 'errolbrodie@gmail.com')}</strong>.
                      </div>`
-                  : ''
-              }
+        : ''
+      }
               <p style="font-size:0.82rem;color:var(--text-secondary);margin-top:0;">
                 ${escapeHtml(tc('pci_note'))}
               </p>
 
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;">
                 ${[
-                  { id: 'credit_card', label: tc('pm_card') },
-                  { id: 'bit', label: tc('pm_bit') },
-                  { id: 'apple_pay', label: 'Apple Pay' },
-                  { id: 'google_pay', label: 'Google Pay' },
-                  { id: 'paypal', label: 'PayPal Express' }
-                ]
-                  .map(
-                    (pm) => `
+        { id: 'credit_card', label: tc('pm_card') },
+        { id: 'bit', label: tc('pm_bit') },
+        { id: 'apple_pay', label: 'Apple Pay' },
+        { id: 'google_pay', label: 'Google Pay' },
+        { id: 'paypal', label: 'PayPal Express' }
+      ]
+        .map(
+          (pm) => `
                     <button
                       type="button"
                       class="${state.checkout.payment_method === pm.id ? 'btn-primary' : 'btn-outline'}"
@@ -5270,13 +5477,12 @@ const app = {
                       ${escapeHtml(pm.label)}
                     </button>
                   `
-                  )
-                  .join('')}
+        )
+        .join('')}
               </div>
 
-              ${
-                state.checkout.payment_method === 'credit_card'
-                  ? `<div style="background:var(--surface);padding:14px;border-radius:8px;border:1px solid var(--border);">
+              ${state.checkout.payment_method === 'credit_card'
+        ? `<div style="background:var(--surface);padding:14px;border-radius:8px;border:1px solid var(--border);">
                        <div class="form-grid-2">
                          <div class="form-field">
                            <label for="chkCardholderName">${escapeHtml(tc('cardholder_label'))}</label>
@@ -5304,10 +5510,10 @@ const app = {
                          </div>
                        </div>
                      </div>`
-                  : `<div style="background:#E8F6EE;padding:12px;border-radius:8px;font-size:0.86rem;color:var(--brand-forest);">
+        : `<div style="background:#E8F6EE;padding:12px;border-radius:8px;font-size:0.86rem;color:var(--brand-forest);">
                        ${escapeHtml(tc('ready_alt_pay'))} <strong dir="ltr">${escapeHtml(state.checkout.payment_method.toUpperCase())}</strong>.
                      </div>`
-              }
+      }
 
               <button
                 type="submit"
@@ -5316,11 +5522,10 @@ const app = {
                 style="width:100%;padding:15px;font-size:1.05rem;margin-top:16px;"
                 ${state.cart.item_count === 0 || state.checkout.submitting ? 'disabled style="width:100%;padding:15px;background:#999;cursor:not-allowed;margin-top:16px;"' : ''}
               >
-                ${
-                  state.checkout.submitting
-                    ? escapeHtml(tc('processing_order'))
-                    : `${escapeHtml(state.testMode?.enabled ? tc('confirm_test_pay') : tc('authorize_pay'))} (₪${Number(state.cart.total_ils).toFixed(2)}) ${escapeHtml(tc('place_order_suffix'))}`
-                }
+                ${state.checkout.submitting
+        ? escapeHtml(tc('processing_order'))
+        : `${escapeHtml(state.testMode?.enabled ? tc('confirm_test_pay') : tc('authorize_pay'))} (₪${Number(state.cart.total_ils).toFixed(2)}) ${escapeHtml(tc('place_order_suffix'))}`
+      }
               </button>
             </div>
           </form>
@@ -5332,8 +5537,8 @@ const app = {
             <h3>${escapeHtml(tc('step5_heading'))}</h3>
             <div style="max-height:320px;overflow-y:auto;margin-bottom:14px;">
               ${(state.cart.items || [])
-                .map(
-                  (it) => `
+        .map(
+          (it) => `
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.85rem;">
                     <div style="display:flex;align-items:center;gap:8px;">
                       <img src="${escapeHtml(it.primary_image_url)}" alt="" style="width:42px;height:42px;border-radius:6px;object-fit:cover;" />
@@ -5345,8 +5550,8 @@ const app = {
                     <strong dir="ltr">₪${Number(it.line_total_ils).toFixed(2)}</strong>
                   </div>
                 `
-                )
-                .join('')}
+        )
+        .join('')}
             </div>
 
             <div style="font-size:0.9rem;display:flex;flex-direction:column;gap:6px;">
@@ -5354,14 +5559,13 @@ const app = {
                 <span>${escapeHtml(tc('subtotal_label'))}</span>
                 <strong dir="ltr">₪${Number(state.cart.subtotal_ils).toFixed(2)}</strong>
               </div>
-              ${
-                state.cart.discount_amount_ils > 0
-                  ? `<div style="display:flex;justify-content:space-between;color:var(--brand-red);">
+              ${state.cart.discount_amount_ils > 0
+        ? `<div style="display:flex;justify-content:space-between;color:var(--brand-red);">
                        <span>${escapeHtml(tc('promo_discount'))} (${escapeHtml(state.cart.discount_code)}):</span>
                        <strong dir="ltr">−₪${Number(state.cart.discount_amount_ils).toFixed(2)}</strong>
                      </div>`
-                  : ''
-              }
+        : ''
+      }
               <div style="display:flex;justify-content:space-between;">
                 <span>${escapeHtml(tc('delivery_label'))} (${escapeHtml(state.checkout.delivery_method.toUpperCase())}):</span>
                 <strong dir="ltr">${state.cart.shipping_cost_ils === 0 ? escapeHtml(tc('free_label')) : '₪' + Number(state.cart.shipping_cost_ils).toFixed(2)}</strong>
@@ -5435,9 +5639,9 @@ const app = {
       const fullName =
         String(
           state.checkout.recipient_name ||
-            [state.checkout.first_name, state.checkout.last_name].filter(Boolean).join(' ') ||
-            state.user?.full_name ||
-            ''
+          [state.checkout.first_name, state.checkout.last_name].filter(Boolean).join(' ') ||
+          state.user?.full_name ||
+          ''
         ).trim();
       const emailVal = String(state.checkout.email || state.user?.email || '').trim().toLowerCase();
       const phoneVal = String(state.checkout.phone || state.user?.phone || '').trim();
@@ -5702,8 +5906,8 @@ const app = {
             <div class="card-panel">
               <h3>${escapeHtml(ta('saved_addresses'))} (${state.accountData.addresses.length})</h3>
               ${state.accountData.addresses
-                .map(
-                  (a) => `
+          .map(
+            (a) => `
                   <div style="background:var(--surface);padding:12px;border-radius:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
                     <div style="font-size:0.86rem;">
                       <strong>${escapeHtml(a.label)} - ${escapeHtml(a.recipient_name)}</strong> (${escapeHtml(a.zone_code)})<br/>
@@ -5712,8 +5916,8 @@ const app = {
                     <button type="button" style="background:none;border:none;color:var(--brand-red);cursor:pointer;font-weight:700;" onclick="app.deleteSavedAddress('${escapeHtml(a.id)}')">${escapeHtml(ta('delete_btn'))}</button>
                   </div>
                 `
-                )
-                .join('')}
+          )
+          .join('')}
 
               <form onsubmit="app.addAccountAddress(event)" style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
                 <h4>${escapeHtml(ta('add_new_address'))}</h4>
@@ -5743,12 +5947,11 @@ const app = {
           <div>
             <div class="card-panel">
               <h3>${escapeHtml(ta('order_history'))} (${state.accountData.orders.length})</h3>
-              ${
-                state.accountData.orders.length === 0
-                  ? `<p style="color:var(--text-secondary);font-size:0.9rem;">${escapeHtml(ta('no_orders'))}</p>`
-                  : state.accountData.orders
-                      .map(
-                        (o) => `
+              ${state.accountData.orders.length === 0
+          ? `<p style="color:var(--text-secondary);font-size:0.9rem;">${escapeHtml(ta('no_orders'))}</p>`
+          : state.accountData.orders
+            .map(
+              (o) => `
                         <div
                           class="account-order-card"
                           role="button"
@@ -5767,19 +5970,18 @@ const app = {
                           <div style="font-size:0.84rem;margin-bottom:8px;">
                             <strong>${escapeHtml(ta('total'))}:</strong> <span dir="ltr">₪${Number(o.total_ils ?? o.total_amount ?? 0).toFixed(2)}</span> • <strong>${escapeHtml(ta('payment'))}:</strong> ${escapeHtml(this.formatOrderStatusLabel(o.payment_status || 'unpaid'))}
                           </div>
-                          ${
-                            (o.items || o.order_items || []).length > 0
-                              ? `<ul style="margin:0 0 10px;padding-inline-start:18px;font-size:0.8rem;color:var(--text-secondary);">
+                          ${(o.items || o.order_items || []).length > 0
+                  ? `<ul style="margin:0 0 10px;padding-inline-start:18px;font-size:0.8rem;color:var(--text-secondary);">
                                    ${(o.items || o.order_items || [])
-                                     .slice(0, 5)
-                                     .map(
-                                       (it) =>
-                                         `<li>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} — <span dir="ltr">₪${Number(it.line_total_ils ?? it.line_total ?? Number(it.unit_price_ils ?? it.unit_price ?? 0) * Number(it.quantity || 1)).toFixed(2)}</span></li>`
-                                     )
-                                     .join('')}
+                    .slice(0, 5)
+                    .map(
+                      (it) =>
+                        `<li>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} — <span dir="ltr">₪${Number(it.line_total_ils ?? it.line_total ?? Number(it.unit_price_ils ?? it.unit_price ?? 0) * Number(it.quantity || 1)).toFixed(2)}</span></li>`
+                    )
+                    .join('')}
                                  </ul>`
-                              : ''
-                          }
+                  : ''
+                }
                           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;">
                             <button
                               type="button"
@@ -5793,9 +5995,9 @@ const app = {
                           </div>
                         </div>
                       `
-                      )
-                      .join('')
-              }
+            )
+            .join('')
+        }
             </div>
           </div>
         </div>
@@ -6227,15 +6429,15 @@ const app = {
     // In add mode, check whether any non-barcode product details were entered
     return Boolean(
       current.product_name ||
-        current.category ||
-        current.country_of_origin ||
-        current.supplier ||
-        current.ingredients ||
-        current.image_data_url ||
-        current.image_link ||
-        (current.price !== '0' && current.price !== '') ||
-        (current.cost !== '0' && current.cost !== '') ||
-        (current.items_in_stock !== '0' && current.items_in_stock !== '')
+      current.category ||
+      current.country_of_origin ||
+      current.supplier ||
+      current.ingredients ||
+      current.image_data_url ||
+      current.image_link ||
+      (current.price !== '0' && current.price !== '') ||
+      (current.cost !== '0' && current.cost !== '') ||
+      (current.items_in_stock !== '0' && current.items_in_stock !== '')
     );
   },
 
@@ -6328,11 +6530,10 @@ const app = {
         </p>
 
         <div class="admin-duplicate-preview-card">
-          ${
-            imgSrc
-              ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(displayName)}" class="admin-duplicate-preview-img" />`
-              : `<div class="admin-duplicate-preview-img admin-duplicate-preview-placeholder">No Image</div>`
-          }
+          ${imgSrc
+        ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(displayName)}" class="admin-duplicate-preview-img" />`
+        : `<div class="admin-duplicate-preview-img admin-duplicate-preview-placeholder">No Image</div>`
+      }
           <div class="admin-duplicate-preview-meta">
             <div style="font-weight:800;font-size:1rem;color:var(--dm-ink);margin-bottom:6px;">${escapeHtml(displayName)}</div>
             ${displayBarcode ? `<div><strong>Barcode:</strong> <code dir="ltr">${escapeHtml(displayBarcode)}</code></div>` : ''}
@@ -6441,7 +6642,7 @@ const app = {
         }
         onProceed();
       },
-      onNo: () => {}
+      onNo: () => { }
     });
   },
 
@@ -6863,7 +7064,7 @@ const app = {
         yesLabel: 'Yes',
         noLabel: 'No',
         onYes: () => this.closeAdminProductFormAndRestore(),
-        onNo: () => {}
+        onNo: () => { }
       });
       return;
     }
@@ -7116,11 +7317,10 @@ const app = {
       <div style="padding-right:36px;" dir="${isHe ? 'rtl' : 'ltr'}">
         <h3 style="margin:0 0 10px;color:var(--brand-red);">${isHe ? 'אישור מחיקת מוצר' : 'Confirm Product Deletion'}</h3>
         <p style="margin:0 0 12px;color:var(--dm-ink);line-height:1.5;">
-          ${
-            isHe
-              ? `האם אתם בטוחים שברצונכם למחוק לצמיתות את המוצר <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) ממסד הנתונים? פעולה זו אינה ניתנת לביטול.`
-              : `Are you sure you want to permanently delete <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) from Supabase? This action cannot be undone.`
-          }
+          ${isHe
+        ? `האם אתם בטוחים שברצונכם למחוק לצמיתות את המוצר <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) ממסד הנתונים? פעולה זו אינה ניתנת לביטול.`
+        : `Are you sure you want to permanently delete <strong>${escapeHtml(prodName)}</strong> (<code dir="ltr">${escapeHtml(prodBarcode)}</code>) from Supabase? This action cannot be undone.`
+      }
         </p>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
           <button type="button" id="adminDeleteCancelBtn" class="btn-outline" onclick="app.closeGenericModal()">${isHe ? 'ביטול' : 'Cancel'}</button>
@@ -7168,40 +7368,451 @@ const app = {
     }
   },
 
-  syncAdminCatalogueScrollContainer() {
-    const wrap = document.getElementById('adminCatalogueTableWrap');
+  syncAdminTableTenRowScroll(wrapId, tableSelector, stateScrollKey, fallbackRowHeight = 54) {
+    const wrap = document.getElementById(wrapId);
     if (!wrap) return;
-    const table = wrap.querySelector('table.admin-catalogue-table');
+    const table = wrap.querySelector(tableSelector);
     if (!table) return;
     const thead = table.querySelector('thead');
-    const rows = table.querySelectorAll('tbody tr');
+    const allRows = Array.from(table.querySelectorAll('tbody tr'));
+    const dataRows = allRows.filter((tr) => !tr.querySelector('td[colspan]'));
     const maxVisibleRows = 10;
 
-    if (rows.length <= maxVisibleRows) {
+    if (dataRows.length <= maxVisibleRows) {
       wrap.classList.add('no-vscroll');
-      wrap.style.maxHeight = 'none';
-      wrap.style.overflowY = 'visible';
+      wrap.style.setProperty('height', 'auto', 'important');
+      wrap.style.setProperty('max-height', 'none', 'important');
+      wrap.style.setProperty('overflow-y', 'visible', 'important');
       wrap.scrollTop = 0;
-      state.adminCatalogueScrollTop = 0;
+      if (stateScrollKey) state[stateScrollKey] = 0;
       return;
     }
 
     wrap.classList.remove('no-vscroll');
-    wrap.style.overflowY = 'auto';
+    wrap.style.setProperty('overflow-y', 'auto', 'important');
+    wrap.style.setProperty('overflow-x', 'auto', 'important');
 
-    const headerHeight = thead ? Math.ceil(thead.getBoundingClientRect().height) : 44;
-    let tenRowsHeight = 0;
+    const rawHeaderH = thead ? thead.getBoundingClientRect().height : 0;
+    const headerHeight = rawHeaderH > 0 ? rawHeaderH : 44;
+
+    // Measure every data row and compute the minimum 10-consecutive-row window sum
+    // so that even when row heights vary, no more than 10 data rows are visible simultaneously.
+    const rowHeights = dataRows.map((tr) => {
+      const h = tr.getBoundingClientRect().height;
+      return h > 0 ? h : fallbackRowHeight;
+    });
+
+    let windowSum = 0;
     for (let i = 0; i < maxVisibleRows; i++) {
-      const h = rows[i] ? rows[i].getBoundingClientRect().height : 58;
-      tenRowsHeight += h > 0 ? h : 58;
+      windowSum += rowHeights[i];
     }
-    const targetHeight = Math.ceil(headerHeight + tenRowsHeight + 2);
+    let minTenRowsHeight = windowSum;
+    for (let i = maxVisibleRows; i < rowHeights.length; i++) {
+      windowSum += rowHeights[i] - rowHeights[i - maxVisibleRows];
+      if (windowSum < minTenRowsHeight) {
+        minTenRowsHeight = windowSum;
+      }
+    }
+
+    const targetHeight = Math.floor(headerHeight + minTenRowsHeight);
     const isSmallViewport = window.innerWidth <= 1024;
     const viewportCap = isSmallViewport
       ? Math.max(320, Math.floor(window.innerHeight * 0.58))
       : targetHeight;
+    const finalHeight = Math.min(targetHeight, viewportCap);
 
-    wrap.style.maxHeight = `${Math.min(targetHeight, viewportCap)}px`;
+    wrap.style.setProperty('height', `${finalHeight}px`, 'important');
+    wrap.style.setProperty('max-height', `${finalHeight}px`, 'important');
+
+    // Re-sync automatically if fonts/layout settle and change rendered row heights
+    if (typeof ResizeObserver !== 'undefined' && !wrap._tenRowObserver) {
+      wrap._tenRowObserver = new ResizeObserver(() => {
+        if (!document.body.contains(wrap)) {
+          wrap._tenRowObserver.disconnect();
+          return;
+        }
+        if (wrap._syncingTenRow) return;
+        wrap._syncingTenRow = true;
+        requestAnimationFrame(() => {
+          wrap._syncingTenRow = false;
+          this.syncAdminTableTenRowScroll(wrapId, tableSelector, stateScrollKey, fallbackRowHeight);
+        });
+      });
+      wrap._tenRowObserver.observe(table);
+    }
+  },
+
+  syncAdminCatalogueScrollContainer() {
+    this.syncAdminTableTenRowScroll(
+      'adminCatalogueTableWrap',
+      'table.admin-catalogue-table',
+      'adminCatalogueScrollTop',
+      54
+    );
+  },
+
+  syncAdminOrdersScrollContainer() {
+    this.syncAdminTableTenRowScroll(
+      'adminOrdersTableWrap',
+      'table.admin-orders-table',
+      'adminOrdersScrollTop',
+      60
+    );
+  },
+
+  toggleAdminOrderSearch() {
+    if (state.adminOrderSearchOpen) {
+      this.cancelAdminOrderSearch();
+      return;
+    }
+    state.adminOrderSearchOpen = true;
+    this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      const input = document.getElementById('adminOrderSearchInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 20);
+  },
+
+  closeAdminOrderSearchDropdown() {
+    state.adminOrderSearchDropdownOpen = false;
+    state.adminOrderSearchActiveIdx = -1;
+    const dd = document.getElementById('adminOrderSearchDropdown');
+    if (dd) dd.style.display = 'none';
+  },
+
+  onAdminOrderSearchByChange(val) {
+    state.adminOrderSearchBy = val === 'customer' ? 'customer' : 'order_number';
+    state.adminOrderSearchQuery = '';
+    state.adminOrderSearchSuggestions = [];
+    state.adminOrderSearchError = '';
+    state.adminOrderSearchDropdownOpen = false;
+    state.adminOrderSearchActiveIdx = -1;
+    state.adminOrderActiveFilter = null;
+    state.adminFilteredOrders = null;
+    state.adminResetOrdersScroll = true;
+    this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      const input = document.getElementById('adminOrderSearchInput');
+      if (input) input.focus();
+    }, 20);
+  },
+
+  setAdminOrderSearchActiveIdx(idx) {
+    state.adminOrderSearchActiveIdx = idx;
+    const dd = document.getElementById('adminOrderSearchDropdown');
+    if (!dd) return;
+    dd.querySelectorAll('.admin-barcode-dropdown-item').forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+      el.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+    });
+  },
+
+  renderAdminOrderSearchDropdown() {
+    const dd = document.getElementById('adminOrderSearchDropdown');
+    if (!dd) return;
+    if (!state.adminOrderSearchDropdownOpen || !state.adminOrderSearchQuery.trim()) {
+      dd.style.display = 'none';
+      dd.innerHTML = '';
+      return;
+    }
+    dd.style.display = 'block';
+
+    if (state.adminOrderSearchLoading) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status">${escapeHtml(tao('searching'))}</div>`;
+      return;
+    }
+    if (state.adminOrderSearchError) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status admin-barcode-dropdown-error">${escapeHtml(state.adminOrderSearchError)}</div>`;
+      return;
+    }
+    const items = state.adminOrderSearchSuggestions || [];
+    if (items.length === 0) {
+      dd.innerHTML = `<div class="admin-barcode-dropdown-status">${escapeHtml(tao('noMatchingOrders'))}</div>`;
+      return;
+    }
+
+    if (state.adminOrderSearchBy === 'customer') {
+      dd.innerHTML = items
+        .map((item, idx) => {
+          const isActive = idx === state.adminOrderSearchActiveIdx;
+          const badgeText = tao('ordersCountBadge', { count: item.order_count || 0 });
+          const emailStyle = item.has_duplicate_name
+            ? 'color:var(--dm-green);font-weight:700;'
+            : '';
+          return `
+            <button
+              type="button"
+              role="option"
+              aria-selected="${isActive ? 'true' : 'false'}"
+              id="admOrdOpt_${idx}"
+              class="admin-barcode-dropdown-item ${isActive ? 'active' : ''}"
+              onmouseenter="app.setAdminOrderSearchActiveIdx(${idx})"
+              onmousedown="event.preventDefault(); app.selectAdminOrderSuggestion(${idx})"
+            >
+              <span class="admin-orders-dropdown-meta">
+                <strong>${escapeHtml(item.customer_name || '')}</strong>
+                ${item.customer_email
+              ? `<span class="admin-orders-dropdown-sub" dir="ltr" style="${emailStyle}">${escapeHtml(item.customer_email)}</span>`
+              : ''
+            }
+              </span>
+              <span class="badge-authentic" style="flex-shrink:0;">${escapeHtml(badgeText)}</span>
+            </button>
+          `;
+        })
+        .join('');
+    } else {
+      dd.innerHTML = items
+        .map((item, idx) => {
+          const isActive = idx === state.adminOrderSearchActiveIdx;
+          return `
+            <button
+              type="button"
+              role="option"
+              aria-selected="${isActive ? 'true' : 'false'}"
+              id="admOrdOpt_${idx}"
+              class="admin-barcode-dropdown-item ${isActive ? 'active' : ''}"
+              onmouseenter="app.setAdminOrderSearchActiveIdx(${idx})"
+              onmousedown="event.preventDefault(); app.selectAdminOrderSuggestion(${idx})"
+            >
+              <code dir="ltr" class="admin-barcode-dropdown-code">${escapeHtml(item.order_number || '')}</code>
+              <span class="admin-orders-dropdown-meta">
+                <span class="admin-barcode-dropdown-name">${escapeHtml(item.customer_name || '')}</span>
+                ${item.customer_email ? `<span class="admin-orders-dropdown-sub" dir="ltr">${escapeHtml(item.customer_email)}</span>` : ''}
+              </span>
+              <span dir="ltr" style="font-weight:700;font-size:0.84rem;flex-shrink:0;">₪${Number(item.total_amount || 0).toFixed(2)}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+  },
+
+  onAdminOrderSearchInput(inputEl) {
+    const val = String(inputEl?.value ?? '');
+    state.adminOrderSearchQuery = val;
+    const trimmed = val.trim();
+
+    if (state.adminOrderSearchTimer) {
+      clearTimeout(state.adminOrderSearchTimer);
+      state.adminOrderSearchTimer = null;
+    }
+
+    if (!trimmed) {
+      state.adminOrderSearchSuggestions = [];
+      state.adminOrderSearchLoading = false;
+      state.adminOrderSearchError = '';
+      state.adminOrderSearchDropdownOpen = false;
+      state.adminOrderSearchActiveIdx = -1;
+      if (state.adminOrderActiveFilter) {
+        state.adminOrderActiveFilter = null;
+        state.adminFilteredOrders = null;
+        state.adminResetOrdersScroll = true;
+        this.renderAdminViewFromData(state.adminData);
+        setTimeout(() => {
+          const el = document.getElementById('adminOrderSearchInput');
+          if (el) el.focus();
+        }, 10);
+      } else {
+        this.renderAdminOrderSearchDropdown();
+      }
+      return;
+    }
+
+    state.adminOrderSearchLoading = true;
+    state.adminOrderSearchError = '';
+    state.adminOrderSearchDropdownOpen = true;
+    state.adminOrderSearchActiveIdx = -1;
+    this.renderAdminOrderSearchDropdown();
+
+    const seq = ++state.adminOrderSearchSeq;
+    const searchBy = state.adminOrderSearchBy;
+    state.adminOrderSearchTimer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          search_by: searchBy,
+          q: trimmed,
+          limit: '25'
+        });
+        const res = await apiFetch(`/api/admin/orders/search?${params.toString()}`);
+        if (seq !== state.adminOrderSearchSeq) return;
+        state.adminOrderSearchSuggestions = Array.isArray(res.suggestions) ? res.suggestions : [];
+        state.adminOrderSearchLoading = false;
+        state.adminOrderSearchError = '';
+        state.adminOrderSearchActiveIdx = state.adminOrderSearchSuggestions.length > 0 ? 0 : -1;
+        this.renderAdminOrderSearchDropdown();
+      } catch (err) {
+        if (seq !== state.adminOrderSearchSeq) return;
+        state.adminOrderSearchLoading = false;
+        state.adminOrderSearchSuggestions = [];
+        state.adminOrderSearchError = err.message || tao('searchError');
+        this.renderAdminOrderSearchDropdown();
+      }
+    }, 160);
+  },
+
+  onAdminOrderSearchKeyDown(event) {
+    const items = state.adminOrderSearchSuggestions || [];
+    if (event.key === 'ArrowDown') {
+      if (!state.adminOrderSearchDropdownOpen || items.length === 0) return;
+      event.preventDefault();
+      const next = (state.adminOrderSearchActiveIdx + 1) % items.length;
+      this.setAdminOrderSearchActiveIdx(next);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      if (!state.adminOrderSearchDropdownOpen || items.length === 0) return;
+      event.preventDefault();
+      const prev = (state.adminOrderSearchActiveIdx - 1 + items.length) % items.length;
+      this.setAdminOrderSearchActiveIdx(prev);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeAdminOrderSearchDropdown();
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (state.adminOrderSearchDropdownOpen && state.adminOrderSearchActiveIdx >= 0 && items[state.adminOrderSearchActiveIdx]) {
+        this.selectAdminOrderSuggestion(state.adminOrderSearchActiveIdx);
+      } else {
+        this.executeAdminOrderDirectSearch();
+      }
+    }
+  },
+
+  async selectAdminOrderSuggestion(idx) {
+    const item = (state.adminOrderSearchSuggestions || [])[idx];
+    if (!item) return;
+
+    this.closeAdminOrderSearchDropdown();
+    try {
+      const params = new URLSearchParams({ search_by: state.adminOrderSearchBy });
+      if (state.adminOrderSearchBy === 'customer') {
+        if (item.customer_id) {
+          params.set('customer_id', String(item.customer_id));
+        } else if (item.customer_email) {
+          params.set('customer_email', String(item.customer_email));
+        } else {
+          params.set('q', String(item.customer_name || ''));
+        }
+        state.adminOrderSearchQuery = item.customer_name || item.customer_email || '';
+      } else {
+        params.set('order_number', String(item.order_number || ''));
+        state.adminOrderSearchQuery = item.order_number || '';
+      }
+
+      const res = await apiFetch(`/api/admin/orders/search?${params.toString()}`);
+      state.adminFilteredOrders = Array.isArray(res.orders) ? res.orders : [];
+      state.adminOrderActiveFilter =
+        state.adminOrderSearchBy === 'customer'
+          ? {
+            type: 'customer',
+            customer_id: item.customer_id || null,
+            customer_email: item.customer_email || '',
+            customer_name: item.customer_name || '',
+            label: item.customer_email
+              ? `${item.customer_name} (${item.customer_email})`
+              : item.customer_name || ''
+          }
+          : {
+            type: 'order_number',
+            order_number: item.order_number || '',
+            label: item.order_number || ''
+          };
+      state.adminResetOrdersScroll = true;
+      this.renderAdminViewFromData(state.adminData);
+    } catch (err) {
+      showToast(err.message || tao('searchError'));
+    }
+  },
+
+  async executeAdminOrderDirectSearch() {
+    const trimmed = String(state.adminOrderSearchQuery || '').trim();
+    if (!trimmed) {
+      this.clearAdminOrderSearch();
+      return;
+    }
+    this.closeAdminOrderSearchDropdown();
+    try {
+      const params = new URLSearchParams({
+        search_by: state.adminOrderSearchBy,
+        q: trimmed
+      });
+      const res = await apiFetch(`/api/admin/orders/search?${params.toString()}`);
+      state.adminFilteredOrders = Array.isArray(res.orders) ? res.orders : [];
+      state.adminOrderActiveFilter = {
+        type: state.adminOrderSearchBy,
+        query: trimmed,
+        label: trimmed
+      };
+      state.adminResetOrdersScroll = true;
+      this.renderAdminViewFromData(state.adminData);
+    } catch (err) {
+      showToast(err.message || tao('searchError'));
+    }
+  },
+
+  clearAdminOrderSearch() {
+    if (state.adminOrderSearchTimer) {
+      clearTimeout(state.adminOrderSearchTimer);
+      state.adminOrderSearchTimer = null;
+    }
+    state.adminOrderSearchQuery = '';
+    state.adminOrderSearchSuggestions = [];
+    state.adminOrderSearchLoading = false;
+    state.adminOrderSearchError = '';
+    state.adminOrderSearchDropdownOpen = false;
+    state.adminOrderSearchActiveIdx = -1;
+    state.adminOrderActiveFilter = null;
+    state.adminFilteredOrders = null;
+    state.adminResetOrdersScroll = true;
+    this.renderAdminViewFromData(state.adminData);
+    setTimeout(() => {
+      const input = document.getElementById('adminOrderSearchInput');
+      if (input) input.focus();
+    }, 20);
+  },
+
+  cancelAdminOrderSearch() {
+    if (state.adminOrderSearchTimer) {
+      clearTimeout(state.adminOrderSearchTimer);
+      state.adminOrderSearchTimer = null;
+    }
+    state.adminOrderSearchOpen = false;
+    state.adminOrderSearchQuery = '';
+    state.adminOrderSearchSuggestions = [];
+    state.adminOrderSearchLoading = false;
+    state.adminOrderSearchError = '';
+    state.adminOrderSearchDropdownOpen = false;
+    state.adminOrderSearchActiveIdx = -1;
+    state.adminOrderActiveFilter = null;
+    state.adminFilteredOrders = null;
+    state.adminResetOrdersScroll = true;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  async refreshAdminOrders() {
+    try {
+      await this.loadAndRenderAdminView();
+      if (state.adminOrderActiveFilter) {
+        const f = state.adminOrderActiveFilter;
+        const params = new URLSearchParams({ search_by: f.type === 'customer' ? 'customer' : 'order_number' });
+        if (f.order_number) params.set('order_number', f.order_number);
+        else if (f.customer_id) params.set('customer_id', f.customer_id);
+        else if (f.customer_email) params.set('customer_email', f.customer_email);
+        else if (f.query) params.set('q', f.query);
+        const res = await apiFetch(`/api/admin/orders/search?${params.toString()}`);
+        state.adminFilteredOrders = Array.isArray(res.orders) ? res.orders : [];
+        this.renderAdminViewFromData(state.adminData);
+      }
+    } catch (err) {
+      showToast(err.message || tao('searchError'));
+    }
   },
 
   renderAdminViewFromData(data) {
@@ -7293,13 +7904,12 @@ const app = {
               ${isHe ? 'מדינות לא מזוהות:' : 'Unrecognised Countries:'} <strong>${data.supabase_diagnostics?.unrecognisedCountryProducts?.length ?? 0}</strong> •
               ${isHe ? 'קטגוריות לא מזוהות:' : 'Unrecognised Categories:'} <strong>${data.supabase_diagnostics?.unrecognisedCategoryProducts?.length ?? 0}</strong>
             </div>
-            ${
-              data.supabase_diagnostics?.rlsLikelyBlockingAnonRead
-                ? `<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#FFF4E5;border:1px solid #F0B429;color:#7A4B00;font-size:0.82rem;">
+            ${data.supabase_diagnostics?.rlsLikelyBlockingAnonRead
+        ? `<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#FFF4E5;border:1px solid #F0B429;color:#7A4B00;font-size:0.82rem;">
                      <strong>RLS Notice:</strong> 0 rows were returned using the public/anon key. Apply <code dir="ltr">Website/supabase/migrations/007_products_rls_and_permissions.sql</code> in the Supabase SQL Editor to grant public read-only SELECT access on <code dir="ltr">public.products</code> (excluding <code dir="ltr">"Cost"</code>).
                    </div>`
-                : ''
-            }
+        : ''
+      }
           </div>
           <span class="badge-authentic">${isHe ? 'SUPABASE מקור אמת יחיד' : 'SINGLE SOURCE OF TRUTH ACTIVE'}</span>
         </div>
@@ -7362,9 +7972,8 @@ const app = {
           </div>
         </div>
 
-        ${
-          state.adminBarcodeSearchOpen || state.adminBarcodeFilter
-            ? `
+        ${state.adminBarcodeSearchOpen || state.adminBarcodeFilter
+        ? `
               <div id="adminBarcodeSearchWrap" class="admin-barcode-search-wrap">
                 <div class="admin-barcode-search-row">
                   <div class="admin-barcode-search-input-box">
@@ -7398,61 +8007,56 @@ const app = {
                     onclick="app.clearAdminBarcodeSearch()"
                   >✕ ${isHe ? 'נקה חיפוש' : 'Clear Search'}</button>
                 </div>
-                ${
-                  state.adminBarcodeFilter
-                    ? `
+                ${state.adminBarcodeFilter
+          ? `
                       <div id="adminActiveBarcodeFilterPill" class="admin-active-barcode-pill">
                         <span>${isHe ? 'מציג מוצר לפי ברקוד:' : 'Filtered by barcode:'}</span>
                         <code dir="ltr">${escapeHtml(state.adminBarcodeFilter.barcode || state.adminBarcodeFilter.id)}</code>
                       </div>
                     `
-                    : ''
-                }
+          : ''
+        }
               </div>
             `
-            : ''
-        }
+        : ''
+      }
 
-        ${
-          state.adminAddProductOpen || state.adminProductFormMode
-            ? (() => {
-                const np = state.adminNewProduct;
-                const isEditMode = state.adminProductFormMode === 'edit';
-                const locked = isEditMode ? Boolean(np.loading) : !np.barcodeVerified;
-                const disabledAttr = locked ? 'disabled' : '';
-                const barcodeCountryCustom =
-                  np.barcode_country && !FOUR_REGION_COUNTRIES.includes(np.barcode_country)
-                    ? np.barcode_country
-                    : '';
-                const filteredWorld = np.worldCountryQuery
-                  ? WORLD_COUNTRIES.filter((c) => (c ?? '').toLowerCase().includes((np.worldCountryQuery ?? '').toLowerCase()))
-                  : WORLD_COUNTRIES;
-                const cleanBcPreview = String(np.barcode || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        ${state.adminAddProductOpen || state.adminProductFormMode
+        ? (() => {
+          const np = state.adminNewProduct;
+          const isEditMode = state.adminProductFormMode === 'edit';
+          const locked = isEditMode ? Boolean(np.loading) : !np.barcodeVerified;
+          const disabledAttr = locked ? 'disabled' : '';
+          const barcodeCountryCustom =
+            np.barcode_country && !FOUR_REGION_COUNTRIES.includes(np.barcode_country)
+              ? np.barcode_country
+              : '';
+          const filteredWorld = np.worldCountryQuery
+            ? WORLD_COUNTRIES.filter((c) => (c ?? '').toLowerCase().includes((np.worldCountryQuery ?? '').toLowerCase()))
+            : WORLD_COUNTRIES;
+          const cleanBcPreview = String(np.barcode || '').replace(/[^a-zA-Z0-9_-]/g, '');
 
-                return `
+          return `
                   <form id="adminAddProductForm" onsubmit="app.adminCreateProduct(event)" class="admin-add-product-panel">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
                       <h4 id="adminProductFormHeading" style="margin:0;font-size:1.15rem;">
                         ${isEditMode ? (isHe ? 'עריכת מוצר' : 'Edit Product') : (isHe ? 'הוספת מוצר חדש' : 'Add New Product')}
                       </h4>
-                      ${
-                        isEditMode && state.adminEditingProductId
-                          ? `<span class="badge-authentic" dir="ltr">ID #${escapeHtml(String(state.adminEditingProductId))}</span>`
-                          : ''
-                      }
+                      ${isEditMode && state.adminEditingProductId
+              ? `<span class="badge-authentic" dir="ltr">ID #${escapeHtml(String(state.adminEditingProductId))}</span>`
+              : ''
+            }
                     </div>
 
-                    ${
-                      np.loading
-                        ? `<div style="padding:18px;text-align:center;color:var(--dm-muted);font-weight:600;">${isHe ? 'טוען פרטי מוצר מ-Supabase...' : 'Loading product details from Supabase...'}</div>`
-                        : ''
-                    }
+                    ${np.loading
+              ? `<div style="padding:18px;text-align:center;color:var(--dm-muted);font-weight:600;">${isHe ? 'טוען פרטי מוצר מ-Supabase...' : 'Loading product details from Supabase...'}</div>`
+              : ''
+            }
 
-                    ${
-                      np.error_message
-                        ? `<div id="adminProductFormError" role="alert" style="background:#FFF1F0;border:1px solid #FFCCC7;color:#A8071A;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.88rem;font-weight:600;">${escapeHtml(np.error_message)}</div>`
-                        : ''
-                    }
+                    ${np.error_message
+              ? `<div id="adminProductFormError" role="alert" style="background:#FFF1F0;border:1px solid #FFCCC7;color:#A8071A;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.88rem;font-weight:600;">${escapeHtml(np.error_message)}</div>`
+              : ''
+            }
 
                     <!-- Compulsory Barcode Input & Verification (in Add Mode) / Editable Barcode (in Edit Mode) -->
                     <div class="admin-barcode-row">
@@ -7470,10 +8074,9 @@ const app = {
                           onkeydown="${isEditMode ? '' : "if(event.key==='Enter'){event.preventDefault();app.verifyAdminBarcode();}"}"
                         />
                       </div>
-                      ${
-                        isEditMode
-                          ? ''
-                          : `
+                      ${isEditMode
+              ? ''
+              : `
                             <button
                               type="button"
                               class="btn-primary"
@@ -7483,44 +8086,39 @@ const app = {
                             >
                               ${np.verifying ? (isHe ? 'מאמת ברקוד...' : 'Verifying...') : isHe ? 'אימות ברקוד' : 'Verify Barcode'}
                             </button>
-                            ${
-                              np.barcodeVerified
-                                ? `<span class="badge-authentic" style="align-self:center;">${isHe ? 'ברקוד מאומת' : 'BARCODE VERIFIED'}</span>`
-                                : ''
-                            }
+                            ${np.barcodeVerified
+                ? `<span class="badge-authentic" style="align-self:center;">${isHe ? 'ברקוד מאומת' : 'BARCODE VERIFIED'}</span>`
+                : ''
+              }
                           `
-                      }
+            }
                     </div>
 
-                    ${
-                      np.barcodeVerified && (np.unverified_fields?.length > 0 || np.sources?.length > 0 || np.ai_notice)
-                        ? `
+                    ${np.barcodeVerified && (np.unverified_fields?.length > 0 || np.sources?.length > 0 || np.ai_notice)
+              ? `
                           <div style="background:#FFFFFF;border:1px solid var(--dm-line-strong);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:0.82rem;">
-                            ${
-                              np.ai_notice
-                                ? `<div style="color:#8A4B00;background:#FFF7E6;padding:6px 8px;border-radius:6px;margin-bottom:6px;"><strong>AI Notice:</strong> ${escapeHtml(np.ai_notice)}</div>`
-                                : ''
-                            }
-                            ${
-                              np.unverified_fields?.length > 0
-                                ? `<div style="margin-bottom:4px;"><strong>${isHe ? 'שדות חסרים למילוי ידני:' : 'Unverified / Missing Fields (fill manually):'}</strong> ${escapeHtml(np.unverified_fields.join(', '))}</div>`
-                                : ''
-                            }
-                            ${
-                              np.sources?.length > 0
-                                ? `<div><strong>${isHe ? 'מקורות:' : 'Supporting Sources:'}</strong> ${np.sources
-                                    .slice(0, 4)
-                                    .map(
-                                      (u, idx) =>
-                                        `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" style="margin-inline-end:8px;color:var(--dm-green);text-decoration:underline;">Source ${idx + 1}</a>`
-                                    )
-                                    .join('')}</div>`
-                                : ''
-                            }
+                            ${np.ai_notice
+                ? `<div style="color:#8A4B00;background:#FFF7E6;padding:6px 8px;border-radius:6px;margin-bottom:6px;"><strong>AI Notice:</strong> ${escapeHtml(np.ai_notice)}</div>`
+                : ''
+              }
+                            ${np.unverified_fields?.length > 0
+                ? `<div style="margin-bottom:4px;"><strong>${isHe ? 'שדות חסרים למילוי ידני:' : 'Unverified / Missing Fields (fill manually):'}</strong> ${escapeHtml(np.unverified_fields.join(', '))}</div>`
+                : ''
+              }
+                            ${np.sources?.length > 0
+                ? `<div><strong>${isHe ? 'מקורות:' : 'Supporting Sources:'}</strong> ${np.sources
+                  .slice(0, 4)
+                  .map(
+                    (u, idx) =>
+                      `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" style="margin-inline-end:8px;color:var(--dm-green);text-decoration:underline;">Source ${idx + 1}</a>`
+                  )
+                  .join('')}</div>`
+                : ''
+              }
                           </div>
                         `
-                        : ''
-                    }
+              : ''
+            }
 
                     <!-- All Remaining Fields (Greyed Out & Disabled Until Barcode Verified) -->
                     <div class="${locked ? 'admin-form-locked' : ''}" aria-disabled="${locked ? 'true' : 'false'}">
@@ -7569,11 +8167,10 @@ const app = {
                             onchange="app.onAdminCountrySelectChange(this.value)"
                           >
                             <option value="" ${!np.countrySelectMode ? 'selected' : ''}>${isHe ? '-- בחירת מדינה --' : '-- Select Country --'}</option>
-                            ${
-                              barcodeCountryCustom
-                                ? `<option value="${escapeHtml(barcodeCountryCustom)}" ${np.countrySelectMode === barcodeCountryCustom ? 'selected' : ''}>${escapeHtml(barcodeCountryCustom)}</option>`
-                                : ''
-                            }
+                            ${barcodeCountryCustom
+              ? `<option value="${escapeHtml(barcodeCountryCustom)}" ${np.countrySelectMode === barcodeCountryCustom ? 'selected' : ''}>${escapeHtml(barcodeCountryCustom)}</option>`
+              : ''
+            }
                             <option value="India" ${np.countrySelectMode === 'India' ? 'selected' : ''}>India</option>
                             <option value="Thailand" ${np.countrySelectMode === 'Thailand' ? 'selected' : ''}>Thailand</option>
                             <option value="Sri Lanka" ${np.countrySelectMode === 'Sri Lanka' ? 'selected' : ''}>Sri Lanka</option>
@@ -7581,9 +8178,8 @@ const app = {
                             <option value="Other" ${np.countrySelectMode === 'Other' ? 'selected' : ''}>Other</option>
                           </select>
 
-                          ${
-                            np.countrySelectMode === 'Other'
-                              ? `
+                          ${np.countrySelectMode === 'Other'
+              ? `
                                 <div id="admWorldCountryBox" class="admin-world-country-box">
                                   <input
                                     type="text"
@@ -7596,27 +8192,26 @@ const app = {
                                   />
                                   <div id="admWorldCountryList" class="admin-world-country-list" role="listbox">
                                     ${filteredWorld
-                                      .map(
-                                        (c) => `
+                .map(
+                  (c) => `
                                         <button
                                           type="button"
                                           class="admin-world-country-option ${np.country_of_origin === c ? 'selected' : ''}"
                                           onclick="app.selectAdminWorldCountry('${escapeHtml(c).replace(/'/g, "\\'")}')"
                                         >${escapeHtml(c)}</button>
                                       `
-                                      )
-                                      .join('')}
+                )
+                .join('')}
                                   </div>
                                 </div>
                               `
-                              : ''
-                          }
+              : ''
+            }
 
-                          ${
-                            np.country_of_origin
-                              ? `<div class="admin-country-readonly">${isHe ? 'מדינה נבחרת:' : 'Selected Country:'} ${escapeHtml(np.country_of_origin)}</div>`
-                              : ''
-                          }
+                          ${np.country_of_origin
+              ? `<div class="admin-country-readonly">${isHe ? 'מדינה נבחרת:' : 'Selected Country:'} ${escapeHtml(np.country_of_origin)}</div>`
+              : ''
+            }
                         </div>
 
                         <div class="form-field">
@@ -7709,22 +8304,20 @@ const app = {
                             ${disabledAttr}
                             onchange="app.handleAdminImageInputChange(event)"
                           />
-                          ${
-                            np.image_data_url
-                              ? `
+                          ${np.image_data_url
+              ? `
                                 <img src="${np.image_data_url}" alt="Selected product preview" class="admin-image-preview" />
                                 <div style="font-size:0.84rem;font-weight:700;color:var(--dm-green);">${escapeHtml(np.image_file_name)}</div>
                                 <div style="font-size:0.78rem;color:var(--dm-muted);margin-top:2px;">
                                   Will upload to Supabase Bucket "Product Images" with barcode ${escapeHtml(cleanBcPreview)} in the filename.
                                 </div>
-                                ${
-                                  isEditMode && np.existing_image_url
-                                    ? `<div style="margin-top:8px;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'חזור לתמונה הקיימת' : 'Keep Current Image'}</button></div>`
-                                    : ''
-                                }
+                                ${isEditMode && np.existing_image_url
+                ? `<div style="margin-top:8px;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'חזור לתמונה הקיימת' : 'Keep Current Image'}</button></div>`
+                : ''
+              }
                               `
-                              : isEditMode && np.existing_image_url && !np.remove_image
-                                ? `
+              : isEditMode && np.existing_image_url && !np.remove_image
+                ? `
                                   <img src="${escapeHtml(np.existing_image_url)}" alt="Current product image" class="admin-image-preview" />
                                   <div style="font-size:0.84rem;font-weight:700;color:var(--dm-ink);">
                                     ${isHe ? 'תמונת מוצר נוכחית (תישמר ללא שינוי אלא אם תחליפו או תסירו אותה)' : 'Current product image (kept unchanged unless replaced or removed)'}
@@ -7736,27 +8329,26 @@ const app = {
                                     <button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;color:var(--brand-red);border-color:var(--brand-red);" onclick="app.removeAdminProductImage(event)">${isHe ? 'הסר תמונה' : 'Remove Image'}</button>
                                   </div>
                                 `
-                                : isEditMode && np.remove_image
-                                  ? `
+                : isEditMode && np.remove_image
+                  ? `
                                     <div style="font-weight:700;color:var(--brand-red);margin-bottom:4px;">
                                       ${isHe ? 'התמונה תוסר בעת השמירה' : 'Existing product image will be removed on Save'}
                                     </div>
                                     <div style="font-size:0.8rem;color:var(--dm-muted);margin-bottom:8px;">
                                       ${isHe ? 'לחצו או גררו כדי להעלות תמונה חלופית' : 'Click or drag & drop to upload a replacement image'}
                                     </div>
-                                    ${
-                                      np.existing_image_url
-                                        ? `<button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'בטל הסרה ושמור תמונה קיימת' : 'Keep Existing Image'}</button>`
-                                        : ''
-                                    }
+                                    ${np.existing_image_url
+                    ? `<button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.restoreAdminProductImage(event)">${isHe ? 'בטל הסרה ושמור תמונה קיימת' : 'Keep Existing Image'}</button>`
+                    : ''
+                  }
                                   `
-                                  : `
+                  : `
                                     <div style="font-weight:700;color:var(--dm-ink);margin-bottom:4px;">
                                       ${isHe ? 'גררו תמונה לכאן או לחצו להעלאה ממחשב / טלפון נייד' : 'Drag & drop a product image here, or click to upload from computer or cell phone'}
                                     </div>
                                     <div style="font-size:0.8rem;color:var(--dm-muted);">PNG, JPG, WebP · Transparent backgrounds supported</div>
                                   `
-                          }
+            }
                         </div>
                       </div>
 
@@ -7782,14 +8374,15 @@ const app = {
                     </div>
                   </form>
                 `;
-              })()
-            : ''
-        }
+        })()
+        : ''
+      }
 
         <!-- Area 3 (Stationary Column Headings) & Area 4 (Scrollable Product Data Rows, max 10 visible) -->
         <div
           id="adminCatalogueTableWrap"
           class="admin-catalogue-scroll-wrap ${sortedAdminProducts.length <= 10 ? 'no-vscroll' : ''}"
+          style="${sortedAdminProducts.length > 10 ? 'height:584px;max-height:584px;overflow-y:auto;overflow-x:auto;' : 'height:auto;max-height:none;overflow-y:visible;overflow-x:auto;'}"
           onscroll="state.adminCatalogueScrollTop = this.scrollTop"
         >
           <table class="data-table admin-catalogue-table">
@@ -7808,34 +8401,34 @@ const app = {
             </thead>
             <tbody>
               ${sortedAdminProducts
-                .map((p) => {
-                  const dispTitle = String(p.product_name || p.title || '');
-                  const dispBarcode = String(p.barcode || p.barcode_ean || '');
-                  const dispOrigin = String(p.country_of_origin || p.raw_country || '—');
-                  const dispBrand = String(p.brand || p.supplier || '');
-                  const dispCategory = String(p.category || p.raw_category || '');
-                  const baseRegularPrice = p.regular_price_ils !== undefined && p.regular_price_ils !== null ? p.regular_price_ils : (p.price_ils ?? 0);
-                  const baseSpecialPrice = p.special_price_ils !== undefined && p.special_price_ils !== null && Number(p.special_price_ils) > 0
-                    ? Number(p.special_price_ils).toFixed(2)
-                    : '';
-                  const baseCost = p.cost_ils !== undefined && p.cost_ils !== null ? p.cost_ils : (p.cost ?? 0);
-                  const rowId = String(p.id);
-                  const draft = state.adminRowDrafts[rowId] || null;
-                  const priceVal = draft && draft.price_ils !== undefined ? draft.price_ils : this.formatDecimal2(baseRegularPrice, '0.00');
-                  const specialPriceVal = draft && draft.special_price_ils !== undefined ? draft.special_price_ils : baseSpecialPrice;
-                  const costVal = draft && draft.cost_ils !== undefined ? draft.cost_ils : this.formatDecimal2(baseCost, '0.00');
-                  const stockVal = draft && draft.stock_quantity !== undefined ? draft.stock_quantity : this.formatInteger(p.stock_quantity, '0');
-                  const rowEval = this.evaluateAdminRowState(p, {
-                    price_ils: priceVal,
-                    special_price_ils: specialPriceVal,
-                    cost_ils: costVal,
-                    stock_quantity: stockVal
-                  });
-                  const isSavingRow = Boolean(state.adminRowSaving[rowId]);
-                  const rowErr = state.adminRowErrors[rowId] || rowEval.error || '';
-                  const saveDisabled = isSavingRow || !rowEval.isDirty || !rowEval.isValid;
-                  const isSelected = String(state.adminSelectedProductId || '') === rowId;
-                  return `
+        .map((p) => {
+          const dispTitle = String(p.product_name || p.title || '');
+          const dispBarcode = String(p.barcode || p.barcode_ean || '');
+          const dispOrigin = String(p.country_of_origin || p.raw_country || '—');
+          const dispBrand = String(p.brand || p.supplier || '');
+          const dispCategory = String(p.category || p.raw_category || '');
+          const baseRegularPrice = p.regular_price_ils !== undefined && p.regular_price_ils !== null ? p.regular_price_ils : (p.price_ils ?? 0);
+          const baseSpecialPrice = p.special_price_ils !== undefined && p.special_price_ils !== null && Number(p.special_price_ils) > 0
+            ? Number(p.special_price_ils).toFixed(2)
+            : '';
+          const baseCost = p.cost_ils !== undefined && p.cost_ils !== null ? p.cost_ils : (p.cost ?? 0);
+          const rowId = String(p.id);
+          const draft = state.adminRowDrafts[rowId] || null;
+          const priceVal = draft && draft.price_ils !== undefined ? draft.price_ils : this.formatDecimal2(baseRegularPrice, '0.00');
+          const specialPriceVal = draft && draft.special_price_ils !== undefined ? draft.special_price_ils : baseSpecialPrice;
+          const costVal = draft && draft.cost_ils !== undefined ? draft.cost_ils : this.formatDecimal2(baseCost, '0.00');
+          const stockVal = draft && draft.stock_quantity !== undefined ? draft.stock_quantity : this.formatInteger(p.stock_quantity, '0');
+          const rowEval = this.evaluateAdminRowState(p, {
+            price_ils: priceVal,
+            special_price_ils: specialPriceVal,
+            cost_ils: costVal,
+            stock_quantity: stockVal
+          });
+          const isSavingRow = Boolean(state.adminRowSaving[rowId]);
+          const rowErr = state.adminRowErrors[rowId] || rowEval.error || '';
+          const saveDisabled = isSavingRow || !rowEval.isDirty || !rowEval.isValid;
+          const isSelected = String(state.adminSelectedProductId || '') === rowId;
+          return `
                   <tr
                     class="admin-product-row ${isSelected ? 'admin-product-row-selected' : ''}"
                     data-product-id="${escapeHtml(rowId)}"
@@ -7853,11 +8446,10 @@ const app = {
                     <td dir="ltr"><code>${escapeHtml(dispBarcode || rowId)}</code></td>
                     <td>
                       <strong>${escapeHtml(dispTitle)}</strong>
-                      ${
-                        dispBrand || dispCategory
-                          ? `<div style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml([dispBrand, dispCategory].filter(Boolean).join(' · '))}</div>`
-                          : ''
-                      }
+                      ${dispBrand || dispCategory
+              ? `<div style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml([dispBrand, dispCategory].filter(Boolean).join(' · '))}</div>`
+              : ''
+            }
                       ${p.is_authentic_photo ? `<span class="badge-authentic" style="margin-top:3px;display:inline-block;">${isHe ? 'תמונה' : 'PHOTO'}</span>` : ''}
                       <div id="admRowErr_${escapeHtml(rowId)}" style="font-size:0.74rem;color:var(--brand-red);margin-top:3px;${rowErr ? '' : 'display:none;'}">${escapeHtml(rowErr)}</div>
                     </td>
@@ -7932,95 +8524,217 @@ const app = {
                     </td>
                   </tr>
                 `;
-                })
-                .join('')}
+        })
+        .join('')}
             </tbody>
           </table>
         </div>
       </div>
 
       <!-- Module 2: Orders Management (Supabase public.orders + public.order_items) -->
-      <div class="card-panel">
-        <h3>${isHe ? `ניהול הזמנות ומשלוחים (${data.orders.length} הזמנות)` : `Orders Management (${data.orders.length} Orders — Supabase Live)`}</h3>
-        ${
-          data.orders.length === 0
-            ? `<p style="color:var(--text-secondary);">${isHe ? 'טרם בוצעו הזמנות לקוחות. בצעו הזמנה לדוגמה כדי לנהל הזמנות כאן.' : 'No customer orders placed yet. Complete a test checkout (Guest or Signed-In) to manage orders here.'}</p>`
-            : `<table class="data-table">
-                <thead>
-                  <tr>
-                    <th>${isHe ? 'מס׳ הזמנה' : 'Order #'}</th>
-                    <th>${isHe ? 'לקוח' : 'Customer'}</th>
-                    <th>${isHe ? 'פריטים' : 'Items'}</th>
-                    <th>${isHe ? 'סה״כ (₪)' : 'Total (₪)'}</th>
-                    <th>${isHe ? 'סטטוס הזמנה' : 'Order Status'}</th>
-                    <th>${isHe ? 'סטטוס תשלום' : 'Payment Status'}</th>
-                    <th>${isHe ? 'פעולות' : 'Actions'}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${data.orders
-                    .map((o) => {
-                      const ordItems = o.order_items || o.items || [];
-                      const normStatus = String(o.status || 'pending').toLowerCase();
-                      const normPay = String(o.payment_status || 'unpaid').toLowerCase();
-                      const totalVal = Number(o.total_amount ?? o.total_ils ?? 0);
-                      return `
-                      <tr>
-                        <td dir="ltr">
-                          <strong>${escapeHtml(o.order_number)}</strong><br/>
-                          <span style="font-size:0.74rem;color:var(--text-secondary);">${o.created_at ? new Date(o.created_at).toLocaleString() : ''}</span>
-                        </td>
-                        <td>
-                          <strong>${escapeHtml(o.customer_name)}</strong><br/>
-                          <span style="font-size:0.75rem;" dir="ltr">${escapeHtml(o.customer_email)}</span>
-                          ${o.customer_phone ? `<br/><span style="font-size:0.74rem;color:var(--text-secondary);" dir="ltr">${escapeHtml(o.customer_phone)}</span>` : ''}
-                        </td>
-                        <td style="font-size:0.78rem;max-width:240px;">
-                          ${
-                            ordItems.length === 0
-                              ? '—'
-                              : ordItems
-                                  .map(
-                                    (it) =>
-                                      `<div>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} (₪${Number(it.unit_price ?? it.unit_price_ils ?? 0).toFixed(2)})</div>`
-                                  )
-                                  .join('')
-                          }
-                        </td>
-                        <td dir="ltr">
-                          <strong>₪${totalVal.toFixed(2)}</strong>
-                          ${o.stock_deducted ? `<div style="font-size:0.7rem;color:var(--dm-green);font-weight:700;">✓ Stock Deducted</div>` : ''}
-                        </td>
-                        <td>
-                          <select id="admOrdStatus_${escapeHtml(o.id)}" style="padding:4px 6px;">
-                            ${orderStatusOptions
-                              .map((st) => `<option value="${escapeHtml(st.val)}" ${normStatus === st.val ? 'selected' : ''}>${escapeHtml(st.label)}</option>`)
-                              .join('')}
-                          </select>
-                        </td>
-                        <td>
-                          <select id="admOrdPay_${escapeHtml(o.id)}" style="padding:4px 6px;">
-                            ${paymentStatusOptions
-                              .map((ps) => `<option value="${escapeHtml(ps.val)}" ${normPay === ps.val ? 'selected' : ''}>${escapeHtml(ps.label)}</option>`)
-                              .join('')}
-                          </select>
-                        </td>
-                        <td style="display:flex;gap:6px;align-items:center;">
-                          <button type="button" class="btn-primary" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminUpdateOrderStatus('${escapeHtml(o.id)}')">${isHe ? 'עדכון' : 'Update'}</button>
-                          ${
-                            normPay !== 'refunded'
-                              ? `<button type="button" class="btn-red" style="padding:5px 10px;font-size:0.75rem;" onclick="app.adminRefundOrder('${escapeHtml(o.id)}')">${isHe ? 'זיכוי' : 'Refund'}</button>`
-                              : ''
-                          }
-                        </td>
-                      </tr>
-                    `;
-                    })
+      ${(() => {
+        const allOrdersList = Array.isArray(data.orders) ? data.orders : [];
+        const ordersHeadingText = tao('headingTitle');
+        const isOrderFilterActive = Boolean(state.adminOrderActiveFilter);
+        const displayedOrders = isOrderFilterActive
+          ? Array.isArray(state.adminFilteredOrders)
+            ? state.adminFilteredOrders
+            : []
+          : allOrdersList;
+        const searchPlaceholder =
+          state.adminOrderSearchBy === 'customer'
+            ? tao('searchCustomerPlaceholder')
+            : tao('searchOrderPlaceholder');
+
+        return `
+      <div class="card-panel admin-catalogue-panel" id="adminOrdersManagementPanel">
+        <!-- Stationary Section Heading & Order Management Buttons -->
+        <div class="admin-catalogue-stationary-top">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3 id="adminOrdersManagementHeading" style="margin:0;">${escapeHtml(ordersHeadingText)}</h3>
+          </div>
+
+          <div class="admin-catalogue-actions">
+            <button
+              type="button"
+              id="adminSearchOrderBtn"
+              class="btn-outline"
+              style="display:inline-flex;align-items:center;gap:6px;"
+              onclick="app.toggleAdminOrderSearch()"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="20" y1="20" x2="16.35" y2="16.35"></line>
+              </svg>
+              <span>${escapeHtml(tao('searchAnOrder'))}</span>
+            </button>
+            <button
+              type="button"
+              id="adminRefreshOrdersBtn"
+              class="btn-outline"
+              onclick="app.refreshAdminOrders()"
+            >${escapeHtml(tao('refresh'))}</button>
+          </div>
+        </div>
+
+        ${state.adminOrderSearchOpen || isOrderFilterActive
+            ? `
+              <div id="adminOrderSearchWrap" class="admin-barcode-search-wrap">
+                <div class="admin-orders-search-controls">
+                  <div class="admin-orders-search-by-wrap">
+                    <label for="adminOrderSearchBy" class="admin-orders-search-by-label">${escapeHtml(tao('searchBy'))}</label>
+                    <select
+                      id="adminOrderSearchBy"
+                      class="admin-orders-search-select"
+                      onchange="app.onAdminOrderSearchByChange(this.value)"
+                    >
+                      <option value="order_number" ${state.adminOrderSearchBy === 'order_number' ? 'selected' : ''}>${escapeHtml(tao('orderNumberOption'))}</option>
+                      <option value="customer" ${state.adminOrderSearchBy === 'customer' ? 'selected' : ''}>${escapeHtml(tao('customerOption'))}</option>
+                    </select>
+                  </div>
+
+                  <div class="admin-barcode-search-input-box" style="flex:1;min-width:240px;max-width:480px;">
+                    <label for="adminOrderSearchInput" class="admin-orders-search-by-label" style="display:block;margin-bottom:4px;">${escapeHtml(tao('searchLabel'))}</label>
+                    <input
+                      type="text"
+                      id="adminOrderSearchInput"
+                      class="admin-barcode-search-input"
+                      autocomplete="off"
+                      aria-label="${escapeHtml(tao('searchAnOrder'))}"
+                      aria-autocomplete="list"
+                      aria-controls="adminOrderSearchDropdown"
+                      placeholder="${escapeHtml(searchPlaceholder)}"
+                      value="${escapeHtml(state.adminOrderSearchQuery)}"
+                      onkeydown="app.onAdminOrderSearchKeyDown(event)"
+                      oninput="app.onAdminOrderSearchInput(this)"
+                    />
+                    <div
+                      id="adminOrderSearchDropdown"
+                      class="admin-barcode-search-dropdown"
+                      role="listbox"
+                      style="display:${state.adminOrderSearchDropdownOpen && state.adminOrderSearchQuery.trim() ? 'block' : 'none'};"
+                    ></div>
+                  </div>
+
+                  <button
+                    type="button"
+                    id="adminClearOrderSearchBtn"
+                    class="btn-outline"
+                    style="min-height:42px;white-space:nowrap;"
+                    onclick="app.clearAdminOrderSearch()"
+                  >✕ ${escapeHtml(tao('clearSearch'))}</button>
+
+                  <button
+                    type="button"
+                    id="adminCancelOrderSearchBtn"
+                    class="btn-outline"
+                    style="min-height:42px;white-space:nowrap;"
+                    onclick="app.cancelAdminOrderSearch()"
+                  >${escapeHtml(tao('cancel'))}</button>
+                </div>
+
+                ${isOrderFilterActive
+              ? `
+                      <div id="adminOrdersResultsCounter" class="admin-orders-results-pill">
+                        <span>${escapeHtml(tao('showingMatching', { count: displayedOrders.length }))}</span>
+                        <span>•</span>
+                        <span>${escapeHtml(state.adminOrderActiveFilter.type === 'customer' ? tao('filteredByCustomer') : tao('filteredByOrder'))}: <strong>${escapeHtml(state.adminOrderActiveFilter.label || '')}</strong></span>
+                      </div>
+                    `
+              : ''
+            }
+              </div>
+            `
+            : ''
+          }
+
+        ${displayedOrders.length === 0
+            ? `<div id="adminOrdersEmptyState" class="admin-orders-empty-state">${escapeHtml(isOrderFilterActive ? tao('noMatchingOrders') : tao('noOrdersYet'))}</div>`
+            : `<div
+                id="adminOrdersTableWrap"
+                class="admin-catalogue-scroll-wrap ${displayedOrders.length <= 10 ? 'no-vscroll' : ''}"
+                style="${displayedOrders.length > 10 ? 'height:600px;max-height:600px;overflow-y:auto;overflow-x:auto;' : 'height:auto;max-height:none;overflow-y:visible;overflow-x:auto;'}"
+                onscroll="state.adminOrdersScrollTop = this.scrollTop"
+              >
+                <table class="data-table admin-catalogue-table admin-orders-table">
+                  <thead>
+                    <tr>
+                      <th>${escapeHtml(tao('colOrderNum'))}</th>
+                      <th>${escapeHtml(tao('colCustomer'))}</th>
+                      <th>${escapeHtml(tao('colItems'))}</th>
+                      <th>${escapeHtml(tao('colTotal'))}</th>
+                      <th>${escapeHtml(tao('colOrderStatus'))}</th>
+                      <th>${escapeHtml(tao('colPaymentStatus'))}</th>
+                      <th>${escapeHtml(tao('colActions'))}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${displayedOrders
+              .map((o) => {
+                const ordItems = o.order_items || o.items || [];
+                const normStatus = String(o.status || 'pending').toLowerCase();
+                const normPay = String(o.payment_status || 'unpaid').toLowerCase();
+                const totalVal = Number(o.total_amount ?? o.total_ils ?? 0);
+                return `
+                        <tr>
+                          <td dir="ltr">
+                            <strong>${escapeHtml(o.order_number)}</strong><br/>
+                            <span style="font-size:0.74rem;color:var(--text-secondary);">${o.created_at ? new Date(o.created_at).toLocaleString() : ''}</span>
+                          </td>
+                          <td>
+                            <strong>${escapeHtml(o.customer_name)}</strong><br/>
+                            <span style="font-size:0.75rem;" dir="ltr">${escapeHtml(o.customer_email)}</span>
+                            ${o.customer_phone ? `<br/><span style="font-size:0.74rem;color:var(--text-secondary);" dir="ltr">${escapeHtml(o.customer_phone)}</span>` : ''}
+                          </td>
+                          <td style="font-size:0.78rem;max-width:240px;">
+                            ${ordItems.length === 0
+                    ? '—'
+                    : ordItems
+                      .map(
+                        (it) =>
+                          `<div>${escapeHtml(it.product_name || it.title || '')} × ${it.quantity} (₪${Number(it.unit_price ?? it.unit_price_ils ?? 0).toFixed(2)})</div>`
+                      )
+                      .join('')
+                  }
+                          </td>
+                          <td dir="ltr">
+                            <strong>₪${totalVal.toFixed(2)}</strong>
+                            ${o.stock_deducted ? `<div style="font-size:0.7rem;color:var(--dm-green);font-weight:700;">${escapeHtml(tao('stockDeducted'))}</div>` : ''}
+                          </td>
+                          <td style="vertical-align:middle;">
+                            <select id="admOrdStatus_${escapeHtml(o.id)}" style="height:32px;padding:4px 6px;box-sizing:border-box;">
+                              ${orderStatusOptions
+                    .map((st) => `<option value="${escapeHtml(st.val)}" ${normStatus === st.val ? 'selected' : ''}>${escapeHtml(st.label)}</option>`)
                     .join('')}
-                </tbody>
-              </table>`
-        }
+                            </select>
+                          </td>
+                          <td style="vertical-align:middle;">
+                            <select id="admOrdPay_${escapeHtml(o.id)}" style="height:32px;padding:4px 6px;box-sizing:border-box;">
+                              ${paymentStatusOptions
+                    .map((ps) => `<option value="${escapeHtml(ps.val)}" ${normPay === ps.val ? 'selected' : ''}>${escapeHtml(ps.label)}</option>`)
+                    .join('')}
+                            </select>
+                          </td>
+                          <td style="vertical-align:middle;white-space:nowrap;">
+                            <div style="display:inline-flex;gap:6px;align-items:center;">
+                              <button type="button" class="btn-primary" style="height:32px;padding:0 10px;font-size:0.75rem;display:inline-flex;align-items:center;justify-content:center;" onclick="app.adminUpdateOrderStatus('${escapeHtml(o.id)}')">${escapeHtml(tao('btnUpdate'))}</button>
+                              ${normPay !== 'refunded'
+                    ? `<button type="button" class="btn-red" style="height:32px;padding:0 10px;font-size:0.75rem;display:inline-flex;align-items:center;justify-content:center;" onclick="app.adminRefundOrder('${escapeHtml(o.id)}')">${escapeHtml(tao('btnRefund'))}</button>`
+                    : ''
+                  }
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+              })
+              .join('')}
+                  </tbody>
+                </table>
+              </div>`
+          }
       </div>
+        `;
+      })()}
 
       <!-- Module 2B: Customer Account Management (Supabase Auth + public.customers) -->
       <div id="adminCustomerManagementRoot"></div>
@@ -8040,8 +8754,8 @@ const app = {
           </thead>
           <tbody>
             ${data.shipping_zones
-              .map(
-                (z) => `
+        .map(
+          (z) => `
                 <tr>
                   <td><strong>${escapeHtml(isHe ? z.name_he : z.name_en)}</strong><br/><span style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml(isHe ? z.name_en : z.name_he)}</span></td>
                   <td><input type="number" id="zStd_${escapeHtml(z.zone_code)}" dir="ltr" value="${z.standard_rate_ils}" style="width:60px;padding:4px;" /></td>
@@ -8050,15 +8764,26 @@ const app = {
                   <td><button type="button" class="btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="app.adminSaveZone('${escapeHtml(z.zone_code)}')">${isHe ? 'שמירה' : 'Save'}</button></td>
                 </tr>
               `
-              )
-              .join('')}
+        )
+        .join('')}
           </tbody>
         </table>
       </div>
     `;
 
-    // Sync exact 10-row visible scroll height & restore/reset scroll position
+    // Sync exact 10-row visible scroll height & restore/reset scroll position (Catalogue & Orders)
     this.syncAdminCatalogueScrollContainer();
+    this.syncAdminOrdersScrollContainer();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        this.syncAdminCatalogueScrollContainer();
+        this.syncAdminOrdersScrollContainer();
+      });
+    }
+    setTimeout(() => {
+      this.syncAdminCatalogueScrollContainer();
+      this.syncAdminOrdersScrollContainer();
+    }, 180);
     const nextWrap = document.getElementById('adminCatalogueTableWrap');
     if (nextWrap) {
       if (state.adminResetCatalogueScroll) {
@@ -8068,6 +8793,21 @@ const app = {
       } else if (state.adminCatalogueScrollTop > 0) {
         nextWrap.scrollTop = state.adminCatalogueScrollTop;
       }
+    }
+
+    const nextOrdWrap = document.getElementById('adminOrdersTableWrap');
+    if (nextOrdWrap) {
+      if (state.adminResetOrdersScroll) {
+        nextOrdWrap.scrollTop = 0;
+        state.adminOrdersScrollTop = 0;
+        state.adminResetOrdersScroll = false;
+      } else if (state.adminOrdersScrollTop > 0) {
+        nextOrdWrap.scrollTop = state.adminOrdersScrollTop;
+      }
+    }
+
+    if (state.adminOrderSearchOpen && state.adminOrderSearchDropdownOpen && state.adminOrderSearchQuery.trim()) {
+      this.renderAdminOrderSearchDropdown();
     }
 
     // Mount / refresh Customer Account Management section
@@ -8355,7 +9095,7 @@ const app = {
       showToast('Product updated successfully.');
 
       // Synchronise customer-facing catalogue, country/category/search views, cart & checkout pricing
-      await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => {});
+      await apiFetch('/api/catalogue/revalidate', { method: 'POST' }).catch(() => { });
       const [allData, cartData] = await Promise.all([
         apiFetch('/api/products?limit=0&refresh=1'),
         apiFetch('/api/cart').catch(() => null)
@@ -8500,7 +9240,7 @@ const app = {
       // Refresh catalogue so any automatic DB stock deduction on public.products is reflected immediately
       const allData = await apiFetch('/api/products?limit=0&refresh=1').catch(() => null);
       if (allData?.products) state.allProducts = allData.products;
-      this.loadAndRenderAdminView();
+      await this.refreshAdminOrders();
     } catch (err) {
       showToast(err.message);
     }
@@ -8521,7 +9261,7 @@ const app = {
         });
       }
       showToast('Order marked refunded / cancelled.');
-      this.loadAndRenderAdminView();
+      await this.refreshAdminOrders();
     } catch (err) {
       showToast(err.message);
     }
@@ -8601,11 +9341,11 @@ const app = {
             <thead><tr><th>Israeli Delivery Zone</th><th>Standard Courier</th><th>Pickup Locker</th><th>Est. Delivery</th></tr></thead>
             <tbody>
               ${state.shippingZones
-                .map(
-                  (z) =>
-                    `<tr><td><strong>${escapeHtml(z.name_en)}</strong> (${escapeHtml(z.name_he)})</td><td>₪${z.standard_rate_ils}</td><td>₪${z.locker_rate_ils}</td><td>${escapeHtml(z.estimated_days || '1–3 Business Days')}</td></tr>`
-                )
-                .join('')}
+            .map(
+              (z) =>
+                `<tr><td><strong>${escapeHtml(z.name_en)}</strong> (${escapeHtml(z.name_he)})</td><td>₪${z.standard_rate_ils}</td><td>₪${z.locker_rate_ils}</td><td>${escapeHtml(z.estimated_days || '1–3 Business Days')}</td></tr>`
+            )
+            .join('')}
             </tbody>
           </table>
         `

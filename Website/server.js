@@ -68,7 +68,9 @@ const {
   findOrderByIdempotencyKey,
   saveOrderToSupabaseAndLocal,
   markOrderEmailDispatched,
+  listAllOrdersWithMeta,
   listAllOrdersMerged,
+  searchAdminOrders,
   updateOrderStatusAndPayment,
   formatSqliteOrderRow
 } = require('./orders-store');
@@ -1534,7 +1536,8 @@ const server = http.createServer(async (req, res) => {
           fetchAdminSupabaseProducts().catch(() => null)
         ]);
         const products = Array.isArray(adminProducts) && adminProducts.length > 0 ? adminProducts : cat.products;
-        const orders = await listAllOrdersMerged();
+        const ordersMeta = await listAllOrdersWithMeta();
+        const orders = ordersMeta.orders;
         const customers = await listAllUsers();
         const discounts = db.prepare('SELECT * FROM discounts ORDER BY code ASC').all();
         const shippingZones = db.prepare('SELECT * FROM shipping_zones ORDER BY zone_code ASC').all();
@@ -1558,6 +1561,11 @@ const server = http.createServer(async (req, res) => {
             total_customers: customers.length
           },
           supabase_diagnostics: cat.diagnostics,
+          orders_meta: {
+            supabase_live: Boolean(ordersMeta.supabase_live),
+            total_orders_count: Number(ordersMeta.total_orders_count ?? orders.length),
+            supabase_orders_count: Number(ordersMeta.supabase_orders_count ?? 0)
+          },
           products,
           orders,
           customers,
@@ -1743,6 +1751,37 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, { message: 'Product removed from Supabase.' });
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      // Admin Orders Search against ALL orders in Supabase (RBAC Protected)
+      if (pathname === '/api/admin/orders/search' && method === 'GET') {
+        const rl = checkRateLimit(`${clientIp}:admin-orders-search`, 120, 60000);
+        if (!rl.allowed) {
+          return sendJson(res, 429, {
+            error: 'Too many search requests. Please pause briefly and try again.'
+          });
+        }
+        const searchBy = sanitizeText(parsedUrl.searchParams.get('search_by') || 'order_number', 30);
+        const q = sanitizeText(parsedUrl.searchParams.get('q') || '', 120);
+        const customerId = sanitizeText(parsedUrl.searchParams.get('customer_id') || '', 80);
+        const customerEmail = sanitizeText(parsedUrl.searchParams.get('customer_email') || '', 160);
+        const orderNumber = sanitizeText(parsedUrl.searchParams.get('order_number') || '', 80);
+        const limit = parseInt(parsedUrl.searchParams.get('limit') || '25', 10);
+        try {
+          const result = await searchAdminOrders({
+            searchBy,
+            q,
+            customerId,
+            customerEmail,
+            orderNumber,
+            limit
+          });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 502, {
+            error: 'Unable to search orders in the database. Please try again.'
+          });
         }
       }
 
@@ -2042,6 +2081,9 @@ const server = http.createServer(async (req, res) => {
       const ext = path.extname(filePath).toLowerCase();
       applySecurityHeaders(res);
       res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+      if (['.html', '.js', '.css'].includes(ext)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      }
       if (cookieHeaders.length > 0) {
         for (const [k, v] of cookieHeaders) res.setHeader(k, v);
       }
