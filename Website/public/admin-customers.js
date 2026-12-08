@@ -746,7 +746,18 @@
 
     openStatusModal(actionType) {
       const cust = this.getSelectedCustomer();
-      if (!cust) return;
+      if (!cust) {
+        notify('Please select a customer from the list first.');
+        return;
+      }
+      const selRole = String(cust.role || 'customer').toLowerCase();
+      if (
+        actionType === 'remove' &&
+        ['admin', 'super_admin', 'catalog_manager', 'fulfillment_staff', 'support_agent'].includes(selRole)
+      ) {
+        notify('Administrator accounts cannot be permanently deleted.');
+        return;
+      }
       const bd = document.getElementById('genericModalBackdrop');
       const content = document.getElementById('genericModalContent');
       if (!bd || !content) return;
@@ -1062,7 +1073,7 @@
               <button type="button" class="btn-outline" onclick="adminCustomers.toggleSearchPanel()">🔍 ${esc(cmT('btn_search'))}</button>
               <button type="button" class="btn-outline" style="color:#B45309;border-color:#F59E0B;" ${canSuspend ? '' : 'disabled'} onclick="adminCustomers.openStatusModal('suspend')">${esc(cmT('btn_suspend'))}</button>
               <button type="button" class="btn-outline" style="color:#166534;border-color:#22C55E;" ${canReactivate ? '' : 'disabled'} onclick="adminCustomers.openStatusModal('reactivate')">${esc(cmT('btn_reactivate'))}</button>
-              <button type="button" class="btn-outline" style="color:var(--brand-red);border-color:var(--brand-red);" ${canRemove ? '' : 'disabled'} onclick="adminCustomers.openStatusModal('remove')">${esc(cmT('btn_remove'))}</button>
+              <button type="button" class="btn-outline" style="color:var(--brand-red);border-color:var(--brand-red);" ${canWrite ? '' : 'disabled'} onclick="adminCustomers.openStatusModal('remove')">${esc(cmT('btn_remove'))}</button>
             </div>
           </div>
 

@@ -1501,6 +1501,101 @@ body[data-view="region"] .header-whatsapp-btn span {
   padding: 20px 0 6px;
 }
 
+/* Admin Left-Side Section Navigation Layout */
+.admin-layout-with-nav {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.admin-side-nav {
+  width: 236px;
+  flex-shrink: 0;
+  position: sticky;
+  top: calc(var(--header-h, 88px) + 16px);
+  background: var(--dm-white);
+  border: 1px solid var(--dm-line);
+  border-radius: 18px;
+  padding: 14px 12px;
+  box-shadow: 0 4px 14px rgba(15, 77, 44, 0.05);
+}
+
+.admin-side-nav-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dm-muted);
+  padding: 4px 10px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--dm-line);
+}
+
+.admin-side-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-side-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dm-ink);
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-side-nav-link:hover {
+  background: #EEF6F0;
+  color: var(--dm-green);
+}
+
+.admin-side-nav-link.active {
+  background: var(--dm-green);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.admin-main-content {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .admin-layout-with-nav {
+    flex-direction: column;
+  }
+
+  .admin-side-nav {
+    width: 100%;
+    position: static;
+    padding: 10px 12px;
+  }
+
+  .admin-side-nav-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .admin-side-nav-link {
+    width: auto;
+    padding: 7px 12px;
+    font-size: 0.82rem;
+    border: 1px solid var(--dm-line);
+  }
+}
+
 /* Admin Add / Remove Product Workflow */
 .admin-catalogue-panel {
   position: relative;

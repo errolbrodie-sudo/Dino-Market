@@ -234,7 +234,13 @@ const ADMIN_ORDERS_I18N = {
     colActions: 'Actions',
     btnUpdate: 'Update',
     btnRefund: 'Refund',
-    stockDeducted: '✓ Stock Deducted'
+    stockDeducted: '✓ Stock Deducted',
+    navTitle: 'Admin Sections',
+    navOverview: 'Overview & KPIs',
+    navCatalogue: 'Catalog & Inventory',
+    navOrders: 'Orders Management',
+    navCustomers: 'Customer Accounts',
+    navDeliveryZones: 'Delivery Zones'
   },
   he: {
     headingTitle: 'ניהול הזמנות',
@@ -267,7 +273,13 @@ const ADMIN_ORDERS_I18N = {
     colActions: 'פעולות',
     btnUpdate: 'עדכון',
     btnRefund: 'זיכוי',
-    stockDeducted: '✓ מלאי עודכן'
+    stockDeducted: '✓ מלאי עודכן',
+    navTitle: 'ניווט בלוח הניהול',
+    navOverview: 'סקירה ונתונים',
+    navCatalogue: 'קטלוג ומלאי',
+    navOrders: 'ניהול הזמנות',
+    navCustomers: 'חשבונות לקוחות',
+    navDeliveryZones: 'אזורי משלוח'
   },
   tl: {
     headingTitle: 'Pamamahala ng mga Order',
@@ -300,7 +312,13 @@ const ADMIN_ORDERS_I18N = {
     colActions: 'Mga Aksyon',
     btnUpdate: 'I-update',
     btnRefund: 'I-refund',
-    stockDeducted: '✓ Nabawas sa Stock'
+    stockDeducted: '✓ Nabawas sa Stock',
+    navTitle: 'Mga Seksyon ng Admin',
+    navOverview: 'Buod at KPI',
+    navCatalogue: 'Katalogo at Imbentaryo',
+    navOrders: 'Pamamahala ng Order',
+    navCustomers: 'Mga Account ng Customer',
+    navDeliveryZones: 'Mga Delivery Zone'
   },
   th: {
     headingTitle: 'การจัดการคำสั่งซื้อ',
@@ -333,7 +351,13 @@ const ADMIN_ORDERS_I18N = {
     colActions: 'การดำเนินการ',
     btnUpdate: 'อัปเดต',
     btnRefund: 'คืนเงิน',
-    stockDeducted: '✓ ตัดสต็อกแล้ว'
+    stockDeducted: '✓ ตัดสต็อกแล้ว',
+    navTitle: 'ส่วนผู้ดูแลระบบ',
+    navOverview: 'ภาพรวมและสถิติ',
+    navCatalogue: 'แคตตาล็อกและสต็อก',
+    navOrders: 'การจัดการคำสั่งซื้อ',
+    navCustomers: 'บัญชีลูกค้า',
+    navDeliveryZones: 'พื้นที่จัดส่ง'
   },
   hi: {
     headingTitle: 'ऑर्डर प्रबंधन',
@@ -366,7 +390,13 @@ const ADMIN_ORDERS_I18N = {
     colActions: 'कार्रवाई',
     btnUpdate: 'अपडेट करें',
     btnRefund: 'रिफ़ंड',
-    stockDeducted: '✓ स्टॉक घटाया गया'
+    stockDeducted: '✓ स्टॉक घटाया गया',
+    navTitle: 'एडमिन अनुभाग',
+    navOverview: 'अवलोकन और KPI',
+    navCatalogue: 'कैटलॉग और इन्वेंटरी',
+    navOrders: 'ऑर्डर प्रबंधन',
+    navCustomers: 'ग्राहक खाते',
+    navDeliveryZones: 'डिलीवरी ज़ोन'
   },
   si: {
     headingTitle: 'ඇණවුම් කළමනාකරණය',
@@ -399,7 +429,13 @@ const ADMIN_ORDERS_I18N = {
     colActions: 'ක්‍රියා',
     btnUpdate: 'යාවත්කාලීන කරන්න',
     btnRefund: 'මුදල් ආපසු ගෙවන්න',
-    stockDeducted: '✓ තොග අඩු කරන ලදී'
+    stockDeducted: '✓ තොග අඩු කරන ලදී',
+    navTitle: 'පරිපාලන අංශ',
+    navOverview: 'සාරාංශය සහ KPI',
+    navCatalogue: 'නාමාවලිය සහ තොග',
+    navOrders: 'ඇණවුම් කළමනාකරණය',
+    navCustomers: 'පාරිභෝගික ගිණුම්',
+    navDeliveryZones: 'බෙදාහැරීමේ කලාප'
   }
 };
 
@@ -7442,6 +7478,18 @@ const app = {
     }
   },
 
+  scrollToAdminSection(sectionId) {
+    const target = document.getElementById(sectionId);
+    if (!target) return;
+    state.adminActiveNavSection = sectionId;
+    document.querySelectorAll('#adminSideNav .admin-side-nav-link').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-section') === sectionId);
+    });
+    const headerH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--header-h'), 10) || 88;
+    const top = target.getBoundingClientRect().top + window.scrollY - headerH - 16;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  },
+
   syncAdminCatalogueScrollContainer() {
     this.syncAdminTableTenRowScroll(
       'adminCatalogueTableWrap',
@@ -7863,6 +7911,7 @@ const app = {
     ];
 
     const borderSide = isHe ? 'border-right' : 'border-left';
+    const activeNav = state.adminActiveNavSection || 'adminSecOverview';
 
     container.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:12px;">
@@ -7876,8 +7925,31 @@ const app = {
         </div>
       </div>
 
+      <div class="admin-layout-with-nav">
+        <aside id="adminSideNav" class="admin-side-nav" aria-label="${escapeHtml(tao('navTitle'))}">
+          <div class="admin-side-nav-title">${escapeHtml(tao('navTitle'))}</div>
+          <nav class="admin-side-nav-list">
+            <button type="button" class="admin-side-nav-link ${activeNav === 'adminSecOverview' ? 'active' : ''}" data-section="adminSecOverview" onclick="app.scrollToAdminSection('adminSecOverview')">
+              <span>📊</span><span>${escapeHtml(tao('navOverview'))}</span>
+            </button>
+            <button type="button" class="admin-side-nav-link ${activeNav === 'adminSecCatalogue' ? 'active' : ''}" data-section="adminSecCatalogue" onclick="app.scrollToAdminSection('adminSecCatalogue')">
+              <span>📦</span><span>${escapeHtml(tao('navCatalogue'))}</span>
+            </button>
+            <button type="button" class="admin-side-nav-link ${activeNav === 'adminOrdersManagementPanel' ? 'active' : ''}" data-section="adminOrdersManagementPanel" onclick="app.scrollToAdminSection('adminOrdersManagementPanel')">
+              <span>🧾</span><span>${escapeHtml(tao('navOrders'))}</span>
+            </button>
+            <button type="button" class="admin-side-nav-link ${activeNav === 'adminCustomerManagementRoot' ? 'active' : ''}" data-section="adminCustomerManagementRoot" onclick="app.scrollToAdminSection('adminCustomerManagementRoot')">
+              <span>👥</span><span>${escapeHtml(tao('navCustomers'))}</span>
+            </button>
+            <button type="button" class="admin-side-nav-link ${activeNav === 'adminSecDeliveryZones' ? 'active' : ''}" data-section="adminSecDeliveryZones" onclick="app.scrollToAdminSection('adminSecDeliveryZones')">
+              <span>🚚</span><span>${escapeHtml(tao('navDeliveryZones'))}</span>
+            </button>
+          </nav>
+        </aside>
+
+        <div class="admin-main-content">
       <!-- KPI Summary Cards -->
-      <div class="trust-grid" style="margin-bottom:20px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
+      <div id="adminSecOverview" class="trust-grid" style="margin-bottom:20px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
         <div class="card-panel" style="margin:0;${borderSide}:5px solid var(--brand-forest);">
           <div style="font-size:0.8rem;color:var(--text-secondary);">${isHe ? 'סה״כ הכנסות שנגבו (₪)' : 'Gross Captured Revenue (₪ ILS)'}</div>
           <div style="font-family:var(--font-heading);font-size:1.65rem;font-weight:900;color:var(--brand-forest);" dir="ltr">₪${Number(k.total_revenue_ils).toFixed(2)}</div>
@@ -7916,7 +7988,7 @@ const app = {
       </div>
 
       <!-- Module 1: Add New Product + Bulk CSV Import + Live Product Price, Promo & Inventory Manager -->
-      <div class="card-panel admin-catalogue-panel">
+      <div id="adminSecCatalogue" class="card-panel admin-catalogue-panel">
         <!-- Area 1 (Stationary): Section Heading -->
         <div class="admin-catalogue-stationary-top">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
@@ -8740,7 +8812,7 @@ const app = {
       <div id="adminCustomerManagementRoot"></div>
 
       <!-- Module 3: Israeli Delivery Zones -->
-      <div class="card-panel">
+      <div id="adminSecDeliveryZones" class="card-panel">
         <h3>${isHe ? 'אזורי משלוח ותעריפים בישראל' : 'Configurable Israeli Domestic Delivery Zones'}</h3>
         <table class="data-table">
           <thead>
@@ -8768,6 +8840,8 @@ const app = {
         .join('')}
           </tbody>
         </table>
+      </div>
+        </div>
       </div>
     `;
 
