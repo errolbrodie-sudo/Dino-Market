@@ -5047,7 +5047,8 @@ const app = {
           email,
           password,
           options: {
-            data: { full_name, phone }
+            data: { full_name, phone },
+            emailRedirectTo: window.location.origin
           }
         });
         if (error) {

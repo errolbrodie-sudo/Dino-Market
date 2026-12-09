@@ -428,16 +428,15 @@ async function listAllManagedCustomers() {
     const firstName = String(raw.first_name || meta?.first_name || existing.first_name || split.first_name).trim();
     const lastName = String(raw.last_name || meta?.last_name || existing.last_name || split.last_name).trim();
 
-    const emailVerified =
-      raw.email_verified !== undefined
-        ? Boolean(raw.email_verified)
-        : authUser
-        ? Boolean(authUser.email_confirmed_at)
-        : meta
-        ? Boolean(meta.email_verified)
-        : existing.email_verified !== undefined
-        ? Boolean(existing.email_verified)
-        : true;
+    const emailVerified = authUser
+      ? Boolean(authUser.email_confirmed_at)
+      : raw.email_verified !== undefined && raw.email_verified !== null
+      ? Boolean(raw.email_verified)
+      : meta && meta.email_verified !== undefined && meta.email_verified !== null
+      ? Boolean(meta.email_verified)
+      : existing.email_verified !== undefined
+      ? Boolean(existing.email_verified)
+      : true;
 
     let accountStatus = String(raw.account_status || meta?.account_status || existing.account_status || '').toLowerCase();
     if (!VALID_STATUSES.has(accountStatus)) {
@@ -446,6 +445,13 @@ async function listAllManagedCustomers() {
       } else if (!emailVerified) {
         accountStatus = 'pending_verification';
       } else {
+        accountStatus = 'active';
+      }
+    } else {
+      // Always keep account_status synchronized with email_verified (unless explicitly suspended/deactivated)
+      if (!emailVerified && accountStatus === 'active') {
+        accountStatus = 'pending_verification';
+      } else if (emailVerified && accountStatus === 'pending_verification') {
         accountStatus = 'active';
       }
     }
