@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;family=Noto+Sans+Thai:wght@500;700&amp;family=Noto+Sans+Sinhala:wght@500;700&amp;family=Noto+Sans+Devanagari:wght@500;700&amp;family=Noto+Sans+Hebrew:wght@500;700&amp;display=swap" />
-  <link rel="stylesheet" href="/styles.css?v=20261208nav1" />
+  <link rel="stylesheet" href="/styles.css?v=20261211hero1" />
   <script type="application/ld+json" id="seoStructuredData">
   {
     "@context": "https://schema.org",
@@ -194,16 +194,37 @@
   <main id="mainContent">
     <!-- VIEW 1: REFRESHED HOMEPAGE (/) -->
     <div id="view-storefront">
-      <!-- 1. Four Regions Graphic (Each panel links to its region page) -->
+      <!-- 1. Hero Intro (Headline + Subtext + CTA on left, Groceries Collage on right) & Four Regions Panel -->
       <section class="home-hero" id="heroSection" aria-label="Shop by Region">
         <div class="container">
+          <div class="home-hero-intro">
+            <div class="home-hero-copy">
+              <h1 class="home-hero-heading" data-i18n="home_hero_heading">A taste of home, delivered to your door.</h1>
+              <p class="home-hero-subtext" data-i18n="home_hero_subtext">Your favorite Asian groceries, right here in Israel.</p>
+              <div class="home-hero-cta">
+                <button type="button" class="btn-primary btn-cta-lg" onclick="app.openShopView()" data-i18n="home_browse_all_btn">
+                  Shop all products
+                </button>
+              </div>
+            </div>
+            <div class="home-hero-media">
+              <img
+                src="images/brand/hero-groceries-collage.jpg?v=20261211hero1"
+                alt="Your favorite Asian groceries, right here in Israel"
+                class="home-hero-collage-img"
+                width="1024"
+                height="682"
+              />
+            </div>
+          </div>
+
           <div class="regions-graphic-banner">
             <img
-              src="images/brand/different-panels-banner.png?v=20261123land2"
+              src="images/brand/different-panels-banner.png?v=20261211land5"
               alt="Shop by region: Philippines (פיליפינים · Pilipinas), Thailand (תאילנד · ประเทศไทย), Sri Lanka (סרי לנקה · ශ්‍රී ලංකාව), and India (הודו · भारत)"
               class="regions-graphic-img"
-              width="2125"
-              height="573"
+              width="1007"
+              height="143"
             />
             <div class="regions-graphic-links" dir="ltr">
               <a
@@ -235,11 +256,6 @@
                 title="India · भारत"
               ></a>
             </div>
-          </div>
-          <div class="hero-cta-row" id="heroRegionCtaRow">
-            <button type="button" class="pill-control btn-cta-secondary" onclick="app.openShopView()" data-i18n="home_browse_all_btn">
-              Browse all products
-            </button>
           </div>
         </div>
       </section>
@@ -436,7 +452,7 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=20261209auth1"></script>
+  <script src="/app.js?v=20261211hero1"></script>
   <script src="/admin-customers.js?v=20261208cm7"></script>
 </body>
 </html>

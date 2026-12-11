@@ -795,7 +795,9 @@ const I18N_DICTIONARY = {
     demo_customer_btn: 'Demo Customer',
     admin_dashboard_btn: 'Admin Dashboard',
     whatsapp_label: 'WhatsApp',
-    home_browse_all_btn: 'Browse all products',
+    home_hero_heading: 'A taste of home, delivered to your door.',
+    home_hero_subtext: 'Your favorite Asian groceries, right here in Israel.',
+    home_browse_all_btn: 'Shop all products',
     home_back_in_stock_title: 'Back in stock this week',
     home_back_in_stock_lead: 'Freshly unpacked at our Israel warehouse — grab them before Friday.',
     home_view_full_shop_btn: 'View full shop →',
@@ -860,7 +862,9 @@ const I18N_DICTIONARY = {
     demo_customer_btn: 'לקוח לדוגמה',
     admin_dashboard_btn: 'לוח ניהול',
     whatsapp_label: 'וואטסאפ',
-    home_browse_all_btn: 'לכל המוצרים',
+    home_hero_heading: 'טעם של בית, במשלוח עד הדלת.',
+    home_hero_subtext: 'המוצרים האסייתיים האהובים עליכם, ממש כאן בישראל.',
+    home_browse_all_btn: 'לקניית כל המוצרים',
     home_back_in_stock_title: 'חזר למלאי השבוע',
     home_back_in_stock_lead: 'נפרק השבוע במחסן שלנו בישראל — מהרו להזמין לפני סוף השבוע.',
     home_view_full_shop_btn: 'לכל החנות ←',
@@ -922,6 +926,9 @@ const I18N_DICTIONARY = {
     in_basket: 'टोकरी में',
     in_stock: 'स्टॉक में',
     out_of_stock: 'स्टॉक समाप्त',
+    home_hero_heading: 'घर का स्वाद, आपके दरवाज़े तक।',
+    home_hero_subtext: 'आपका पसंदीदा एशियाई किराना, अब इज़राइल में।',
+    home_browse_all_btn: 'सभी उत्पाद खरीदें',
     categories: {
       'shop-by-region': 'रसोई के अनुसार',
       sweets: 'मिठाइयाँ',
@@ -961,6 +968,9 @@ const I18N_DICTIONARY = {
     in_basket: 'ในตะกร้า',
     in_stock: 'มีสินค้า',
     out_of_stock: 'สินค้าหมด',
+    home_hero_heading: 'รสชาติบ้านเกิด ส่งตรงถึงหน้าบ้านคุณ',
+    home_hero_subtext: 'ของชำเอเชียที่คุณชื่นชอบ พร้อมส่งทั่วอิสราเอล',
+    home_browse_all_btn: 'เลือกซื้อสินค้าทั้งหมด',
     categories: {
       'shop-by-region': 'เลือกตามครัว',
       sweets: 'ขนมหวาน',
@@ -1000,6 +1010,9 @@ const I18N_DICTIONARY = {
     in_basket: 'බාස්කට්ටුවේ',
     in_stock: 'තොගයේ ඇත',
     out_of_stock: 'තොග අවසන්',
+    home_hero_heading: 'ගෙදර රසය, ඔබේ දොරකඩටම.',
+    home_hero_subtext: 'ඔබේ ප්‍රියතම ආසියානු ආහාර ද්‍රව්‍ය, දැන් ඊශ්‍රායලයේදී.',
+    home_browse_all_btn: 'සියලුම භාණ්ඩ මිලදී ගන්න',
     categories: {
       'shop-by-region': 'රට අනුව',
       sweets: 'රසකැවිලි',
@@ -1039,6 +1052,9 @@ const I18N_DICTIONARY = {
     in_basket: 'sa basket',
     in_stock: 'May stock',
     out_of_stock: 'Ubos na',
+    home_hero_heading: 'Lasang bahay, hatid hanggang pintuan mo.',
+    home_hero_subtext: 'Mga paborito mong Asian groceries, dito mismo sa Israel.',
+    home_browse_all_btn: 'Mamili ng lahat ng produkto',
     categories: {
       'shop-by-region': 'Mamili ayon sa Kusina',
       sweets: 'Ube at Matamis',
@@ -5043,13 +5059,18 @@ const app = {
       const marketing_opt_in = document.getElementById('regMarketingCheck').checked;
 
       if (state.sbClient) {
+        const isLocalhostOrigin =
+          window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const signUpOptions = {
+          data: { full_name, phone }
+        };
+        if (!isLocalhostOrigin && /^https?:\/\//i.test(window.location.origin)) {
+          signUpOptions.emailRedirectTo = window.location.origin;
+        }
         const { data, error } = await state.sbClient.auth.signUp({
           email,
           password,
-          options: {
-            data: { full_name, phone },
-            emailRedirectTo: window.location.origin
-          }
+          options: signUpOptions
         });
         if (error) {
           throw new Error(error.message);
