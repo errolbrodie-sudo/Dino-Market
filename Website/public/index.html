@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;family=Noto+Sans+Thai:wght@500;700&amp;family=Noto+Sans+Sinhala:wght@500;700&amp;family=Noto+Sans+Devanagari:wght@500;700&amp;family=Noto+Sans+Hebrew:wght@500;700&amp;display=swap" />
-  <link rel="stylesheet" href="/styles.css?v=20261213bis2" />
+  <link rel="stylesheet" href="/styles.css?v=20261213nav2" />
   <script type="application/ld+json" id="seoStructuredData">
   {
     "@context": "https://schema.org",
@@ -300,15 +300,11 @@
     <!-- VIEW 2: FULL SHOP CATALOGUE (/shop) -->
     <div id="view-shop" class="container view-section" style="display:none;">
       <section id="catalog">
-        <div class="section-head-row" style="margin-bottom:20px;">
+        <div class="section-head-row" style="margin-bottom:16px;">
           <div>
-            <h1 class="section-h2" style="margin:0;">All Products · Full Shop</h1>
+            <h1 class="section-h2" style="margin:0;" data-i18n="all_products_heading">All Products</h1>
           </div>
-          <button type="button" class="pill-control" onclick="app.navigateToHome()">← Back to home</button>
         </div>
-
-        <div id="regionPillsContainer" class="region-strip"></div>
-        <div id="shopCategoryPillsContainer" class="category-pills-bar" role="navigation" aria-label="Product Categories"></div>
 
         <div class="catalog-layout">
           <section aria-label="Product Catalogue Results">
@@ -474,7 +470,7 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=20261213bis3"></script>
+  <script src="/app.js?v=20261213nav2"></script>
   <script src="/admin-customers.js?v=20261208cm7"></script>
 </body>
 </html>

@@ -1077,6 +1077,10 @@ const I18N_DICTIONARY = {
     footer_pci_note: 'All prices in ₪ ILS include 18% VAT · PCI-DSS Level 1 tokenized checkout',
     all_categories_pill: 'All',
     all_products_btn: 'All Products',
+    nav_home: 'Home',
+    nav_shop_by_country: 'Shop by Country',
+    nav_categories: 'Categories',
+    nav_all_products: 'All Products',
     categories: {
       'shop-by-region': 'Shop by Kitchen',
       sweets: 'Sweets',
@@ -1125,6 +1129,10 @@ const I18N_DICTIONARY = {
     home_back_in_stock_title: 'חזר למלאי השבוע',
     home_back_in_stock_lead: 'המוצרים האהובים עליכם חזרו! הצטיידו בטעמים שאתם אוהבים כל עוד המלאי קיים.',
     home_view_full_shop_btn: 'לכל החנות ←',
+    nav_home: 'דף הבית',
+    nav_shop_by_country: 'קנייה לפי מדינה',
+    nav_categories: 'קטגוריות',
+    nav_all_products: 'כל המוצרים',
     footer_tagline: '4 מטבחים · משלוחים בכל רחבי ישראל',
     footer_email_label: 'אימייל:',
     footer_phone_label: 'טלפון / SMS:',
@@ -1186,6 +1194,10 @@ const I18N_DICTIONARY = {
     home_hero_heading: 'घर का स्वाद, आपके दरवाज़े तक।',
     home_hero_subtext: 'आपका पसंदीदा एशियाई किराना, अब इज़राइल में।',
     home_browse_all_btn: 'सभी उत्पाद खरीदें',
+    nav_home: 'होम',
+    nav_shop_by_country: 'देश के अनुसार खरीदें',
+    nav_categories: 'श्रेणियाँ',
+    nav_all_products: 'सभी उत्पाद',
     categories: {
       'shop-by-region': 'रसोई के अनुसार',
       sweets: 'मिठाइयाँ',
@@ -1228,6 +1240,10 @@ const I18N_DICTIONARY = {
     home_hero_heading: 'รสชาติบ้านเกิด ส่งตรงถึงหน้าบ้านคุณ',
     home_hero_subtext: 'ของชำเอเชียที่คุณชื่นชอบ พร้อมส่งทั่วอิสราเอล',
     home_browse_all_btn: 'เลือกซื้อสินค้าทั้งหมด',
+    nav_home: 'หน้าแรก',
+    nav_shop_by_country: 'เลือกซื้อตามประเทศ',
+    nav_categories: 'หมวดหมู่',
+    nav_all_products: 'สินค้าทั้งหมด',
     categories: {
       'shop-by-region': 'เลือกตามครัว',
       sweets: 'ขนมหวาน',
@@ -1270,6 +1286,10 @@ const I18N_DICTIONARY = {
     home_hero_heading: 'ගෙදර රසය, ඔබේ දොරකඩටම.',
     home_hero_subtext: 'ඔබේ ප්‍රියතම ආසියානු ආහාර ද්‍රව්‍ය, දැන් ඊශ්‍රායලයේදී.',
     home_browse_all_btn: 'සියලුම භාණ්ඩ මිලදී ගන්න',
+    nav_home: 'මුල් පිටුව',
+    nav_shop_by_country: 'රට අනුව මිලදී ගන්න',
+    nav_categories: 'කාණ්ඩ',
+    nav_all_products: 'සියලුම භාණ්ඩ',
     categories: {
       'shop-by-region': 'රට අනුව',
       sweets: 'රසකැවිලි',
@@ -1312,6 +1332,10 @@ const I18N_DICTIONARY = {
     home_hero_heading: 'Lasang bahay, hatid hanggang pintuan mo.',
     home_hero_subtext: 'Mga paborito mong Asian groceries, dito mismo sa Israel.',
     home_browse_all_btn: 'Mamili ng lahat ng produkto',
+    nav_home: 'Home',
+    nav_shop_by_country: 'Mamili ayon sa Bansa',
+    nav_categories: 'Mga Kategorya',
+    nav_all_products: 'Lahat ng Produkto',
     categories: {
       'shop-by-region': 'Mamili ayon sa Kusina',
       sweets: 'Ube at Matamis',
@@ -2895,10 +2919,21 @@ const app = {
       });
       await this.loadProducts();
 
-      this.applyLocationRoute(window.location.pathname, false);
+      this.applyLocationRoute(window.location.pathname, false, window.location.search);
       window.addEventListener('popstate', () => {
-        this.applyLocationRoute(window.location.pathname, false);
+        this.applyLocationRoute(window.location.pathname, false, window.location.search);
       });
+      if (!this._catalogNavOutsideBound) {
+        this._catalogNavOutsideBound = true;
+        document.addEventListener('click', (e) => {
+          if (!e.target.closest('.catalog-nav-dropdown')) {
+            this.closeCatalogNavDropdowns();
+          }
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') this.closeCatalogNavDropdowns();
+        });
+      }
 
       this.initSupabaseRealtime(boot.supabase_realtime);
 
@@ -3234,14 +3269,30 @@ const app = {
     }, 450);
   },
 
-  applyLocationRoute(pathname, scrollToTop = true) {
+  applyLocationRoute(pathname, scrollToTop = true, search = window.location.search) {
     const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
+    const validCategories = new Set([
+      'sweets',
+      'snacks',
+      'pantry',
+      'drinks',
+      'canned-jarred-goods',
+      'sauce-seasoning',
+      'instant-foods'
+    ]);
+    let urlCategory = '';
+    try {
+      const sp = new URLSearchParams(search || '');
+      const rawCat = String(sp.get('category') || '').trim().toLowerCase();
+      if (validCategories.has(rawCat)) urlCategory = rawCat;
+    } catch {}
+
     if (KITCHEN_PATH_TO_SLUG[cleanPath]) {
-      this.openRegionalPage(KITCHEN_PATH_TO_SLUG[cleanPath], false);
+      this.openRegionalPage(KITCHEN_PATH_TO_SLUG[cleanPath], false, urlCategory);
       return;
     }
     if (cleanPath === '/shop') {
-      this.switchView('shop', scrollToTop, false);
+      this.openShopView({ pushUrl: false, category: urlCategory, scrollToTop });
       return;
     }
     state.activeRegionPage = null;
@@ -3491,35 +3542,267 @@ const app = {
     this.loadProducts();
   },
 
+  getActiveCatalogCategory() {
+    if (state.currentView === 'region') {
+      return String(state.regionPageFilters?.category || '');
+    }
+    if (state.currentView === 'shop') {
+      return String(state.filters?.category || '');
+    }
+    return '';
+  },
+
+  syncCatalogUrl(pushUrl = true) {
+    if (!pushUrl || window.location.protocol === 'file:') return;
+    let targetPath = '/';
+    let activeCat = '';
+    if (state.currentView === 'shop') {
+      targetPath = '/shop';
+      activeCat = String(state.filters?.category || '');
+    } else if (state.currentView === 'region' && state.activeRegionPage) {
+      targetPath = KITCHEN_SLUG_TO_PATH[state.activeRegionPage] || '/ph';
+      activeCat = String(state.regionPageFilters?.category || '');
+    } else if (state.currentView !== 'storefront') {
+      return;
+    }
+
+    const qs = activeCat ? `?category=${encodeURIComponent(activeCat)}` : '';
+    const nextUrl = `${targetPath}${qs}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== nextUrl) {
+      try {
+        window.history.pushState(
+          { view: state.currentView, region: state.activeRegionPage, category: activeCat },
+          '',
+          nextUrl
+        );
+      } catch {}
+    }
+  },
+
+  closeCatalogNavDropdowns() {
+    ['catalogNavCountry', 'catalogNavCategory'].forEach((prefix) => {
+      const btn = document.getElementById(`${prefix}Btn`);
+      const menu = document.getElementById(`${prefix}Menu`);
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (menu) menu.classList.remove('open');
+    });
+  },
+
+  toggleCatalogNavDropdown(which, event) {
+    if (event) event.stopPropagation();
+    const prefix = which === 'category' ? 'catalogNavCategory' : 'catalogNavCountry';
+    const other = which === 'category' ? 'catalogNavCountry' : 'catalogNavCategory';
+    const btn = document.getElementById(`${prefix}Btn`);
+    const menu = document.getElementById(`${prefix}Menu`);
+    const otherBtn = document.getElementById(`${other}Btn`);
+    const otherMenu = document.getElementById(`${other}Menu`);
+    if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
+    if (otherMenu) otherMenu.classList.remove('open');
+    if (!btn || !menu) return;
+    const willOpen = !menu.classList.contains('open');
+    menu.classList.toggle('open', willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  },
+
+  selectCatalogNavCountry(regionSlug) {
+    const activeCat = this.getActiveCatalogCategory();
+    this.closeCatalogNavDropdowns();
+    if (!regionSlug) {
+      this.openShopView({ pushUrl: true, category: activeCat, scrollToTop: true });
+      return;
+    }
+    this.openRegionalPage(regionSlug, true, activeCat);
+  },
+
+  selectCatalogNavCategory(catSlug) {
+    const nextCat = String(catSlug || '');
+    this.closeCatalogNavDropdowns();
+    if (state.currentView === 'region') {
+      state.regionPageFilters.category = nextCat;
+      state.regionPageFilters.subcategory = '';
+      this.renderHeaderKitchenPills();
+      this.syncCatalogUrl(true);
+      this.loadRegionalCatalogProducts();
+      return;
+    }
+    state.filters.tripBox = false;
+    state.filters.category = nextCat;
+    state.filters.subcategory = '';
+    this.renderHeaderKitchenPills();
+    this.syncCatalogUrl(true);
+    this.loadProducts();
+  },
+
   renderHeaderKitchenPills() {
     const slot = document.getElementById('headerKitchenPillsSlot');
     if (!slot) return;
-    const regionPillsHtml = KITCHEN_ORDER.map((slug) => {
-      const k = KITCHEN_STOREFRONTS[slug];
-      const isActive = state.currentView === 'region' && state.activeRegionPage === slug;
-      return `
+
+    const COUNTRY_ORDER = ['india', 'thailand', 'sri-lanka', 'philippines'];
+    const CATEGORY_ORDER = [
+      'sweets',
+      'snacks',
+      'pantry',
+      'drinks',
+      'canned-jarred-goods',
+      'sauce-seasoning',
+      'instant-foods'
+    ];
+
+    const activeCountrySlug =
+      state.currentView === 'region' && state.activeRegionPage ? state.activeRegionPage : '';
+    const activeCatSlug = this.getActiveCatalogCategory();
+
+    const getCountryDisplay = (slug) => {
+      if (!slug) {
+        return {
+          flagHtml: '<span aria-hidden="true">🌐</span>',
+          label: t('nav_all_products')
+        };
+      }
+      const regObj = state.regions.find((r) => r.slug === slug) || {
+        slug,
+        name: KITCHEN_STOREFRONTS[slug]?.name || slug
+      };
+      return {
+        flagHtml: `<img src="${escapeHtml(REGION_FLAG_URLS[slug])}" alt="" class="catalog-nav-flag" />`,
+        label: getRegionLabel(regObj)
+      };
+    };
+
+    const getCategoryDisplay = (slug) => {
+      if (!slug) return t('nav_all_products');
+      const navCat = state.navigation.find((c) => c.slug === slug) || { slug, name: slug };
+      return getCategoryLabel(navCat);
+    };
+
+    const selectedCountry = getCountryDisplay(activeCountrySlug);
+    const selectedCategoryLabel = getCategoryDisplay(activeCatSlug);
+
+    const countryOptionsHtml = [
+      `
         <button
           type="button"
-          class="kitchen-nav-pill ${isActive ? 'active-' + slug : ''}"
-          onclick="app.openRegionalPage('${escapeHtml(slug)}')"
+          role="menuitemradio"
+          aria-checked="${!activeCountrySlug ? 'true' : 'false'}"
+          class="catalog-nav-option ${!activeCountrySlug ? 'selected' : ''}"
+          onclick="app.selectCatalogNavCountry('')"
         >
-          <img src="${escapeHtml(REGION_FLAG_URLS[slug])}" alt="" class="region-btn-flag" />
-          <span>${escapeHtml(k.name)}</span>
+          <span class="catalog-nav-option-main">
+            <span aria-hidden="true">🌐</span>
+            <span>${escapeHtml(t('nav_all_products'))}</span>
+          </span>
+          ${!activeCountrySlug ? '<span aria-hidden="true">✓</span>' : ''}
         </button>
-      `;
-    }).join('');
+      `,
+      ...COUNTRY_ORDER.map((slug) => {
+        const disp = getCountryDisplay(slug);
+        const isSel = activeCountrySlug === slug;
+        return `
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked="${isSel ? 'true' : 'false'}"
+            class="catalog-nav-option ${isSel ? 'selected' : ''}"
+            onclick="app.selectCatalogNavCountry('${escapeHtml(slug)}')"
+          >
+            <span class="catalog-nav-option-main">
+              ${disp.flagHtml}
+              <span>${escapeHtml(disp.label)}</span>
+            </span>
+            ${isSel ? '<span aria-hidden="true">✓</span>' : ''}
+          </button>
+        `;
+      })
+    ].join('');
 
-    const allProductsBtnHtml = `
-      <a
-        href="/shop"
-        class="kitchen-nav-pill"
-        onclick="event.preventDefault(); app.openShopView();"
-      >
-        <span dir="${state.lang === 'he' ? 'rtl' : 'ltr'}">${escapeHtml(t('all_products_btn'))}</span>
-      </a>
+    const categoryOptionsHtml = [
+      `
+        <button
+          type="button"
+          role="menuitemradio"
+          aria-checked="${!activeCatSlug ? 'true' : 'false'}"
+          class="catalog-nav-option ${!activeCatSlug ? 'selected' : ''}"
+          onclick="app.selectCatalogNavCategory('')"
+        >
+          <span class="catalog-nav-option-main">
+            <span>${escapeHtml(t('nav_all_products'))}</span>
+          </span>
+          ${!activeCatSlug ? '<span aria-hidden="true">✓</span>' : ''}
+        </button>
+      `,
+      ...CATEGORY_ORDER.map((slug) => {
+        const label = getCategoryDisplay(slug);
+        const isSel = activeCatSlug === slug;
+        return `
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked="${isSel ? 'true' : 'false'}"
+            class="catalog-nav-option ${isSel ? 'selected' : ''}"
+            onclick="app.selectCatalogNavCategory('${escapeHtml(slug)}')"
+          >
+            <span class="catalog-nav-option-main">
+              <span>${escapeHtml(label)}</span>
+            </span>
+            ${isSel ? '<span aria-hidden="true">✓</span>' : ''}
+          </button>
+        `;
+      })
+    ].join('');
+
+    slot.innerHTML = `
+      <div class="catalog-top-nav" id="catalogTopNavBar">
+        <a
+          href="/"
+          id="catalogNavHomeBtn"
+          class="catalog-nav-btn"
+          onclick="event.preventDefault(); app.navigateToHome();"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"></path>
+          </svg>
+          <span>${escapeHtml(t('nav_home'))}</span>
+        </a>
+
+        <div class="catalog-nav-dropdown">
+          <button
+            type="button"
+            id="catalogNavCountryBtn"
+            class="catalog-nav-btn ${activeCountrySlug ? 'is-filtered' : ''}"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            onclick="app.toggleCatalogNavDropdown('country', event)"
+          >
+            <span class="catalog-nav-btn-prefix">${escapeHtml(t('nav_shop_by_country'))}:</span>
+            <span class="catalog-nav-btn-value">${selectedCountry.flagHtml}<span>${escapeHtml(selectedCountry.label)}</span></span>
+            <span class="catalog-nav-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="catalogNavCountryMenu" class="catalog-nav-menu" role="menu" aria-label="${escapeHtml(t('nav_shop_by_country'))}">
+            ${countryOptionsHtml}
+          </div>
+        </div>
+
+        <div class="catalog-nav-dropdown">
+          <button
+            type="button"
+            id="catalogNavCategoryBtn"
+            class="catalog-nav-btn ${activeCatSlug ? 'is-filtered' : ''}"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            onclick="app.toggleCatalogNavDropdown('category', event)"
+          >
+            <span class="catalog-nav-btn-prefix">${escapeHtml(t('nav_categories'))}:</span>
+            <span class="catalog-nav-btn-value"><span>${escapeHtml(selectedCategoryLabel)}</span></span>
+            <span class="catalog-nav-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="catalogNavCategoryMenu" class="catalog-nav-menu" role="menu" aria-label="${escapeHtml(t('nav_categories'))}">
+            ${categoryOptionsHtml}
+          </div>
+        </div>
+      </div>
     `;
-
-    slot.innerHTML = regionPillsHtml + allProductsBtnHtml;
   },
 
   renderNavigation() {
@@ -3828,9 +4111,15 @@ const app = {
     }
   },
 
-  openShopView() {
+  openShopView({ pushUrl = true, category = undefined, scrollToTop = true } = {}) {
+    state.activeRegionPage = null;
     state.filters.tripBox = false;
-    this.switchView('shop', true);
+    state.filters.region = '';
+    if (category !== undefined) {
+      state.filters.category = String(category || '');
+      state.filters.subcategory = '';
+    }
+    this.switchView('shop', scrollToTop, pushUrl);
     this.loadProducts();
   },
 
@@ -3887,14 +4176,14 @@ const app = {
   // =========================================================================
   // KITCHEN STOREFRONTS (/ph, /th, /in, /lk) — ONE DATA-DRIVEN TEMPLATE
   // =========================================================================
-  openRegionalPage(regionSlug, pushUrl = true) {
+  openRegionalPage(regionSlug, pushUrl = true, categorySlug = '') {
     const normalized = KITCHEN_STOREFRONTS[regionSlug] ? regionSlug : 'philippines';
     state.activeRegionPage = normalized;
     state.activeRegionalPage = normalized;
     state.regionPage = 1;
     state.regionPageFilters = {
       region: normalized,
-      category: '',
+      category: String(categorySlug || ''),
       subcategory: '',
       vendor: '',
       size: '',
@@ -3903,7 +4192,6 @@ const app = {
       sort: 'featured'
     };
 
-    const k = KITCHEN_STOREFRONTS[normalized];
     // Preserve the user's selected global language — never force-override it when opening a kitchen page
     this.updateLanguagePillUi();
 
@@ -4008,10 +4296,8 @@ const app = {
     }
 
     container.innerHTML = `
-      <!-- Regional Product Catalogue with Centralized Category Buttons -->
+      <!-- Regional Product Catalogue -->
       <section id="regionCatalogSection" aria-label="${escapeHtml(k.name)} Product Catalogue">
-        <div id="regCategoryPillsContainer" class="category-pills-bar" role="navigation" aria-label="Product Categories"></div>
-
         <div class="catalog-layout">
           <section aria-label="Product Catalogue Results">
             <div class="catalog-toolbar">
@@ -5135,17 +5421,24 @@ const app = {
       if (el) el.style.display = v === viewName ? 'block' : 'none';
     });
 
-    // Step 5 Header #3: On kitchen pages, swap the search bar for the four kitchen pills
+    // Show shared top catalog navigation (Home, Shop by Country, Categories) on Regional and All Products pages
     const searchSlot = document.getElementById('headerSearchSlot');
     const pillsSlot = document.getElementById('headerKitchenPillsSlot');
     const topBannerSlot = document.getElementById('regionTopBannerSlot');
-    if (viewName === 'region') {
+    if (viewName === 'region' || viewName === 'shop') {
       if (searchSlot) searchSlot.style.display = 'none';
       if (pillsSlot) {
         pillsSlot.style.display = 'flex';
         this.renderHeaderKitchenPills();
       }
-      if (topBannerSlot) topBannerSlot.style.display = 'block';
+      if (topBannerSlot) {
+        if (viewName === 'region') {
+          topBannerSlot.style.display = 'block';
+        } else {
+          topBannerSlot.style.display = 'none';
+          topBannerSlot.innerHTML = '';
+        }
+      }
     } else {
       if (searchSlot) searchSlot.style.display = 'block';
       if (pillsSlot) pillsSlot.style.display = 'none';
@@ -5155,17 +5448,8 @@ const app = {
       }
     }
 
-    if (pushUrl && window.location.protocol !== 'file:') {
-      let targetPath = '/';
-      if (viewName === 'shop') targetPath = '/shop';
-      else if (viewName === 'region' && state.activeRegionPage) {
-        targetPath = KITCHEN_SLUG_TO_PATH[state.activeRegionPage] || '/ph';
-      }
-      if (['storefront', 'shop', 'region'].includes(viewName) && window.location.pathname !== targetPath) {
-        try {
-          window.history.pushState({ view: viewName, region: state.activeRegionPage }, '', targetPath);
-        } catch { }
-      }
+    if (pushUrl) {
+      this.syncCatalogUrl(true);
     }
 
     this.syncWhatsAppLinks();

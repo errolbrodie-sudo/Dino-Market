@@ -512,17 +512,21 @@ textarea {
   justify-content: center;
 }
 
-body[data-view="region"] .header-main {
+body[data-view="region"] .header-main,
+body[data-view="shop"] .header-main {
   max-width: 1440px;
   gap: 14px;
 }
 
-body[data-view="region"] .header-center-slot {
+body[data-view="region"] .header-center-slot,
+body[data-view="shop"] .header-center-slot {
   justify-content: flex-start;
+  overflow: visible;
 }
 
-body[data-view="region"] .header-actions {
-  margin-left: auto;
+body[data-view="region"] .header-actions,
+body[data-view="shop"] .header-actions {
+  margin-inline-start: auto;
 }
 
 /* Search Bar (48px white pill, 1.5px --dm-line-strong, left magnifier) */
@@ -2133,6 +2137,162 @@ body[data-view="region"] .header-whatsapp-btn span {
   border-radius: 12px;
 }
 
+/* Shared Top Catalog Navigation (Home, Shop by Country, Categories) */
+.catalog-top-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  position: relative;
+  z-index: 1100;
+}
+
+.catalog-nav-dropdown {
+  position: relative;
+}
+
+.catalog-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--dm-line-strong);
+  background: var(--dm-white);
+  color: var(--dm-ink);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.catalog-nav-btn:hover,
+.catalog-nav-btn[aria-expanded="true"] {
+  border-color: var(--dm-green);
+  color: var(--dm-green);
+  background: #F4F9F6;
+  box-shadow: 0 2px 8px rgba(15, 77, 44, 0.1);
+}
+
+.catalog-nav-btn.is-filtered {
+  border-color: var(--dm-green);
+  background: #EBF5EF;
+  color: var(--dm-green);
+}
+
+.catalog-nav-btn-prefix {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--dm-muted);
+}
+
+.catalog-nav-btn-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.catalog-nav-caret {
+  font-size: 0.7rem;
+  opacity: 0.75;
+  margin-inline-start: 2px;
+  transition: transform 0.15s ease;
+}
+
+.catalog-nav-btn[aria-expanded="true"] .catalog-nav-caret {
+  transform: rotate(180deg);
+}
+
+.catalog-nav-flag {
+  width: 20px;
+  height: 14px;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid rgba(28, 26, 23, 0.18);
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.catalog-nav-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-start: 0;
+  min-width: 225px;
+  background: #FFFFFF;
+  border: 1.5px solid var(--dm-line-strong);
+  border-radius: 14px;
+  box-shadow: 0 14px 32px rgba(15, 77, 44, 0.16);
+  padding: 6px;
+  z-index: 1200;
+  display: none;
+}
+
+.catalog-nav-menu.open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.catalog-nav-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--dm-ink);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.catalog-nav-option-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.catalog-nav-option:hover {
+  background: #EEF6F0;
+  color: var(--dm-green);
+}
+
+.catalog-nav-option.selected {
+  background: #E7F4EC;
+  color: var(--dm-green);
+  font-weight: 700;
+}
+
+@media (max-width: 960px) {
+  .catalog-top-nav {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .catalog-nav-btn {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+    gap: 6px;
+  }
+
+  .catalog-nav-btn-prefix {
+    display: none;
+  }
+}
+
 /* Back in Stock This Week — Single-Row Horizontal Carousel (Landing Page) */
 #backInStockSection {
   overflow-x: hidden;
@@ -3403,6 +3563,20 @@ body[data-view="region"] .header-whatsapp-btn span {
   .account-pill-btn,
   .basket-pill-text {
     display: none;
+  }
+
+  body[data-view="region"] .header-main,
+  body[data-view="shop"] .header-main {
+    flex-wrap: wrap;
+  }
+
+  body[data-view="region"] .header-center-slot,
+  body[data-view="shop"] .header-center-slot {
+    display: flex;
+    order: 3;
+    flex: 1 0 100%;
+    padding-top: 6px;
+    justify-content: flex-start;
   }
 
   .header-main {
