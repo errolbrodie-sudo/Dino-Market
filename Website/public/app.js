@@ -138,6 +138,20 @@ const state = {
   adminFilteredOrders: null, // null | Array of matching orders
   adminOrdersScrollTop: 0,
   adminResetOrdersScroll: false,
+  backInStockProducts: [],
+  backInStockLoaded: false,
+  adminBisSearchOpen: false,
+  adminBisSearchQuery: '',
+  adminBisSearchResults: [],
+  adminBisSearchLoading: false,
+  adminBisSearchError: '',
+  adminBisSearchSeq: 0,
+  adminBisSearchTimer: null,
+  adminBisPending: [], // Array of product objects selected in search, not yet saved
+  adminBisSelectedIds: [], // Array of assigned product_id strings checked for removal
+  adminBisSaving: false,
+  adminBisScrollTop: 0,
+  adminResetBisScroll: false,
   adminAddProductOpen: false,
   adminProductFormMode: null, // null | 'add' | 'edit'
   adminSelectedProductId: null,
@@ -238,6 +252,7 @@ const ADMIN_ORDERS_I18N = {
     navTitle: 'Admin Sections',
     navOverview: 'Overview & KPIs',
     navCatalogue: 'Catalog & Inventory',
+    navBackInStock: 'Back in stock this week',
     navOrders: 'Orders Management',
     navCustomers: 'Customer Accounts',
     navDeliveryZones: 'Delivery Zones'
@@ -277,6 +292,7 @@ const ADMIN_ORDERS_I18N = {
     navTitle: 'ניווט בלוח הניהול',
     navOverview: 'סקירה ונתונים',
     navCatalogue: 'קטלוג ומלאי',
+    navBackInStock: 'חזר למלאי השבוע',
     navOrders: 'ניהול הזמנות',
     navCustomers: 'חשבונות לקוחות',
     navDeliveryZones: 'אזורי משלוח'
@@ -316,6 +332,7 @@ const ADMIN_ORDERS_I18N = {
     navTitle: 'Mga Seksyon ng Admin',
     navOverview: 'Buod at KPI',
     navCatalogue: 'Katalogo at Imbentaryo',
+    navBackInStock: 'Bumalik sa stock ngayong linggo',
     navOrders: 'Pamamahala ng Order',
     navCustomers: 'Mga Account ng Customer',
     navDeliveryZones: 'Mga Delivery Zone'
@@ -355,6 +372,7 @@ const ADMIN_ORDERS_I18N = {
     navTitle: 'ส่วนผู้ดูแลระบบ',
     navOverview: 'ภาพรวมและสถิติ',
     navCatalogue: 'แคตตาล็อกและสต็อก',
+    navBackInStock: 'กลับมาในสต็อกสัปดาห์นี้',
     navOrders: 'การจัดการคำสั่งซื้อ',
     navCustomers: 'บัญชีลูกค้า',
     navDeliveryZones: 'พื้นที่จัดส่ง'
@@ -394,6 +412,7 @@ const ADMIN_ORDERS_I18N = {
     navTitle: 'एडमिन अनुभाग',
     navOverview: 'अवलोकन और KPI',
     navCatalogue: 'कैटलॉग और इन्वेंटरी',
+    navBackInStock: 'इस सप्ताह स्टॉक में वापस',
     navOrders: 'ऑर्डर प्रबंधन',
     navCustomers: 'ग्राहक खाते',
     navDeliveryZones: 'डिलीवरी ज़ोन'
@@ -433,6 +452,7 @@ const ADMIN_ORDERS_I18N = {
     navTitle: 'පරිපාලන අංශ',
     navOverview: 'සාරාංශය සහ KPI',
     navCatalogue: 'නාමාවලිය සහ තොග',
+    navBackInStock: 'මෙම සතියේ තොගයට නැවත පැමිණි',
     navOrders: 'ඇණවුම් කළමනාකරණය',
     navCustomers: 'පාරිභෝගික ගිණුම්',
     navDeliveryZones: 'බෙදාහැරීමේ කලාප'
@@ -443,6 +463,243 @@ function tao(key, vars = null) {
   const lang = state.lang || 'en';
   const dict = ADMIN_ORDERS_I18N[lang] || ADMIN_ORDERS_I18N.en;
   let str = dict[key] !== undefined ? dict[key] : (ADMIN_ORDERS_I18N.en[key] ?? key);
+  if (vars && typeof vars === 'object') {
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+    }
+  }
+  return str;
+}
+
+const ADMIN_BIS_I18N = {
+  en: {
+    sectionTitle: 'Back in stock this week',
+    productsWord: 'Products',
+    btnSearch: 'Search products',
+    btnAdd: 'Add products',
+    btnRemove: 'Remove products',
+    btnCloseSearch: 'Close search',
+    searchPlaceholder: 'Search by Barcode or Product Name...',
+    searching: 'Searching products in Supabase...',
+    noSearchMatches: 'No matching products found.',
+    emptyAssigned: 'No products are currently assigned to Back in stock this week. Click "Search products" to select items.',
+    colSelect: 'Select',
+    colBarcode: 'Barcode',
+    colName: 'Product Name',
+    colOrigin: 'Country of Origin',
+    colPrice: 'Price (₪)',
+    colSpecialPrice: 'Special Price (₪)',
+    colCost: 'Cost (₪)',
+    colStock: 'Items in Stock',
+    badgePending: 'Pending (Click "Add products" to save)',
+    badgeAlreadyAssigned: 'Already assigned',
+    badgeOutOfStock: 'Out of stock',
+    badgeOosHidden: 'Out of stock (Hidden on landing page)',
+    msgAddedSuccess: 'Selected products have been successfully added to Back in stock this week.',
+    msgNoPending: 'Please search and select at least one product before clicking Add products.',
+    msgNoSelectedRemove: 'Please select at least one assigned product to remove.',
+    msgOutOfStockBlock: 'Out-of-stock products cannot be added to Back in stock this week.',
+    msgDuplicateBlock: 'This product is already assigned to Back in stock this week.',
+    confirmRemoveTitle: 'Remove from Back in stock this week',
+    confirmRemoveBody: 'Are you sure you want to remove the selected products from the Back in stock this week section?',
+    confirmBtn: 'Confirm',
+    cancelBtn: 'Cancel',
+    pendingNote: '{count} pending selection(s) ready to add — not visible on the landing page until you click "Add products".',
+    btnClearPending: 'Clear pending',
+    btnSelect: 'Select',
+    btnSelected: 'Selected'
+  },
+  he: {
+    sectionTitle: 'חזר למלאי השבוע',
+    productsWord: 'מוצרים',
+    btnSearch: 'חיפוש מוצרים',
+    btnAdd: 'הוספת מוצרים',
+    btnRemove: 'הסרת מוצרים',
+    btnCloseSearch: 'סגירת חיפוש',
+    searchPlaceholder: 'חיפוש לפי ברקוד או שם מוצר...',
+    searching: 'מחפש מוצרים ב-Supabase...',
+    noSearchMatches: 'לא נמצאו מוצרים תואמים.',
+    emptyAssigned: 'אין מוצרים משויכים כרגע ל"חזר למלאי השבוע". לחצו על "חיפוש מוצרים" כדי לבחור פריטים.',
+    colSelect: 'בחירה',
+    colBarcode: 'ברקוד',
+    colName: 'שם המוצר',
+    colOrigin: 'ארץ מקור',
+    colPrice: 'מחיר (₪)',
+    colSpecialPrice: 'מחיר מיוחד (₪)',
+    colCost: 'עלות (₪)',
+    colStock: 'מלאי',
+    badgePending: 'ממתין לשמירה (לחצו על "הוספת מוצרים")',
+    badgeAlreadyAssigned: 'כבר משויך',
+    badgeOutOfStock: 'אזל מהמלאי',
+    badgeOosHidden: 'אזל מהמלאי (מוסתר בדף הבית)',
+    msgAddedSuccess: 'המוצרים שנבחרו נוספו בהצלחה אל חזר למלאי השבוע.',
+    msgNoPending: 'אנא חפשו ובחרו לפחות מוצר אחד לפני הלחיצה על הוספת מוצרים.',
+    msgNoSelectedRemove: 'אנא סמנו לפחות מוצר אחד להסרה.',
+    msgOutOfStockBlock: 'לא ניתן להוסיף מוצרים שאזלו מהמלאי אל חזר למלאי השבוע.',
+    msgDuplicateBlock: 'מוצר זה כבר משויך אל חזר למלאי השבוע.',
+    confirmRemoveTitle: 'הסרה מחזר למלאי השבוע',
+    confirmRemoveBody: 'האם אתם בטוחים שברצונכם להסיר את המוצרים שנבחרו ממדור חזר למלאי השבוע?',
+    confirmBtn: 'אישור',
+    cancelBtn: 'ביטול',
+    pendingNote: '{count} מוצרים ממתינים להוספה — לא יוצגו בדף הבית עד שתלחצו על "הוספת מוצרים".',
+    btnClearPending: 'נקה ממתינים',
+    btnSelect: 'בחירה',
+    btnSelected: 'נבחר'
+  },
+  tl: {
+    sectionTitle: 'Bumalik sa stock ngayong linggo',
+    productsWord: 'Mga Produkto',
+    btnSearch: 'Maghanap ng produkto',
+    btnAdd: 'Magdagdag ng produkto',
+    btnRemove: 'Alisin ang produkto',
+    btnCloseSearch: 'Isara ang paghahanap',
+    searchPlaceholder: 'Maghanap ayon sa Barcode o Pangalan ng Produkto...',
+    searching: 'Naghahanap ng mga produkto sa Supabase...',
+    noSearchMatches: 'Walang nahanap na katugmang produkto.',
+    emptyAssigned: 'Walang nakatalagang produkto sa ngayon.',
+    colSelect: 'Piliin',
+    colBarcode: 'Barcode',
+    colName: 'Pangalan ng Produkto',
+    colOrigin: 'Bansa ng Pinagmulan',
+    colPrice: 'Presyo (₪)',
+    colSpecialPrice: 'Espesyal na Presyo (₪)',
+    colCost: 'Gastos (₪)',
+    colStock: 'Stock',
+    badgePending: 'Nakabinbin (I-click ang "Magdagdag")',
+    badgeAlreadyAssigned: 'Nakatalaga na',
+    badgeOutOfStock: 'Ubos na ang stock',
+    badgeOosHidden: 'Ubos na ang stock (Nakatago sa landing page)',
+    msgAddedSuccess: 'Matagumpay na naidagdag ang mga napiling produkto sa Back in stock this week.',
+    msgNoPending: 'Mangyaring pumili ng kahit isang produkto muna.',
+    msgNoSelectedRemove: 'Mangyaring pumili ng kahit isang produkto na aalisin.',
+    msgOutOfStockBlock: 'Hindi maaaring idagdag ang mga produktong ubos na ang stock.',
+    msgDuplicateBlock: 'Nakatalaga na ang produktong ito.',
+    confirmRemoveTitle: 'Alisin sa Back in stock this week',
+    confirmRemoveBody: 'Sigurado ka bang gusto mong alisin ang mga napiling produkto mula sa seksyong ito?',
+    confirmBtn: 'Kumpirmahin',
+    cancelBtn: 'Kanselahin',
+    pendingNote: '{count} nakabinbing produkto — hindi pa makikita sa landing page hanggang i-save.',
+    btnClearPending: 'I-clear ang nakabinbin',
+    btnSelect: 'Piliin',
+    btnSelected: 'Napili'
+  },
+  th: {
+    sectionTitle: 'กลับมาในสต็อกสัปดาห์นี้',
+    productsWord: 'สินค้า',
+    btnSearch: 'ค้นหาสินค้า',
+    btnAdd: 'เพิ่มสินค้า',
+    btnRemove: 'ลบสินค้า',
+    btnCloseSearch: 'ปิดการค้นหา',
+    searchPlaceholder: 'ค้นหาด้วยบาร์โค้ดหรือชื่อสินค้า...',
+    searching: 'กำลังค้นหาสินค้าใน Supabase...',
+    noSearchMatches: 'ไม่พบสินค้าที่ตรงกัน',
+    emptyAssigned: 'ยังไม่มีสินค้าที่กำหนดไว้ในส่วนนี้',
+    colSelect: 'เลือก',
+    colBarcode: 'บาร์โค้ด',
+    colName: 'ชื่อสินค้า',
+    colOrigin: 'ประเทศต้นทาง',
+    colPrice: 'ราคา (₪)',
+    colSpecialPrice: 'ราคาพิเศษ (₪)',
+    colCost: 'ต้นทุน (₪)',
+    colStock: 'สินค้าในสต็อก',
+    badgePending: 'รอดำเนินการ (คลิก "เพิ่มสินค้า")',
+    badgeAlreadyAssigned: 'กำหนดไว้แล้ว',
+    badgeOutOfStock: 'สินค้าหมด',
+    badgeOosHidden: 'สินค้าหมด (ซ่อนจากหน้าแรก)',
+    msgAddedSuccess: 'เพิ่มสินค้าที่เลือกลงในส่วนกลับมาในสต็อกสัปดาห์นี้เรียบร้อยแล้ว',
+    msgNoPending: 'กรุณาค้นหาและเลือกสินค้าอย่างน้อย 1 รายการก่อน',
+    msgNoSelectedRemove: 'กรุณาเลือกสินค้าอย่างน้อย 1 รายการเพื่อลบ',
+    msgOutOfStockBlock: 'ไม่สามารถเพิ่มสินค้าที่หมดสต็อกได้',
+    msgDuplicateBlock: 'สินค้านี้ถูกเพิ่มไว้แล้ว',
+    confirmRemoveTitle: 'ลบออกจากกลับมาในสต็อกสัปดาห์นี้',
+    confirmRemoveBody: 'คุณแน่ใจหรือไม่ว่าต้องการลบสินค้าที่เลือกออกจากส่วนกลับมาในสต็อกสัปดาห์นี้?',
+    confirmBtn: 'ยืนยัน',
+    cancelBtn: 'ยกเลิก',
+    pendingNote: '{count} รายการรอเพิ่ม — จะยังไม่แสดงบนหน้าแรกจนกว่าจะคลิกเพิ่มสินค้า',
+    btnClearPending: 'ล้างรายการรอเพิ่ม',
+    btnSelect: 'เลือก',
+    btnSelected: 'เลือกแล้ว'
+  },
+  hi: {
+    sectionTitle: 'इस सप्ताह स्टॉक में वापस',
+    productsWord: 'उत्पाद',
+    btnSearch: 'उत्पाद खोजें',
+    btnAdd: 'उत्पाद जोड़ें',
+    btnRemove: 'उत्पाद हटाएँ',
+    btnCloseSearch: 'खोज बंद करें',
+    searchPlaceholder: 'बारकोड या उत्पाद नाम से खोजें...',
+    searching: 'Supabase में उत्पाद खोजे जा रहे हैं...',
+    noSearchMatches: 'कोई मेल खाता उत्पाद नहीं मिला।',
+    emptyAssigned: 'अभी कोई उत्पाद नहीं जोड़ा गया है।',
+    colSelect: 'चुनें',
+    colBarcode: 'बारकोड',
+    colName: 'उत्पाद का नाम',
+    colOrigin: 'मूल देश',
+    colPrice: 'कीमत (₪)',
+    colSpecialPrice: 'विशेष कीमत (₪)',
+    colCost: 'लागत (₪)',
+    colStock: 'स्टॉक में आइटम',
+    badgePending: 'लंबित ("उत्पाद जोड़ें" पर क्लिक करें)',
+    badgeAlreadyAssigned: 'पहले से जुड़ा हुआ',
+    badgeOutOfStock: 'स्टॉक समाप्त',
+    badgeOosHidden: 'स्टॉक समाप्त (होमपेज पर छिपा हुआ)',
+    msgAddedSuccess: 'चयनित उत्पाद सफलतापूर्वक इस सप्ताह स्टॉक में वापस अनुभाग में जोड़ दिए गए हैं।',
+    msgNoPending: 'कृपया कम से कम एक उत्पाद चुनें।',
+    msgNoSelectedRemove: 'कृपया हटाने के लिए कम से कम एक उत्पाद चुनें।',
+    msgOutOfStockBlock: 'स्टॉक समाप्त उत्पाद नहीं जोड़े जा सकते।',
+    msgDuplicateBlock: 'यह उत्पाद पहले से जुड़ा हुआ है।',
+    confirmRemoveTitle: 'स्टॉक में वापस अनुभाग से हटाएँ',
+    confirmRemoveBody: 'क्या आप वाकई चयनित उत्पादों को इस सप्ताह स्टॉक में वापस अनुभाग से हटाना चाहते हैं?',
+    confirmBtn: 'पुष्टि करें',
+    cancelBtn: 'रद्द करें',
+    pendingNote: '{count} लंबित उत्पाद — "उत्पाद जोड़ें" पर क्लिक करने के बाद ही होमपेज पर दिखेंगे।',
+    btnClearPending: 'लंबित साफ़ करें',
+    btnSelect: 'चुनें',
+    btnSelected: 'चयनित'
+  },
+  si: {
+    sectionTitle: 'මෙම සතියේ තොගයට නැවත පැමිණි',
+    productsWord: 'භාණ්ඩ',
+    btnSearch: 'භාණ්ඩ සොයන්න',
+    btnAdd: 'භාණ්ඩ එක් කරන්න',
+    btnRemove: 'භාණ්ඩ ඉවත් කරන්න',
+    btnCloseSearch: 'සෙවුම වසන්න',
+    searchPlaceholder: 'බාර්කෝඩ් හෝ භාණ්ඩ නාමයෙන් සොයන්න...',
+    searching: 'Supabase හි භාණ්ඩ සොයමින්...',
+    noSearchMatches: 'ගැලපෙන භාණ්ඩ හමු නොවීය.',
+    emptyAssigned: 'දැනට කිසිදු භාණ්ඩයක් පවරා නොමැත.',
+    colSelect: 'තෝරන්න',
+    colBarcode: 'බාර්කෝඩ්',
+    colName: 'භාණ්ඩයේ නම',
+    colOrigin: 'නිෂ්පාදිත රට',
+    colPrice: 'මිල (₪)',
+    colSpecialPrice: 'විශේෂ මිල (₪)',
+    colCost: 'පිරිවැය (₪)',
+    colStock: 'තොගයේ ඇති ප්‍රමාණය',
+    badgePending: 'සුරැකීමට නියමිත ("භාණ්ඩ එක් කරන්න" ක්ලික් කරන්න)',
+    badgeAlreadyAssigned: 'දැනටමත් පවරා ඇත',
+    badgeOutOfStock: 'තොග අවසන්',
+    badgeOosHidden: 'තොග අවසන් (මුල් පිටුවේ සඟවා ඇත)',
+    msgAddedSuccess: 'තෝරාගත් භාණ්ඩ සාර්ථකව එක් කරන ලදී.',
+    msgNoPending: 'කරුණාකර අවම වශයෙන් එක් භාණ්ඩයක්වත් තෝරන්න.',
+    msgNoSelectedRemove: 'කරුණාකර ඉවත් කිරීමට අවම වශයෙන් එක් භාණ්ඩයක්වත් තෝරන්න.',
+    msgOutOfStockBlock: 'තොග අවසන් භාණ්ඩ එක් කළ නොහැක.',
+    msgDuplicateBlock: 'මෙම භාණ්ඩය දැනටමත් එක් කර ඇත.',
+    confirmRemoveTitle: 'භාණ්ඩ ඉවත් කරන්න',
+    confirmRemoveBody: 'තෝරාගත් භාණ්ඩ මෙම කොටසෙන් ඉවත් කිරීමට ඔබට විශ්වාසද?',
+    confirmBtn: 'තහවුරු කරන්න',
+    cancelBtn: 'අවලංගු කරන්න',
+    pendingNote: 'තෝරාගත් භාණ්ඩ {count} ක් — සුරැකීමෙන් පසුව මුල් පිටුවේ දිස්වේ.',
+    btnClearPending: 'තෝරාගත් ඒවා මකන්න',
+    btnSelect: 'තෝරන්න',
+    btnSelected: 'තෝරාගත්'
+  }
+};
+
+function tbis(key, vars = null) {
+  const lang = state.lang || 'en';
+  const dict = ADMIN_BIS_I18N[lang] || ADMIN_BIS_I18N.en;
+  let str = dict[key] !== undefined ? dict[key] : (ADMIN_BIS_I18N.en[key] ?? key);
   if (vars && typeof vars === 'object') {
     for (const [k, v] of Object.entries(vars)) {
       str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
@@ -799,7 +1056,7 @@ const I18N_DICTIONARY = {
     home_hero_subtext: 'Your favorite Asian groceries, right here in Israel.',
     home_browse_all_btn: 'Shop all products',
     home_back_in_stock_title: 'Back in stock this week',
-    home_back_in_stock_lead: 'Freshly unpacked at our Israel warehouse — grab them before Friday.',
+    home_back_in_stock_lead: 'Your favourite products are back! Stock up on the tastes you love while supplies last.',
     home_view_full_shop_btn: 'View full shop →',
     footer_tagline: '4 KITCHENS · DELIVERED IN ISRAEL',
     footer_email_label: 'Email:',
@@ -866,7 +1123,7 @@ const I18N_DICTIONARY = {
     home_hero_subtext: 'המוצרים האסייתיים האהובים עליכם, ממש כאן בישראל.',
     home_browse_all_btn: 'לקניית כל המוצרים',
     home_back_in_stock_title: 'חזר למלאי השבוע',
-    home_back_in_stock_lead: 'נפרק השבוע במחסן שלנו בישראל — מהרו להזמין לפני סוף השבוע.',
+    home_back_in_stock_lead: 'המוצרים האהובים עליכם חזרו! הצטיידו בטעמים שאתם אוהבים כל עוד המלאי קיים.',
     home_view_full_shop_btn: 'לכל החנות ←',
     footer_tagline: '4 מטבחים · משלוחים בכל רחבי ישראל',
     footer_email_label: 'אימייל:',
@@ -2604,6 +2861,7 @@ const app = {
       state.allProducts = allData.products || [];
       state.catalogueError = allData.catalogue_error || state.catalogueError;
       state.rlsBlockingAnonRead = Boolean(allData.rls_blocking_anon_read || state.rlsBlockingAnonRead);
+      await this.loadBackInStockPublic();
 
       const storedLang = getStoredLanguage();
       state.lang = storedLang;
@@ -2628,8 +2886,10 @@ const app = {
       }
       window.addEventListener('resize', () => {
         this.syncHeaderHeight();
+        this.updateBackInStockCarouselArrows();
         if (state.currentView === 'admin') {
           this.syncAdminCatalogueScrollContainer();
+          this.syncAdminBackInStockScrollContainer();
           this.syncAdminOrdersScrollContainer();
         }
       });
@@ -3456,36 +3716,95 @@ const app = {
     `;
   },
 
+  async loadBackInStockPublic() {
+    try {
+      const res = await apiFetch('/api/back-in-stock');
+      state.backInStockProducts = Array.isArray(res?.items) ? res.items : [];
+      state.backInStockLoaded = true;
+    } catch {
+      state.backInStockProducts = [];
+      state.backInStockLoaded = true;
+    }
+  },
+
   renderNewArrivals() {
+    const section = document.getElementById('backInStockSection');
     const grid = document.getElementById('newArrivalsGrid');
     if (!grid) return;
-    if (state.catalogueError && state.allProducts.length === 0) {
-      grid.innerHTML = `
-        <div class="catalogue-error-banner">
-          <h3 style="margin:0 0 8px;">Product catalogue temporarily unavailable</h3>
-          <p style="margin:0 0 14px;color:var(--dm-text-2);">${escapeHtml(state.catalogueError)}</p>
-          <button type="button" class="pill-control" onclick="app.handleRealtimeCatalogueUpdate()">Try again</button>
-        </div>
-      `;
+
+    // Synchronize dynamically with live catalogue stock & pricing; strictly hide out-of-stock items
+    const assigned = Array.isArray(state.backInStockProducts) ? state.backInStockProducts : [];
+    const liveById = new Map((state.allProducts || []).map((p) => [String(p.id), p]));
+    const eligible = [];
+    for (const item of assigned) {
+      const liveProd = liveById.get(String(item.id)) || item;
+      if (!liveProd || liveProd.status === 'archived') continue;
+      if (Number(liveProd.stock_quantity || 0) <= 0) continue;
+      eligible.push(liveProd);
+    }
+
+    // Section 13: Hide landing page section completely if no eligible products are assigned
+    if (eligible.length === 0) {
+      if (section) section.style.display = 'none';
+      grid.innerHTML = '';
       return;
     }
-    const allProds = (state.allProducts || []).filter((p) => p.status !== 'archived');
-    if (allProds.length === 0) {
-      grid.innerHTML = `
-        <div class="catalog-empty-state" style="grid-column:1 / -1;">
-          <h3>${state.lang === 'he' ? 'הקטלוג מתעדכן כעת' : 'New shipment arriving on our shelves'}</h3>
-          <p class="catalog-empty-copy">${state.lang === 'he' ? 'מוצרים חדשים יתווספו אוטומטית ממאגר המוצרים שלנו. להזמנה מהירה שלחו לנו הודעה בוואטסאפ.' : 'Products added to our live catalogue appear here automatically. Message us on WhatsApp if you need anything right away.'}</p>
-          <div class="catalog-empty-actions">
-            <a href="${escapeHtml(getWhatsAppUrl())}" target="_blank" rel="noopener noreferrer" class="btn-whatsapp">${escapeHtml(t('order_on_whatsapp'))}</a>
-          </div>
-        </div>
-      `;
+
+    if (section) section.style.display = '';
+    grid.setAttribute('dir', state.lang === 'he' ? 'rtl' : 'ltr');
+    grid.innerHTML = eligible.map((p) => this.renderProductCardHtml(p, 'new')).join('');
+    this.updateBackInStockCarouselArrows();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this.updateBackInStockCarouselArrows());
+    }
+    setTimeout(() => this.updateBackInStockCarouselArrows(), 180);
+  },
+
+  scrollBackInStockCarousel(direction) {
+    const track = document.getElementById('newArrivalsGrid');
+    if (!track) return;
+    const firstCard = track.querySelector('.product-card');
+    const cardStep = firstCard ? Math.ceil(firstCard.getBoundingClientRect().width + 16) : 280;
+    const visibleStep = Math.max(cardStep, Math.floor(track.clientWidth * 0.8));
+    const delta = direction === 'left' ? -visibleStep : visibleStep;
+    track.scrollBy({ left: delta, behavior: 'smooth' });
+    setTimeout(() => this.updateBackInStockCarouselArrows(), 360);
+  },
+
+  updateBackInStockCarouselArrows() {
+    const track = document.getElementById('newArrivalsGrid');
+    const prevBtn = document.getElementById('bisCarouselPrevBtn');
+    const nextBtn = document.getElementById('bisCarouselNextBtn');
+    if (!track || !prevBtn || !nextBtn) return;
+
+    const cards = track.querySelectorAll('.product-card');
+    if (cards.length === 0) {
+      prevBtn.classList.add('is-hidden');
+      nextBtn.classList.add('is-hidden');
       return;
     }
-    const arrivals = allProds.filter((p) => p.is_new_arrival);
-    arrivals.sort((a, b) => (a.region_slug === 'philippines' ? -1 : b.region_slug === 'philippines' ? 1 : 0));
-    const list = (arrivals.length >= 4 ? arrivals : allProds).slice(0, 4);
-    grid.innerHTML = list.map((p) => this.renderProductCardHtml(p, 'new')).join('');
+
+    // Use physical bounding rects so LTR and RTL behave identically across all browsers
+    const trackRect = track.getBoundingClientRect();
+    const firstRect = cards[0].getBoundingClientRect();
+    const lastRect = cards[cards.length - 1].getBoundingClientRect();
+    const minLeft = Math.min(firstRect.left, lastRect.left);
+    const maxRight = Math.max(firstRect.right, lastRect.right);
+
+    const fitsAll = track.scrollWidth <= track.clientWidth + 2 || (maxRight - minLeft) <= trackRect.width + 2;
+    if (fitsAll) {
+      prevBtn.classList.add('is-hidden');
+      nextBtn.classList.add('is-hidden');
+      return;
+    }
+
+    const canScrollLeft = minLeft < trackRect.left - 2;
+    const canScrollRight = maxRight > trackRect.right + 2;
+
+    prevBtn.classList.toggle('is-hidden', !canScrollLeft);
+    prevBtn.disabled = !canScrollLeft;
+    nextBtn.classList.toggle('is-hidden', !canScrollRight);
+    nextBtn.disabled = !canScrollRight;
   },
 
   // =========================================================================
@@ -7521,6 +7840,278 @@ const app = {
     );
   },
 
+  syncAdminBackInStockScrollContainer() {
+    this.syncAdminTableTenRowScroll(
+      'adminBackInStockTableWrap',
+      'table.admin-back-in-stock-table',
+      'adminBisScrollTop',
+      54
+    );
+  },
+
+  toggleAdminBisSearch() {
+    state.adminBisSearchOpen = !state.adminBisSearchOpen;
+    if (!state.adminBisSearchOpen) {
+      state.adminBisSearchQuery = '';
+      state.adminBisSearchResults = [];
+      state.adminBisSearchError = '';
+      state.adminBisSearchLoading = false;
+    }
+    this.renderAdminViewFromData(state.adminData);
+    if (state.adminBisSearchOpen) {
+      this.executeAdminBisSearch('');
+      setTimeout(() => {
+        const input = document.getElementById('adminBisSearchInput');
+        if (input) input.focus();
+      }, 20);
+    }
+  },
+
+  onAdminBisSearchInput(inputEl) {
+    const val = String(inputEl?.value ?? '');
+    state.adminBisSearchQuery = val;
+    if (state.adminBisSearchTimer) {
+      clearTimeout(state.adminBisSearchTimer);
+      state.adminBisSearchTimer = null;
+    }
+    state.adminBisSearchLoading = true;
+    state.adminBisSearchError = '';
+    this.renderAdminBisSearchResultsDom();
+    state.adminBisSearchTimer = setTimeout(() => {
+      this.executeAdminBisSearch(val.trim());
+    }, 150);
+  },
+
+  async executeAdminBisSearch(query) {
+    const seq = ++state.adminBisSearchSeq;
+    state.adminBisSearchLoading = true;
+    state.adminBisSearchError = '';
+    this.renderAdminBisSearchResultsDom();
+    try {
+      const params = new URLSearchParams({ q: String(query || ''), limit: '40' });
+      const res = await apiFetch(`/api/admin/back-in-stock/search?${params.toString()}`);
+      if (seq !== state.adminBisSearchSeq) return;
+      state.adminBisSearchResults = Array.isArray(res?.results) ? res.results : [];
+      state.adminBisSearchLoading = false;
+      state.adminBisSearchError = '';
+      this.renderAdminBisSearchResultsDom();
+    } catch (err) {
+      if (seq !== state.adminBisSearchSeq) return;
+      state.adminBisSearchLoading = false;
+      state.adminBisSearchResults = [];
+      state.adminBisSearchError = err.message || 'Unable to search products.';
+      this.renderAdminBisSearchResultsDom();
+    }
+  },
+
+  renderAdminBisSearchResultsDom() {
+    const box = document.getElementById('adminBisSearchResultsBox');
+    if (!box) return;
+    if (state.adminBisSearchLoading) {
+      box.innerHTML = `<div class="admin-barcode-dropdown-status">${escapeHtml(tbis('searching'))}</div>`;
+      return;
+    }
+    if (state.adminBisSearchError) {
+      box.innerHTML = `<div class="admin-barcode-dropdown-status admin-barcode-dropdown-error">${escapeHtml(state.adminBisSearchError)}</div>`;
+      return;
+    }
+    const results = state.adminBisSearchResults || [];
+    if (results.length === 0) {
+      box.innerHTML = `<div class="admin-barcode-dropdown-status">${escapeHtml(tbis('noSearchMatches'))}</div>`;
+      return;
+    }
+    const pendingSet = new Set((state.adminBisPending || []).map((p) => String(p.product_id)));
+    box.innerHTML = results
+      .map((item) => {
+        const pid = String(item.product_id);
+        const isPending = pendingSet.has(pid);
+        const disabled = item.already_assigned || item.out_of_stock;
+        return `
+          <div class="admin-barcode-dropdown-item" style="cursor:${disabled ? 'not-allowed' : 'pointer'};opacity:${disabled ? '0.68' : '1'};" onclick="app.toggleAdminBisPending('${escapeHtml(pid)}')">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+              <input
+                type="checkbox"
+                ${isPending ? 'checked' : ''}
+                ${disabled ? 'disabled' : ''}
+                onclick="event.stopPropagation(); app.toggleAdminBisPending('${escapeHtml(pid)}')"
+              />
+              <code dir="ltr" class="admin-barcode-dropdown-code">${escapeHtml(item.barcode || pid)}</code>
+              <span class="admin-orders-dropdown-meta">
+                <strong>${escapeHtml(item.product_name)}</strong>
+                <span class="admin-orders-dropdown-sub">${escapeHtml(item.country_of_origin)} · ₪${Number(item.price_ils || 0).toFixed(2)} · Stock: ${Number(item.stock_quantity || 0)}</span>
+              </span>
+            </div>
+            <div style="flex-shrink:0;">
+              ${
+                item.already_assigned
+                  ? `<span class="admin-bis-badge-assigned">${escapeHtml(tbis('badgeAlreadyAssigned'))}</span>`
+                  : item.out_of_stock
+                  ? `<span class="admin-bis-badge-oos">${escapeHtml(tbis('badgeOutOfStock'))}</span>`
+                  : `<span class="badge-authentic">${escapeHtml(isPending ? tbis('btnSelected') : tbis('btnSelect'))}</span>`
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  },
+
+  toggleAdminBisPending(productId) {
+    const pid = String(productId || '').trim();
+    if (!pid) return;
+    const assignedIds = new Set((state.adminData?.back_in_stock?.items || []).map((x) => String(x.product_id)));
+    if (assignedIds.has(pid)) {
+      showToast(tbis('msgDuplicateBlock'));
+      return;
+    }
+    const existingIdx = (state.adminBisPending || []).findIndex((p) => String(p.product_id) === pid);
+    if (existingIdx >= 0) {
+      state.adminBisPending.splice(existingIdx, 1);
+      this.renderAdminViewFromData(state.adminData);
+      return;
+    }
+    const found =
+      (state.adminBisSearchResults || []).find((r) => String(r.product_id) === pid) ||
+      (state.adminData?.products || []).find((p) => String(p.id) === pid);
+    if (!found) return;
+    const stockQty = Number(found.stock_quantity ?? 0);
+    if (stockQty <= 0) {
+      showToast(tbis('msgOutOfStockBlock'));
+      return;
+    }
+    state.adminBisPending.push({
+      product_id: pid,
+      barcode: String(found.barcode || found.barcode_ean || ''),
+      product_name: String(found.product_name || found.title || ''),
+      country_of_origin: String(found.country_of_origin || found.raw_country || '—'),
+      brand: String(found.brand || found.supplier || ''),
+      category: String(found.category || found.raw_category || ''),
+      price_ils: Number(found.regular_price_ils ?? found.price_ils ?? 0),
+      special_price_ils:
+        found.special_price_ils !== null && found.special_price_ils !== undefined && Number(found.special_price_ils) > 0
+          ? Number(found.special_price_ils)
+          : null,
+      cost_ils: Number(found.cost_ils ?? found.cost ?? 0),
+      stock_quantity: stockQty,
+      _pending: true
+    });
+    state.adminResetBisScroll = true;
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  clearAdminBisPending() {
+    state.adminBisPending = [];
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  toggleAdminBisSelectAssigned(productId) {
+    const pid = String(productId || '').trim();
+    if (!pid) return;
+    const idx = state.adminBisSelectedIds.indexOf(pid);
+    if (idx >= 0) {
+      state.adminBisSelectedIds.splice(idx, 1);
+    } else {
+      state.adminBisSelectedIds.push(pid);
+    }
+    this.renderAdminViewFromData(state.adminData);
+  },
+
+  async adminBisAddPendingProducts() {
+    if (state.adminBisSaving) return;
+    const pending = state.adminBisPending || [];
+    if (pending.length === 0) {
+      showToast(tbis('msgNoPending'));
+      return;
+    }
+    state.adminBisSaving = true;
+    this.renderAdminViewFromData(state.adminData);
+    try {
+      const product_ids = pending.map((p) => p.product_id);
+      const res = await apiFetch('/api/admin/back-in-stock', {
+        method: 'POST',
+        body: JSON.stringify({ product_ids })
+      });
+      state.adminBisPending = [];
+      state.adminBisSelectedIds = [];
+      if (state.adminData) {
+        state.adminData.back_in_stock = {
+          items: res.items || [],
+          total_count: res.total_count ?? (res.items || []).length,
+          source: res.source || 'supabase',
+          migration_required: Boolean(res.migration_required)
+        };
+      }
+      await this.loadBackInStockPublic();
+      this.renderHomepageSections();
+      showToast(tbis('msgAddedSuccess'));
+      if (Array.isArray(res.skipped) && res.skipped.length > 0) {
+        showToast(res.skipped.map((s) => s.message).join(' '));
+      }
+      if (state.adminBisSearchOpen) {
+        await this.executeAdminBisSearch(state.adminBisSearchQuery.trim());
+      }
+    } catch (err) {
+      showToast(err.message || 'Unable to add products.');
+    } finally {
+      state.adminBisSaving = false;
+      this.renderAdminViewFromData(state.adminData);
+    }
+  },
+
+  adminBisOpenRemoveModal() {
+    const selectedIds = state.adminBisSelectedIds || [];
+    if (selectedIds.length === 0) {
+      showToast(tbis('msgNoSelectedRemove'));
+      return;
+    }
+    const bd = document.getElementById('genericModalBackdrop');
+    const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
+    content.innerHTML = `
+      <h3 style="margin-top:0;color:var(--brand-red);">${escapeHtml(tbis('confirmRemoveTitle'))}</h3>
+      <p style="font-size:0.94rem;line-height:1.55;margin-bottom:18px;">${escapeHtml(tbis('confirmRemoveBody'))}</p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" class="btn-outline" onclick="app.closeGenericModal()">${escapeHtml(tbis('cancelBtn'))}</button>
+        <button type="button" id="adminBisConfirmRemoveBtn" class="btn-red" onclick="app.adminBisConfirmRemove()">${escapeHtml(tbis('confirmBtn'))}</button>
+      </div>
+    `;
+    bd.style.display = 'flex';
+  },
+
+  async adminBisConfirmRemove() {
+    const selectedIds = [...(state.adminBisSelectedIds || [])];
+    this.closeGenericModal();
+    if (selectedIds.length === 0) return;
+    state.adminBisSaving = true;
+    this.renderAdminViewFromData(state.adminData);
+    try {
+      const res = await apiFetch('/api/admin/back-in-stock', {
+        method: 'DELETE',
+        body: JSON.stringify({ product_ids: selectedIds })
+      });
+      state.adminBisSelectedIds = [];
+      if (state.adminData) {
+        state.adminData.back_in_stock = {
+          items: res.items || [],
+          total_count: res.total_count ?? (res.items || []).length,
+          source: res.source || 'supabase',
+          migration_required: Boolean(res.migration_required)
+        };
+      }
+      await this.loadBackInStockPublic();
+      this.renderHomepageSections();
+      showToast(res.message || 'Selected products removed from Back in stock this week.');
+      if (state.adminBisSearchOpen) {
+        await this.executeAdminBisSearch(state.adminBisSearchQuery.trim());
+      }
+    } catch (err) {
+      showToast(err.message || 'Unable to remove selected products.');
+    } finally {
+      state.adminBisSaving = false;
+      this.renderAdminViewFromData(state.adminData);
+    }
+  },
+
   syncAdminOrdersScrollContainer() {
     this.syncAdminTableTenRowScroll(
       'adminOrdersTableWrap',
@@ -7956,6 +8547,9 @@ const app = {
             </button>
             <button type="button" class="admin-side-nav-link ${activeNav === 'adminSecCatalogue' ? 'active' : ''}" data-section="adminSecCatalogue" onclick="app.scrollToAdminSection('adminSecCatalogue')">
               <span>📦</span><span>${escapeHtml(tao('navCatalogue'))}</span>
+            </button>
+            <button type="button" class="admin-side-nav-link ${activeNav === 'adminSecBackInStock' ? 'active' : ''}" data-section="adminSecBackInStock" onclick="app.scrollToAdminSection('adminSecBackInStock')">
+              <span>✨</span><span>${escapeHtml(tao('navBackInStock'))}</span>
             </button>
             <button type="button" class="admin-side-nav-link ${activeNav === 'adminOrdersManagementPanel' ? 'active' : ''}" data-section="adminOrdersManagementPanel" onclick="app.scrollToAdminSection('adminOrdersManagementPanel')">
               <span>🧾</span><span>${escapeHtml(tao('navOrders'))}</span>
@@ -8625,6 +9219,167 @@ const app = {
         </div>
       </div>
 
+      <!-- Module 1B: Back in stock this week Management (Supabase public.back_in_stock_this_week + public.products) -->
+      ${(() => {
+        const bisData = data.back_in_stock || { items: [], total_count: 0 };
+        const assignedItems = Array.isArray(bisData.items) ? bisData.items : [];
+        const pendingItems = Array.isArray(state.adminBisPending) ? state.adminBisPending : [];
+        const combinedRows = [...pendingItems, ...assignedItems];
+        const totalAssignedCount = assignedItems.length;
+        const selectedAssignedSet = new Set(state.adminBisSelectedIds || []);
+        const hasPending = pendingItems.length > 0;
+        const hasSelectedAssigned = state.adminBisSelectedIds.length > 0;
+
+        return `
+      <div id="adminSecBackInStock" class="card-panel admin-catalogue-panel">
+        <div class="admin-catalogue-stationary-top">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3 id="adminBackInStockHeading" style="margin:0;">${escapeHtml(tbis('sectionTitle'))} (${totalAssignedCount} ${escapeHtml(tbis('productsWord'))})</h3>
+          </div>
+
+          <div class="admin-catalogue-actions">
+            <button
+              type="button"
+              id="adminBisSearchBtn"
+              class="btn-outline"
+              style="display:inline-flex;align-items:center;gap:6px;"
+              onclick="app.toggleAdminBisSearch()"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="20" y1="20" x2="16.35" y2="16.35"></line>
+              </svg>
+              <span>${escapeHtml(tbis('btnSearch'))}</span>
+            </button>
+            <button
+              type="button"
+              id="adminBisAddBtn"
+              class="btn-primary"
+              ${hasPending && !state.adminBisSaving ? '' : 'disabled'}
+              onclick="app.adminBisAddPendingProducts()"
+            >${escapeHtml(tbis('btnAdd'))}${hasPending ? ` (${pendingItems.length})` : ''}</button>
+            <button
+              type="button"
+              id="adminBisRemoveBtn"
+              class="btn-outline"
+              style="color:var(--brand-red);border-color:var(--brand-red);"
+              ${hasSelectedAssigned && !state.adminBisSaving ? '' : 'disabled'}
+              onclick="app.adminBisOpenRemoveModal()"
+            >${escapeHtml(tbis('btnRemove'))}${hasSelectedAssigned ? ` (${state.adminBisSelectedIds.length})` : ''}</button>
+          </div>
+        </div>
+
+        ${
+          state.adminBisSearchOpen
+            ? `
+              <div id="adminBisSearchPanel" class="admin-barcode-search-wrap">
+                <div class="admin-barcode-search-row">
+                  <div class="admin-barcode-search-input-box" style="max-width:520px;">
+                    <input
+                      type="text"
+                      id="adminBisSearchInput"
+                      class="admin-barcode-search-input"
+                      autocomplete="off"
+                      aria-label="${escapeHtml(tbis('btnSearch'))}"
+                      placeholder="${escapeHtml(tbis('searchPlaceholder'))}"
+                      value="${escapeHtml(state.adminBisSearchQuery)}"
+                      oninput="app.onAdminBisSearchInput(this)"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-outline"
+                    style="min-height:42px;white-space:nowrap;"
+                    onclick="app.toggleAdminBisSearch()"
+                  >${escapeHtml(tbis('btnCloseSearch'))}</button>
+                </div>
+                <div
+                  id="adminBisSearchResultsBox"
+                  style="margin-top:10px;max-height:240px;overflow-y:auto;background:#FFFFFF;border:1px solid var(--dm-line-strong);border-radius:10px;"
+                ></div>
+              </div>
+            `
+            : ''
+        }
+
+        ${
+          hasPending
+            ? `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#FFFBEB;border:1px solid #F59E0B;color:#92400E;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:0.84rem;font-weight:600;">
+                <span>${escapeHtml(tbis('pendingNote', { count: pendingItems.length }))}</span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.78rem;" onclick="app.clearAdminBisPending()">${escapeHtml(tbis('btnClearPending'))}</button>
+              </div>
+            `
+            : ''
+        }
+
+        ${
+          combinedRows.length === 0
+            ? `<div class="admin-orders-empty-state">${escapeHtml(tbis('emptyAssigned'))}</div>`
+            : `
+              <div
+                id="adminBackInStockTableWrap"
+                class="admin-catalogue-scroll-wrap ${combinedRows.length <= 10 ? 'no-vscroll' : ''}"
+                style="${combinedRows.length > 10 ? 'height:584px;max-height:584px;overflow-y:auto;overflow-x:auto;' : 'height:auto;max-height:none;overflow-y:visible;overflow-x:auto;'}"
+                onscroll="state.adminBisScrollTop = this.scrollTop"
+              >
+                <table class="data-table admin-catalogue-table admin-back-in-stock-table">
+                  <thead>
+                    <tr>
+                      <th style="width:42px;text-align:center;">${escapeHtml(tbis('colSelect'))}</th>
+                      <th>${escapeHtml(tbis('colBarcode'))}</th>
+                      <th>${escapeHtml(tbis('colName'))}</th>
+                      <th>${escapeHtml(tbis('colOrigin'))}</th>
+                      <th style="text-align:center;">${escapeHtml(tbis('colPrice'))}</th>
+                      <th style="text-align:center;">${escapeHtml(tbis('colSpecialPrice'))}</th>
+                      <th style="text-align:center;">${escapeHtml(tbis('colCost'))}</th>
+                      <th style="text-align:center;">${escapeHtml(tbis('colStock'))}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${combinedRows
+                      .map((p) => {
+                        const pid = String(p.product_id);
+                        const isPending = Boolean(p._pending);
+                        const isChecked = isPending ? true : selectedAssignedSet.has(pid);
+                        const isOos = Number(p.stock_quantity || 0) <= 0;
+                        return `
+                          <tr class="${isPending ? 'admin-bis-row-pending' : isChecked ? 'admin-product-row-selected' : ''}">
+                            <td style="text-align:center;">
+                              <input
+                                type="checkbox"
+                                ${isChecked ? 'checked' : ''}
+                                aria-label="Select ${escapeHtml(p.product_name)}"
+                                onchange="${isPending ? `app.toggleAdminBisPending('${escapeHtml(pid)}')` : `app.toggleAdminBisSelectAssigned('${escapeHtml(pid)}')`}"
+                              />
+                            </td>
+                            <td dir="ltr"><code>${escapeHtml(p.barcode || pid)}</code></td>
+                            <td>
+                              <strong>${escapeHtml(p.product_name)}</strong>
+                              ${p.brand || p.category ? `<div style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml([p.brand, p.category].filter(Boolean).join(' · '))}</div>` : ''}
+                              ${isPending ? `<span class="admin-bis-badge-pending">${escapeHtml(tbis('badgePending'))}</span>` : ''}
+                              ${!isPending && isOos ? `<span class="admin-bis-badge-oos">${escapeHtml(tbis('badgeOosHidden'))}</span>` : ''}
+                            </td>
+                            <td>${escapeHtml(p.country_of_origin || '—')}</td>
+                            <td dir="ltr" style="text-align:center;">₪${Number(p.price_ils || 0).toFixed(2)}</td>
+                            <td dir="ltr" style="text-align:center;${p.special_price_ils ? 'color:var(--dm-chili);font-weight:700;' : 'color:var(--text-secondary);'}">
+                              ${p.special_price_ils ? `₪${Number(p.special_price_ils).toFixed(2)}` : '—'}
+                            </td>
+                            <td dir="ltr" style="text-align:center;">₪${Number(p.cost_ils || 0).toFixed(2)}</td>
+                            <td dir="ltr" style="text-align:center;font-weight:700;${isOos ? 'color:var(--brand-red);' : ''}">${Number(p.stock_quantity || 0)}</td>
+                          </tr>
+                        `;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            `
+        }
+      </div>
+        `;
+      })()}
+
       <!-- Module 2: Orders Management (Supabase public.orders + public.order_items) -->
       ${(() => {
         const allOrdersList = Array.isArray(data.orders) ? data.orders : [];
@@ -8867,19 +9622,36 @@ const app = {
       </div>
     `;
 
-    // Sync exact 10-row visible scroll height & restore/reset scroll position (Catalogue & Orders)
+    // Sync exact 10-row visible scroll height & restore/reset scroll position (Catalogue, Back in stock & Orders)
     this.syncAdminCatalogueScrollContainer();
+    this.syncAdminBackInStockScrollContainer();
     this.syncAdminOrdersScrollContainer();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
         this.syncAdminCatalogueScrollContainer();
+        this.syncAdminBackInStockScrollContainer();
         this.syncAdminOrdersScrollContainer();
       });
     }
     setTimeout(() => {
       this.syncAdminCatalogueScrollContainer();
+      this.syncAdminBackInStockScrollContainer();
       this.syncAdminOrdersScrollContainer();
     }, 180);
+
+    const nextBisWrap = document.getElementById('adminBackInStockTableWrap');
+    if (nextBisWrap) {
+      if (state.adminResetBisScroll) {
+        nextBisWrap.scrollTop = 0;
+        state.adminBisScrollTop = 0;
+        state.adminResetBisScroll = false;
+      } else if (state.adminBisScrollTop > 0) {
+        nextBisWrap.scrollTop = state.adminBisScrollTop;
+      }
+    }
+    if (state.adminBisSearchOpen) {
+      this.renderAdminBisSearchResultsDom();
+    }
     const nextWrap = document.getElementById('adminCatalogueTableWrap');
     if (nextWrap) {
       if (state.adminResetCatalogueScroll) {

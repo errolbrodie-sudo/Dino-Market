@@ -97,6 +97,14 @@ const {
   recordCustomerLastLogin
 } = require('./customers-admin-store');
 
+const {
+  listBackInStockAdmin,
+  listBackInStockPublic,
+  searchProductsForBackInStock,
+  addProductsToBackInStock,
+  removeProductsFromBackInStock
+} = require('./back-in-stock-store');
+
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUPABASE_UMD_PATH = path.join(__dirname, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
@@ -299,6 +307,20 @@ const server = http.createServer(async (req, res) => {
         'Set-Cookie',
         serializeCookie('dinu_cart_token', sessionToken, { maxAge: 86400 * 30, httpOnly: true, sameSite: 'Lax' })
       ]);
+    }
+
+    // Public "Back in stock this week" endpoint (in-stock assigned products only, no cost/admin fields)
+    if (method === 'GET' && pathname === '/api/back-in-stock') {
+      try {
+        const result = await listBackInStockPublic();
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, err.statusCode || 502, {
+          items: [],
+          total_count: 0,
+          error: 'Unable to load Back in stock this week products.'
+        });
+      }
     }
 
     // =========================================================================
@@ -1531,9 +1553,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/admin/overview' && method === 'GET') {
-        const [cat, adminProducts] = await Promise.all([
+        const [cat, adminProducts, backInStock] = await Promise.all([
           fetchSupabaseCatalogue({ forceRefresh: true }),
-          fetchAdminSupabaseProducts().catch(() => null)
+          fetchAdminSupabaseProducts().catch(() => null),
+          listBackInStockAdmin().catch(() => ({ items: [], total_count: 0, source: 'local-fallback', migration_required: false }))
         ]);
         const products = Array.isArray(adminProducts) && adminProducts.length > 0 ? adminProducts : cat.products;
         const ordersMeta = await listAllOrdersWithMeta();
@@ -1567,6 +1590,7 @@ const server = http.createServer(async (req, res) => {
             supabase_orders_count: Number(ordersMeta.supabase_orders_count ?? 0)
           },
           products,
+          back_in_stock: backInStock,
           orders,
           customers,
           discounts,
@@ -1751,6 +1775,89 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, { message: 'Product removed from Supabase.' });
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      // =========================================================================
+      // BACK IN STOCK THIS WEEK MANAGEMENT API (RBAC Protected)
+      // =========================================================================
+      const canManageBackInStock = ['admin', 'super_admin', 'catalog_manager'].includes(user.role);
+
+      if (pathname === '/api/admin/back-in-stock' && method === 'GET') {
+        try {
+          const data = await listBackInStockAdmin();
+          return sendJson(res, 200, {
+            ...data,
+            permissions: { can_write: canManageBackInStock }
+          });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 502, {
+            error: err.message || 'Unable to load Back in stock this week products.'
+          });
+        }
+      }
+
+      if (pathname === '/api/admin/back-in-stock/search' && method === 'GET') {
+        const rl = checkRateLimit(`${clientIp}:admin-bis-search`, 120, 60000);
+        if (!rl.allowed) {
+          return sendJson(res, 429, { error: 'Too many search requests. Please pause briefly and try again.' });
+        }
+        const q = sanitizeText(parsedUrl.searchParams.get('q') || '', 120);
+        const limit = parseInt(parsedUrl.searchParams.get('limit') || '30', 10);
+        try {
+          const result = await searchProductsForBackInStock(q, { limit });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 502, {
+            error: err.message || 'Unable to search products in Supabase.'
+          });
+        }
+      }
+
+      if (pathname === '/api/admin/back-in-stock' && method === 'POST') {
+        if (!canManageBackInStock) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        try {
+          const body = await readJsonBody(req);
+          const productIds = Array.isArray(body.product_ids) ? body.product_ids : [];
+          const result = await addProductsToBackInStock(productIds, user);
+          logAdminAction(
+            user.email,
+            'ADD_BACK_IN_STOCK',
+            'back_in_stock_this_week',
+            productIds.join(','),
+            `Added ${result.added_count} product(s)`
+          );
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, {
+            error: err.message || 'Failed to add products to Back in stock this week.',
+            details: err.details || undefined
+          });
+        }
+      }
+
+      if (pathname === '/api/admin/back-in-stock' && method === 'DELETE') {
+        if (!canManageBackInStock) {
+          return sendJson(res, 403, { error: 'You do not have permission to perform this action.' });
+        }
+        try {
+          const body = await readJsonBody(req);
+          const productIds = Array.isArray(body.product_ids) ? body.product_ids : [];
+          const result = await removeProductsFromBackInStock(productIds);
+          logAdminAction(
+            user.email,
+            'REMOVE_BACK_IN_STOCK',
+            'back_in_stock_this_week',
+            productIds.join(','),
+            `Removed ${result.removed_count} product(s) from Back in stock this week`
+          );
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, {
+            error: err.message || 'Failed to remove products from Back in stock this week.'
+          });
         }
       }
 

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;family=Noto+Sans+Thai:wght@500;700&amp;family=Noto+Sans+Sinhala:wght@500;700&amp;family=Noto+Sans+Devanagari:wght@500;700&amp;family=Noto+Sans+Hebrew:wght@500;700&amp;display=swap" />
-  <link rel="stylesheet" href="/styles.css?v=20261211hero1" />
+  <link rel="stylesheet" href="/styles.css?v=20261213bis2" />
   <script type="application/ld+json" id="seoStructuredData">
   {
     "@context": "https://schema.org",
@@ -266,11 +266,33 @@
           <div class="section-head-row" id="homeBackInStockHeadRow">
             <div>
               <h2 class="section-h2" id="backInStockHeading" data-i18n="home_back_in_stock_title">Back in stock this week</h2>
-              <p class="section-lead" data-i18n="home_back_in_stock_lead">Freshly unpacked at our Israel warehouse — grab them before Friday.</p>
+              <p class="section-lead" data-i18n="home_back_in_stock_lead">Your favourite products are back! Stock up on the tastes you love while supplies last.</p>
             </div>
             <button type="button" class="pill-control" onclick="app.openShopView()" data-i18n="home_view_full_shop_btn">View full shop →</button>
           </div>
-          <div id="newArrivalsGrid" class="product-grid home-four-grid"></div>
+          <div class="bis-carousel-shell" id="bisCarouselShell" dir="ltr">
+            <button
+              type="button"
+              id="bisCarouselPrevBtn"
+              class="bis-carousel-arrow bis-carousel-arrow-left is-hidden"
+              aria-label="Scroll Back in stock this week left"
+              onclick="app.scrollBackInStockCarousel('left')"
+            >❮</button>
+            <div
+              id="newArrivalsGrid"
+              class="bis-carousel-track"
+              role="region"
+              aria-label="Back in stock this week products"
+              onscroll="app.updateBackInStockCarouselArrows()"
+            ></div>
+            <button
+              type="button"
+              id="bisCarouselNextBtn"
+              class="bis-carousel-arrow bis-carousel-arrow-right is-hidden"
+              aria-label="Scroll Back in stock this week right"
+              onclick="app.scrollBackInStockCarousel('right')"
+            >❯</button>
+          </div>
         </div>
       </section>
     </div>
@@ -452,7 +474,7 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=20261211hero1"></script>
+  <script src="/app.js?v=20261213bis3"></script>
   <script src="/admin-customers.js?v=20261208cm7"></script>
 </body>
 </html>
