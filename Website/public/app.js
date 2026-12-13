@@ -1081,6 +1081,7 @@ const I18N_DICTIONARY = {
     nav_shop_by_country: 'Shop by Country',
     nav_categories: 'Categories',
     nav_all_products: 'All Products',
+    nav_all_regions: 'All regions',
     categories: {
       'shop-by-region': 'Shop by Kitchen',
       sweets: 'Sweets',
@@ -1133,6 +1134,7 @@ const I18N_DICTIONARY = {
     nav_shop_by_country: 'קנייה לפי מדינה',
     nav_categories: 'קטגוריות',
     nav_all_products: 'כל המוצרים',
+    nav_all_regions: 'כל האזורים',
     footer_tagline: '4 מטבחים · משלוחים בכל רחבי ישראל',
     footer_email_label: 'אימייל:',
     footer_phone_label: 'טלפון / SMS:',
@@ -1198,6 +1200,7 @@ const I18N_DICTIONARY = {
     nav_shop_by_country: 'देश के अनुसार खरीदें',
     nav_categories: 'श्रेणियाँ',
     nav_all_products: 'सभी उत्पाद',
+    nav_all_regions: 'सभी क्षेत्र',
     categories: {
       'shop-by-region': 'रसोई के अनुसार',
       sweets: 'मिठाइयाँ',
@@ -1244,6 +1247,7 @@ const I18N_DICTIONARY = {
     nav_shop_by_country: 'เลือกซื้อตามประเทศ',
     nav_categories: 'หมวดหมู่',
     nav_all_products: 'สินค้าทั้งหมด',
+    nav_all_regions: 'ทุกภูมิภาค',
     categories: {
       'shop-by-region': 'เลือกตามครัว',
       sweets: 'ขนมหวาน',
@@ -1290,6 +1294,7 @@ const I18N_DICTIONARY = {
     nav_shop_by_country: 'රට අනුව මිලදී ගන්න',
     nav_categories: 'කාණ්ඩ',
     nav_all_products: 'සියලුම භාණ්ඩ',
+    nav_all_regions: 'සියලුම කලාප',
     categories: {
       'shop-by-region': 'රට අනුව',
       sweets: 'රසකැවිලි',
@@ -1336,6 +1341,7 @@ const I18N_DICTIONARY = {
     nav_shop_by_country: 'Mamili ayon sa Bansa',
     nav_categories: 'Mga Kategorya',
     nav_all_products: 'Lahat ng Produkto',
+    nav_all_regions: 'Lahat ng rehiyon',
     categories: {
       'shop-by-region': 'Mamili ayon sa Kusina',
       sweets: 'Ube at Matamis',
@@ -3657,7 +3663,7 @@ const app = {
       if (!slug) {
         return {
           flagHtml: '<span aria-hidden="true">🌐</span>',
-          label: t('nav_all_products')
+          label: t('nav_all_regions')
         };
       }
       const regObj = state.regions.find((r) => r.slug === slug) || {
@@ -3690,7 +3696,7 @@ const app = {
         >
           <span class="catalog-nav-option-main">
             <span aria-hidden="true">🌐</span>
-            <span>${escapeHtml(t('nav_all_products'))}</span>
+            <span>${escapeHtml(t('nav_all_regions'))}</span>
           </span>
           ${!activeCountrySlug ? '<span aria-hidden="true">✓</span>' : ''}
         </button>
