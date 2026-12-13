@@ -10889,13 +10889,21 @@ const app = {
       }
     };
 
-    const p = langPolicies[type] || localizedPolicies.en[type] || extraEn[type] || langPolicies.about;
+    const docxPrivacy =
+      type === 'privacy' && window.DINU_PRIVACY_POLICIES && window.DINU_PRIVACY_POLICIES[lang]
+        ? window.DINU_PRIVACY_POLICIES[lang]
+        : null;
+    const docxTerms =
+      type === 'terms' && window.DINU_TERMS_POLICIES && window.DINU_TERMS_POLICIES[lang]
+        ? window.DINU_TERMS_POLICIES[lang]
+        : null;
+    const p = docxPrivacy || docxTerms || langPolicies[type] || localizedPolicies.en[type] || extraEn[type] || langPolicies.about;
     const closeText = closeLabels[lang] || closeLabels.en;
     content.innerHTML = `
       <div dir="${isRtl ? 'rtl' : 'ltr'}" style="text-align:${isRtl ? 'right' : 'left'};">
         <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()">✕</button>
-        <h3>${escapeHtml(p.title)}</h3>
-        <div style="font-size:0.9rem;line-height:1.6;">${p.html}</div>
+        <h3 style="margin-top:0;padding-inline-end:32px;">${escapeHtml(p.title)}</h3>
+        <div style="font-size:0.9rem;line-height:1.6;max-height:68vh;overflow-y:auto;padding-inline-end:6px;">${p.html}</div>
         <div class="modal-actions-end" style="margin-top:18px;">
           <button type="button" class="btn-primary" onclick="app.closeGenericModal()">${escapeHtml(closeText)}</button>
         </div>
