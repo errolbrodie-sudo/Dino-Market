@@ -10452,86 +10452,418 @@ const app = {
     state.activeAuthModalMode = null;
     const bd = document.getElementById('genericModalBackdrop');
     const content = document.getElementById('genericModalContent');
+    if (!bd || !content) return;
     const { email, phoneDisplay, cutoff, freeThreshold } = getSupportDetails();
     const waUrl = getWhatsAppUrl();
+    const lang = normalizeLanguageCode(state.lang || 'en');
+    const isRtl = lang === 'he';
+    const eEmail = escapeHtml(email);
+    const ePhone = escapeHtml(phoneDisplay);
+    const eCutoff = escapeHtml(cutoff);
+    const eFree = escapeHtml(String(freeThreshold));
+    const eWa = escapeHtml(waUrl);
 
-    const policies = {
-      about: {
-        title: 'About DINU MARKET Israel',
-        html: `
-          <p><strong>DINU MARKET</strong> is an online Asian and Indian specialty grocery store operating in <strong>Israel</strong> and delivering exclusively to addresses within Israel.</p>
-          <p>We source authentic groceries, sweets, aged basmati rice, spices, sauces, and pantry staples from four kitchens:</p>
-          <ul>
-            <li><strong>Philippines:</strong> Silver Swan Soy Sauce (1000 ml), sawsawan, pancit noodles, merienda, and classic Pinoy pantry essentials.</li>
-            <li><strong>Thailand:</strong> Thai curry pastes, coconut milk, jasmine rice, and authentic Thai condiments.</li>
-            <li><strong>India:</strong> Haldiram’s Sweets &amp; Savouries, Lal Qilla Supreme Basmati Rice (5 kg), Flavorz Natural Jaggery.</li>
-            <li><strong>Sri Lanka:</strong> Ceylon spices, sambols, roasted curry powders, and coconut staples.</li>
-          </ul>
-        `
+    const shippingRowsHtml = (colZone, colStd, colLoc, colEst, defaultDays) => `
+      <table class="data-table">
+        <thead><tr><th>${escapeHtml(colZone)}</th><th>${escapeHtml(colStd)}</th><th>${escapeHtml(colLoc)}</th><th>${escapeHtml(colEst)}</th></tr></thead>
+        <tbody>
+          ${(state.shippingZones || [])
+            .map(
+              (z) =>
+                `<tr><td><strong>${escapeHtml(isRtl ? z.name_he : z.name_en)}</strong> (${escapeHtml(isRtl ? z.name_en : z.name_he)})</td><td dir="ltr">₪${z.standard_rate_ils}</td><td dir="ltr">₪${z.locker_rate_ils}</td><td>${escapeHtml(z.estimated_days || defaultDays)}</td></tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+    `;
+
+    const closeLabels = {
+      en: 'Close',
+      he: 'סגירה',
+      tl: 'Isara',
+      th: 'ปิด',
+      hi: 'बंद करें',
+      si: 'වසන්න'
+    };
+
+    const localizedPolicies = {
+      en: {
+        about: {
+          title: 'About DINU MARKET Israel',
+          html: `
+            <p><strong>DINU MARKET</strong> is an online Asian and Indian specialty grocery store operating in <strong>Israel</strong> and delivering exclusively to addresses within Israel.</p>
+            <p>We source authentic groceries, sweets, aged basmati rice, spices, sauces, and pantry staples from four kitchens:</p>
+            <ul>
+              <li><strong>Philippines:</strong> Silver Swan Soy Sauce (1000 ml), sawsawan, pancit noodles, merienda, and classic Pinoy pantry essentials.</li>
+              <li><strong>Thailand:</strong> Thai curry pastes, coconut milk, jasmine rice, and authentic Thai condiments.</li>
+              <li><strong>India:</strong> Haldiram’s Sweets &amp; Savouries, Lal Qilla Supreme Basmati Rice (5 kg), Flavorz Natural Jaggery.</li>
+              <li><strong>Sri Lanka:</strong> Ceylon spices, sambols, roasted curry powders, and coconut staples.</li>
+            </ul>
+          `
+        },
+        contact: {
+          title: 'Contact DINU MARKET Customer Support (Israel)',
+          html: `
+            <p>Message us in Tagalog, Thai, Sinhala, Hindi, Hebrew, or English — a real person answers on WhatsApp, phone, or email:</p>
+            <ul>
+              <li><strong>WhatsApp (Fastest):</strong> <a href="${eWa}" target="_blank" rel="noopener">Chat on WhatsApp (<span dir="ltr">${ePhone}</span>)</a></li>
+              <li><strong>Phone (Israel):</strong> <a href="tel:+972548124900" dir="ltr">${ePhone}</a></li>
+              <li><strong>Customer Support Email:</strong> <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a></li>
+              <li><strong>Operating Hours:</strong> Sunday – Thursday, 08:30 – 18:00 (Israel Time)</li>
+              <li><strong>Delivery Coverage:</strong> Order by ${eCutoff} for next-day delivery across Israel (free delivery over <span dir="ltr">₪${eFree}</span>).</li>
+            </ul>
+          `
+        },
+        shipping: {
+          title: 'Shipping & Delivery Policy (Israel Only)',
+          html: `
+            <p>Order by <strong>${eCutoff}</strong> for next-business-day dispatch across Israel via <strong>Standard Courier</strong>, <strong>Express Delivery</strong>, and <strong>24/7 Local Pickup Lockers</strong> (free standard delivery over <strong dir="ltr">₪${eFree}</strong>):</p>
+            ${shippingRowsHtml('Israeli Delivery Zone', 'Standard Courier', 'Pickup Locker', 'Est. Delivery', '1–3 Business Days')}
+          `
+        },
+        returns: {
+          title: 'Returns & Refunds Policy (Israeli Consumer Protection Law)',
+          html: `
+            <p>In full compliance with the <strong>Israeli Consumer Protection Law, 5741-1981 (חוק הגנת הצרכן)</strong>:</p>
+            <ul>
+              <li>Any damaged, defective, or incorrect item is eligible for an immediate replacement or full refund in ₪ ILS with an official Israeli Credit Tax Invoice (<em>חשבונית זיכוי</em>).</li>
+              <li>Contact <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> or call <a href="tel:+972548124900" dir="ltr">${ePhone}</a> with your Order Number to initiate a return or refund.</li>
+            </ul>
+          `
+        },
+        privacy: {
+          title: 'Privacy Policy & Cookie Policy',
+          html: `
+            <p>DINU MARKET Israel Ltd. protects your personal data in accordance with the Israeli Protection of Privacy Law, 5741-1981 (Amendment 13) and GDPR standards:</p>
+            <ul>
+              <li>We collect only the contact and delivery details required to fulfil your domestic Israeli order and issue statutory tax invoices.</li>
+              <li>Newsletter and promotional emails require explicit opt-in consent (unchecked by default).</li>
+            </ul>
+          `
+        },
+        terms: {
+          title: 'Terms & Conditions of Service',
+          html: `
+            <p>All prices on DINU MARKET are displayed in Israeli New Shekels (₪ ILS) inclusive of 18% VAT (<em>כולל מע״מ</em>), alongside unit pricing per 100g / 100ml. Delivery is restricted strictly to addresses within Israel.</p>
+          `
+        }
       },
-      contact: {
-        title: 'Contact DINU MARKET Customer Support (Israel)',
-        html: `
-          <p>Message us in Tagalog, Thai, Sinhala, Hindi, Hebrew, or English — a real person answers on WhatsApp, phone, or email:</p>
-          <ul>
-            <li><strong>WhatsApp (Fastest):</strong> <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">Chat on WhatsApp (${escapeHtml(phoneDisplay)})</a></li>
-            <li><strong>Phone (Israel):</strong> <a href="tel:+972548124900">${escapeHtml(phoneDisplay)}</a></li>
-            <li><strong>Customer Support Email:</strong> <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a></li>
-            <li><strong>Operating Hours:</strong> Sunday – Thursday, 08:30 – 18:00 (Israel Time)</li>
-            <li><strong>Delivery Coverage:</strong> Order by ${escapeHtml(cutoff)} for next-day delivery across Israel (free delivery over ₪${escapeHtml(String(freeThreshold))}).</li>
-          </ul>
-        `
+      he: {
+        about: {
+          title: 'אודות דינו מרקט ישראל',
+          html: `
+            <p><strong>דינו מרקט (DINU MARKET)</strong> היא חנות מקוונת למצרכי מזון אותנטיים מאסיה והודו הפועלת ב<strong>ישראל</strong> ומבצעת משלוחים לכתובות בישראל בלבד.</p>
+            <p>אנו מייבאים ומספקים מצרכים אותנטיים, ממתקים, אורז בסמטי מיושן, תבלינים, רטבים ומוצרי מזווה מארבעה מטבחים:</p>
+            <ul>
+              <li><strong>פיליפינים:</strong> רוטב סויה Silver Swan (1000 מ"ל), רטבים, אטריות פנסיט, חטיפים ומוצרי מזווה פיליפיניים קלאסיים.</li>
+              <li><strong>תאילנד:</strong> מחיות קארי תאילנדיות, חלב קוקוס, אורז יסמין ורטבים תאילנדיים אותנטיים.</li>
+              <li><strong>הודו:</strong> ממתקים וחטיפים של Haldiram’s, אורז בסמטי Lal Qilla (5 ק"ג) וג'אגרי טבעי.</li>
+              <li><strong>סרי לנקה:</strong> תבליני ציילון, סמבולים, אבקות קארי קלויות ומוצרי קוקוס.</li>
+            </ul>
+          `
+        },
+        contact: {
+          title: 'יצירת קשר ושירות לקוחות דינו מרקט (ישראל)',
+          html: `
+            <p>כתבו לנו בעברית, אנגלית, טאגאלוג, תאית, סינהלית או הינדי — נציג אנושי עונה בוואטסאפ, בטלפון או בדוא"ל:</p>
+            <ul>
+              <li><strong>וואטסאפ (המהיר ביותר):</strong> <a href="${eWa}" target="_blank" rel="noopener">שיחה בוואטסאפ (<span dir="ltr">${ePhone}</span>)</a></li>
+              <li><strong>טלפון (ישראל):</strong> <a href="tel:+972548124900" dir="ltr">${ePhone}</a></li>
+              <li><strong>דוא"ל שירות לקוחות:</strong> <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a></li>
+              <li><strong>שעות פעילות:</strong> ימים א׳–ה׳, 08:30–18:00 (שעון ישראל)</li>
+              <li><strong>אזורי משלוח:</strong> הזמינו עד ${eCutoff} למשלוח ביום העסקים הבא ברחבי ישראל (משלוח חינם מעל <span dir="ltr">₪${eFree}</span>).</li>
+            </ul>
+          `
+        },
+        shipping: {
+          title: 'מדיניות משלוחים ואספקה (ישראל בלבד)',
+          html: `
+            <p>הזמינו עד <strong>${eCutoff}</strong> להוצאת משלוח ביום העסקים הבא ברחבי ישראל באמצעות <strong>שליח עד הבית</strong>, <strong>משלוח מהיר</strong> ו<strong>לוקרים לאיסוף עצמי 24/7</strong> (משלוח רגיל חינם מעל <strong dir="ltr">₪${eFree}</strong>):</p>
+            ${shippingRowsHtml('אזור חלוקה בישראל', 'שליח רגיל', 'לוקר איסוף', 'זמן אספקה משוער', '1–3 ימי עסקים')}
+          `
+        },
+        returns: {
+          title: 'מדיניות החזרות והחזרים כספיים (חוק הגנת הצרכן)',
+          html: `
+            <p>בהתאם מלא ל<strong>חוק הגנת הצרכן, תשמ"א-1981</strong>:</p>
+            <ul>
+              <li>כל מוצר פגום, ניזוק או שגוי זכאי להחלפה מיידית או להחזר כספי מלא בש"ח (₪) בצירוף <em>חשבונית זיכוי</em> רשמית.</li>
+              <li>צרו קשר בדוא"ל <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> או בטלפון <a href="tel:+972548124900" dir="ltr">${ePhone}</a> עם מספר ההזמנה לפתיחת פניית החזרה או זיכוי.</li>
+            </ul>
+          `
+        },
+        privacy: {
+          title: 'מדיניות פרטיות ועוגיות',
+          html: `
+            <p>דינו מרקט ישראל בע"מ מגנה על המידע האישי שלכם בהתאם לחוק הגנת הפרטיות, תשמ"א-1981 (תיקון 13) ותקני GDPR:</p>
+            <ul>
+              <li>אנו אוספים רק את פרטי הקשר והמשלוח הנדרשים להשלמת ההזמנה שלכם בישראל ולהפקת חשבוניות מס כחוק.</li>
+              <li>קבלת ניוזלטרים והודעות מבצעים מחייבת הסכמה מפורשת (לא מסומן כברירת מחדל).</li>
+            </ul>
+          `
+        },
+        terms: {
+          title: 'תנאי שימוש ורכישה',
+          html: `
+            <p>כל המחירים בדינו מרקט מוצגים בשקלים חדשים (₪) וכוללים 18% מע״מ, לצד מחיר ליחידת מידה ל-100 גרם / 100 מ"ל. המשלוחים מוגבלים לכתובות בישראל בלבד.</p>
+          `
+        }
       },
+      tl: {
+        about: {
+          title: 'Tungkol sa DINU MARKET Israel',
+          html: `
+            <p>Ang <strong>DINU MARKET</strong> ay isang online na tindahan ng produktong Asyano at Indian na nag-ooperate sa <strong>Israel</strong> at naghahatid lamang sa mga address sa loob ng Israel.</p>
+            <p>Nag-aalok kami ng tunay na groceries, matamis, basmati rice, pampalasa, sawsawan, at pantry staples mula sa apat na kusina:</p>
+            <ul>
+              <li><strong>Pilipinas:</strong> Silver Swan Soy Sauce (1000 ml), sawsawan, pancit noodles, merienda, at klasikong sangkap Pinoy.</li>
+              <li><strong>Thailand:</strong> Thai curry pastes, coconut milk, jasmine rice, at tunay na Thai condiments.</li>
+              <li><strong>India:</strong> Haldiram’s Sweets &amp; Savouries, Lal Qilla Supreme Basmati Rice (5 kg), at Flavorz Natural Jaggery.</li>
+              <li><strong>Sri Lanka:</strong> Ceylon spices, sambols, roasted curry powders, at produktong niyog.</li>
+            </ul>
+          `
+        },
+        contact: {
+          title: 'Makipag-ugnayan sa DINU MARKET Customer Support (Israel)',
+          html: `
+            <p>Magpadala ng mensahe sa Tagalog, Thai, Sinhala, Hindi, Hebrew, o English — totoong tao ang sasagot sa WhatsApp, telepono, o email:</p>
+            <ul>
+              <li><strong>WhatsApp (Pinakamabilis):</strong> <a href="${eWa}" target="_blank" rel="noopener">Mag-chat sa WhatsApp (<span dir="ltr">${ePhone}</span>)</a></li>
+              <li><strong>Telepono (Israel):</strong> <a href="tel:+972548124900" dir="ltr">${ePhone}</a></li>
+              <li><strong>Email ng Suporta:</strong> <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a></li>
+              <li><strong>Oras ng Operasyon:</strong> Linggo – Huwebes, 08:30 – 18:00 (Oras ng Israel)</li>
+              <li><strong>Saklaw ng Delivery:</strong> Umorder bago ang ${eCutoff} para sa susunod na araw na delivery sa Israel (libreng delivery sa higit <span dir="ltr">₪${eFree}</span>).</li>
+            </ul>
+          `
+        },
+        shipping: {
+          title: 'Patakaran sa Pagpapadala at Delivery (Israel Lamang)',
+          html: `
+            <p>Umorder bago ang <strong>${eCutoff}</strong> para sa susunod na araw ng trabaho na delivery sa buong Israel sa pamamagitan ng <strong>Standard Courier</strong>, <strong>Express Delivery</strong>, at <strong>24/7 Pickup Lockers</strong> (libreng standard delivery sa higit <strong dir="ltr">₪${eFree}</strong>):</p>
+            ${shippingRowsHtml('Lugar ng Delivery sa Israel', 'Standard Courier', 'Pickup Locker', 'Tinatayang Delivery', '1–3 Araw ng Trabaho')}
+          `
+        },
+        returns: {
+          title: 'Patakaran sa Pagbabalik at Refund (Batas ng Israel)',
+          html: `
+            <p>Alinsunod sa <strong>Israeli Consumer Protection Law, 5741-1981</strong>:</p>
+            <ul>
+              <li>Ang anumang sirang, depektibo, o maling produkto ay maaaring palitan agad o i-refund nang buo sa ₪ ILS na may opisyal na Credit Tax Invoice.</li>
+              <li>Makipag-ugnayan sa <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> o tumawag sa <a href="tel:+972548124900" dir="ltr">${ePhone}</a> kasama ang iyong Order Number.</li>
+            </ul>
+          `
+        },
+        privacy: {
+          title: 'Patakaran sa Privacy at Cookies',
+          html: `
+            <p>Pinoprotektahan ng DINU MARKET Israel Ltd. ang iyong personal na impormasyon alinsunod sa Israeli Protection of Privacy Law at mga pamantayan ng GDPR:</p>
+            <ul>
+              <li>Kinokolekta lamang namin ang mga detalye ng pakikipag-ugnayan at delivery na kailangan upang maipadala ang iyong order at makapag-isyu ng resibo.</li>
+              <li>Ang mga promotional email ay nangangailangan ng iyong malinaw na pahintulot.</li>
+            </ul>
+          `
+        },
+        terms: {
+          title: 'Mga Tuntunin at Kundisyon ng Serbisyo',
+          html: `
+            <p>Lahat ng presyo sa DINU MARKET ay nasa Israeli New Shekels (₪ ILS) na may kasamang 18% VAT, kasama ang presyo bawat 100g / 100ml. Ang delivery ay para lamang sa mga address sa loob ng Israel.</p>
+          `
+        }
+      },
+      th: {
+        about: {
+          title: 'เกี่ยวกับ DINU MARKET อิสราเอล',
+          html: `
+            <p><strong>DINU MARKET</strong> เป็นร้านขายของชำเอเชียและอินเดียออนไลน์ที่ดำเนินงานใน<strong>อิสราเอล</strong> และจัดส่งเฉพาะที่อยู่ภายในประเทศอิสราเอลเท่านั้น</p>
+            <p>เราคัดสรรสินค้าต้นตำรับ ขนม ข้าวบาสมาติ เครื่องเทศ ซอส และวัตถุดิบจาก 4 ครัว:</p>
+            <ul>
+              <li><strong>ฟิลิปปินส์:</strong> ซอสถั่วเหลือง Silver Swan (1000 มล.), ซอสจิ้ม, บะหมี่แพนซิต และวัตถุดิบฟิลิปปินส์ต้นตำรับ</li>
+              <li><strong>ไทย:</strong> พริกแกงไทย, กะทิ, ข้าวหอมมะลิ และเครื่องปรุงรสไทยแท้</li>
+              <li><strong>อินเดีย:</strong> ขนม Haldiram’s, ข้าวบาสมาติ Lal Qilla (5 กก.) และน้ำตาลโตนดธรรมชาติ</li>
+              <li><strong>ศรีลังกา:</strong> เครื่องเทศซีลอน, ซัมโบล, ผงกะหรี่คั่ว และผลิตภัณฑ์มะพร้าว</li>
+            </ul>
+          `
+        },
+        contact: {
+          title: 'ติดต่อฝ่ายบริการลูกค้า DINU MARKET (อิสราเอล)',
+          html: `
+            <p>ส่งข้อความหาเราได้ทั้งภาษาไทย ตากาล็อก สิงหล ฮินดี ฮีบรู หรืออังกฤษ — มีทีมงานตัวจริงคอยตอบทาง WhatsApp โทรศัพท์ หรืออีเมล:</p>
+            <ul>
+              <li><strong>WhatsApp (เร็วที่สุด):</strong> <a href="${eWa}" target="_blank" rel="noopener">แชททาง WhatsApp (<span dir="ltr">${ePhone}</span>)</a></li>
+              <li><strong>โทรศัพท์ (อิสราเอล):</strong> <a href="tel:+972548124900" dir="ltr">${ePhone}</a></li>
+              <li><strong>อีเมลฝ่ายบริการลูกค้า:</strong> <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a></li>
+              <li><strong>เวลาทำการ:</strong> วันอาทิตย์ – วันพฤหัสบดี 08:30 – 18:00 (เวลาอิสราเอล)</li>
+              <li><strong>พื้นที่จัดส่ง:</strong> สั่งซื้อก่อน ${eCutoff} เพื่อจัดส่งในวันถัดไปทั่วอิสราเอล (ส่งฟรีเมื่อสั่งซื้อเกิน <span dir="ltr">₪${eFree}</span>)</li>
+            </ul>
+          `
+        },
+        shipping: {
+          title: 'นโยบายการจัดส่งสินค้า (เฉพาะในอิสราเอล)',
+          html: `
+            <p>สั่งซื้อก่อน <strong>${eCutoff}</strong> เพื่อจัดส่งในวันทำการถัดไปทั่วอิสราเอลผ่าน <strong>ขนส่งมาตรฐาน</strong>, <strong>จัดส่งด่วน</strong> และ <strong>ตู้รับสินค้า 24/7</strong> (ส่งมาตรฐานฟรีเมื่อเกิน <strong dir="ltr">₪${eFree}</strong>):</p>
+            ${shippingRowsHtml('พื้นที่จัดส่งในอิสราเอล', 'ขนส่งมาตรฐาน', 'ตู้รับสินค้า', 'ระยะเวลาจัดส่งโดยประมาณ', '1–3 วันทำการ')}
+          `
+        },
+        returns: {
+          title: 'นโยบายการคืนสินค้าและการคืนเงิน',
+          html: `
+            <p>ปฏิบัติตาม<strong>กฎหมายคุ้มครองผู้บริโภคของอิสราเอล (5741-1981)</strong> อย่างครบถ้วน:</p>
+            <ul>
+              <li>สินค้าที่เสียหาย ชำรุด หรือจัดส่งผิด สามารถเปลี่ยนสินค้าทันทีหรือขอคืนเงินเต็มจำนวนเป็นสกุลเงิน ₪ ILS พร้อมใบลดหนี้อย่างเป็นทางการ</li>
+              <li>ติดต่อ <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> หรือโทร <a href="tel:+972548124900" dir="ltr">${ePhone}</a> พร้อมแจ้งหมายเลขคำสั่งซื้อของคุณ</li>
+            </ul>
+          `
+        },
+        privacy: {
+          title: 'นโยบายความเป็นส่วนตัวและคุกกี้',
+          html: `
+            <p>DINU MARKET Israel Ltd. ปกป้องข้อมูลส่วนบุคคลของคุณตามกฎหมายคุ้มครองความเป็นส่วนตัวของอิสราเอลและมาตรฐาน GDPR:</p>
+            <ul>
+              <li>เราเก็บรวบรวมเฉพาะข้อมูลการติดต่อและการจัดส่งที่จำเป็นต่อการดำเนินการคำสั่งซื้อและการออกใบกำกับภาษี</li>
+              <li>อีเมลโปรโมชั่นจะส่งเฉพาะเมื่อคุณยินยอมเท่านั้น</li>
+            </ul>
+          `
+        },
+        terms: {
+          title: 'ข้อกำหนดและเงื่อนไขการให้บริการ',
+          html: `
+            <p>ราคาทั้งหมดบน DINU MARKET แสดงเป็นเงินเชเกลอิสราเอล (₪ ILS) รวมภาษีมูลค่าเพิ่ม 18% แล้ว พร้อมแสดงราคาต่อ 100 กรัม / 100 มล. จัดส่งเฉพาะที่อยู่ภายในประเทศอิสราเอลเท่านั้น</p>
+          `
+        }
+      },
+      hi: {
+        about: {
+          title: 'DINU MARKET इज़राइल के बारे में',
+          html: `
+            <p><strong>DINU MARKET</strong> <strong>इज़राइल</strong> में संचालित एक ऑनलाइन एशियाई और भारतीय किराना स्टोर है, जो केवल इज़राइल के भीतर पतों पर डिलीवरी करता है।</p>
+            <p>हम चार रसोइयों से प्रामाणिक किराना, मिठाइयाँ, बासमती चावल, मसाले, सॉस और पैंट्री उत्पाद लाते हैं:</p>
+            <ul>
+              <li><strong>फिलीपींस:</strong> Silver Swan सोया सॉस (1000 ml), सॉस, पैनसिट नूडल्स और क्लासिक पिनॉय उत्पाद।</li>
+              <li><strong>थाईलैंड:</strong> थाई करी पेस्ट, नारियल का दूध, जैस्मिन चावल और प्रामाणिक थाई मसाले।</li>
+              <li><strong>भारत:</strong> Haldiram’s मिठाइयाँ और नमकीन, Lal Qilla सुप्रीम बासमती चावल (5 किग्रा) और प्राकृतिक गुड़।</li>
+              <li><strong>श्रीलंका:</strong> सीलोन मसाले, संबोल, भुना हुआ करी पाउडर और नारियल उत्पाद।</li>
+            </ul>
+          `
+        },
+        contact: {
+          title: 'DINU MARKET ग्राहक सहायता से संपर्क करें (इज़राइल)',
+          html: `
+            <p>हमें हिंदी, अंग्रेज़ी, हिब्रू, तागालोग, थाई या सिंहली में संदेश भेजें — हमारे प्रतिनिधि WhatsApp, फ़ोन या ईमेल पर उत्तर देते हैं:</p>
+            <ul>
+              <li><strong>WhatsApp (सबसे तेज़):</strong> <a href="${eWa}" target="_blank" rel="noopener">WhatsApp पर चैट करें (<span dir="ltr">${ePhone}</span>)</a></li>
+              <li><strong>फ़ोन (इज़राइल):</strong> <a href="tel:+972548124900" dir="ltr">${ePhone}</a></li>
+              <li><strong>ग्राहक सहायता ईमेल:</strong> <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a></li>
+              <li><strong>कार्य समय:</strong> रविवार – गुरुवार, 08:30 – 18:00 (इज़राइल समय)</li>
+              <li><strong>डिलीवरी कवरेज:</strong> पूरे इज़राइल में अगले दिन डिलीवरी के लिए ${eCutoff} से पहले ऑर्डर करें (<span dir="ltr">₪${eFree}</span> से ऊपर मुफ़्त डिलीवरी)।</li>
+            </ul>
+          `
+        },
+        shipping: {
+          title: 'शिपिंग और डिलीवरी नीति (केवल इज़राइल)',
+          html: `
+            <p>पूरे इज़राइल में अगले कार्य दिवस पर डिलीवरी के लिए <strong>${eCutoff}</strong> से पहले ऑर्डर करें — <strong>स्टैंडर्ड कूरियर</strong>, <strong>एक्सप्रेस डिलीवरी</strong> और <strong>24/7 पिकअप लॉकर</strong> उपलब्ध (<strong dir="ltr">₪${eFree}</strong> से ऊपर मुफ़्त स्टैंडर्ड डिलीवरी):</p>
+            ${shippingRowsHtml('इज़राइल डिलीवरी ज़ोन', 'स्टैंडर्ड कूरियर', 'पिकअप लॉकर', 'अनुमानित डिलीवरी', '1–3 कार्य दिवस')}
+          `
+        },
+        returns: {
+          title: 'रिटर्न और रिफ़ंड नीति (इज़राइली उपभोक्ता संरक्षण कानून)',
+          html: `
+            <p><strong>इज़राइली उपभोक्ता संरक्षण कानून, 5741-1981</strong> के पूर्ण अनुपालन में:</p>
+            <ul>
+              <li>कोई भी क्षतिग्रस्त, दोषपूर्ण या गलत आइटम तत्काल प्रतिस्थापन या आधिकारिक क्रेडिट टैक्स इनवॉइस के साथ ₪ ILS में पूर्ण रिफ़ंड के लिए पात्र है।</li>
+              <li>रिटर्न या रिफ़ंड के लिए अपने ऑर्डर नंबर के साथ <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> पर ईमेल करें या <a href="tel:+972548124900" dir="ltr">${ePhone}</a> पर कॉल करें।</li>
+            </ul>
+          `
+        },
+        privacy: {
+          title: 'गोपनीयता और कुकी नीति',
+          html: `
+            <p>DINU MARKET Israel Ltd. इज़राइली गोपनीयता संरक्षण कानून और GDPR मानकों के अनुसार आपके व्यक्तिगत डेटा की सुरक्षा करता है:</p>
+            <ul>
+              <li>हम केवल वही संपर्क और डिलीवरी विवरण एकत्र करते हैं जो आपके ऑर्डर को पूरा करने और टैक्स इनवॉइस जारी करने के लिए आवश्यक हैं।</li>
+              <li>प्रचार ईमेल के लिए आपकी स्पष्ट सहमति आवश्यक है।</li>
+            </ul>
+          `
+        },
+        terms: {
+          title: 'सेवा की शर्तें और नियम',
+          html: `
+            <p>DINU MARKET पर सभी कीमतें 18% VAT सहित इज़राइली न्यू शेकेल (₪ ILS) में प्रदर्शित की जाती हैं। डिलीवरी केवल इज़राइल के पतों तक सीमित है।</p>
+          `
+        }
+      },
+      si: {
+        about: {
+          title: 'DINU MARKET ඊශ්‍රායලය පිළිබඳව',
+          html: `
+            <p><strong>DINU MARKET</strong> යනු <strong>ඊශ්‍රායලය</strong> තුළ ක්‍රියාත්මක වන අන්තර්ජාල ආසියානු සහ ඉන්දියානු ආහාර ද්‍රව්‍ය වෙළඳසැලක් වන අතර ඊශ්‍රායලය තුළ ලිපිනයන්ට පමණක් බෙදාහරිනු ලැබේ.</p>
+            <p>අපි මුළුතැන්ගෙවල් හතරකින් නියම ආහාර ද්‍රව්‍ය, රසකැවිලි, බාස්මතී සහල්, කුළුබඩු සහ සෝස් වර්ග සපයන්නෙමු:</p>
+            <ul>
+              <li><strong>පිලිපීනය:</strong> Silver Swan සෝයා සෝස් (1000 ml), සෝස් වර්ග, පැන්සිට් නූඩ්ල්ස් සහ පිලිපීන ආහාර ද්‍රව්‍ය.</li>
+              <li><strong>තායිලන්තය:</strong> තායි කරි පේස්ට්, පොල් කිරි, ජැස්මින් සහල් සහ තායි කුළුබඩු.</li>
+              <li><strong>ඉන්දියාව:</strong> Haldiram’s රසකැවිලි, Lal Qilla බාස්මතී සහල් (5 kg) සහ ස්වභාවික හකුරු.</li>
+              <li><strong>ශ්‍රී ලංකාව:</strong> සිලෝන් කුළුබඩු, සම්බෝල, බැදපු තුනපහ සහ පොල් නිෂ්පාදන.</li>
+            </ul>
+          `
+        },
+        contact: {
+          title: 'DINU MARKET පාරිභෝගික සේවාව අමතන්න (ඊශ්‍රායලය)',
+          html: `
+            <p>සිංහල, ඉංග්‍රීසි, හීබෘ, හින්දි, තායි හෝ ටගාලොග් භාෂාවෙන් අපට පණිවිඩයක් එවන්න — WhatsApp, දුරකථන හෝ විද්‍යුත් තැපෑලෙන් අපි පිළිතුරු දෙන්නෙමු:</p>
+            <ul>
+              <li><strong>WhatsApp (වේගවත්ම):</strong> <a href="${eWa}" target="_blank" rel="noopener">WhatsApp හරහා කතා කරන්න (<span dir="ltr">${ePhone}</span>)</a></li>
+              <li><strong>දුරකථන (ඊශ්‍රායලය):</strong> <a href="tel:+972548124900" dir="ltr">${ePhone}</a></li>
+              <li><strong>පාරිභෝගික සේවා විද්‍යුත් තැපෑල:</strong> <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a></li>
+              <li><strong>වැඩ කරන වේලාවන්:</strong> ඉරිදා – බ්‍රහස්පතින්දා, 08:30 – 18:00 (ඊශ්‍රායල් වේලාව)</li>
+              <li><strong>බෙදාහැරීම:</strong> ඊළඟ දින බෙදාහැරීම සඳහා ${eCutoff} ට පෙර ඇණවුම් කරන්න (<span dir="ltr">₪${eFree}</span> ට වැඩි ඇණවුම් සඳහා නොමිලේ).</li>
+            </ul>
+          `
+        },
+        shipping: {
+          title: 'බෙදාහැරීමේ ප්‍රතිපත්තිය (ඊශ්‍රායලය පමණි)',
+          html: `
+            <p>ඊශ්‍රායලය පුරා ඊළඟ වැඩකරන දින බෙදාහැරීම සඳහා <strong>${eCutoff}</strong> ට පෙර ඇණවුම් කරන්න (<strong dir="ltr">₪${eFree}</strong> ට වැඩි ඇණවුම් සඳහා සාමාන්‍ය බෙදාහැරීම නොමිලේ):</p>
+            ${shippingRowsHtml('ඊශ්‍රායල බෙදාහැරීමේ කලාපය', 'සාමාන්‍ය කුරියර්', 'පිකප් ලොකර්', 'ඇස්තමේන්තුගත කාලය', 'වැඩකරන දින 1–3')}
+          `
+        },
+        returns: {
+          title: 'ආපසු භාරදීමේ සහ මුදල් ආපසු ගෙවීමේ ප්‍රතිපත්තිය',
+          html: `
+            <p><strong>ඊශ්‍රායල පාරිභෝගික ආරක්ෂණ පනත (5741-1981)</strong> ට අනුකූලව:</p>
+            <ul>
+              <li>හානියට පත්, දෝෂ සහිත හෝ වැරදි අයිතමයක් සඳහා ක්ෂණික ප්‍රතිස්ථාපනයක් හෝ ₪ ILS වලින් සම්පූර්ණ මුදල් ආපසු ගෙවීමක් ලබා ගත හැකිය.</li>
+              <li>ඔබේ ඇණවුම් අංකය සමඟ <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> වෙත විද්‍යුත් තැපෑලක් එවන්න හෝ <a href="tel:+972548124900" dir="ltr">${ePhone}</a> අමතන්න.</li>
+            </ul>
+          `
+        },
+        privacy: {
+          title: 'පෞද්ගලිකත්ව සහ කුකී ප්‍රතිපත්තිය',
+          html: `
+            <p>DINU MARKET Israel Ltd. ඊශ්‍රායල පෞද්ගලිකත්ව ආරක්ෂණ නීතිය සහ GDPR ප්‍රමිතීන්ට අනුකූලව ඔබේ පුද්ගලික දත්ත ආරක්ෂා කරයි:</p>
+            <ul>
+              <li>ඔබේ ඇණවුම සම්පූර්ණ කිරීමට සහ බදු ඉන්වොයිසි නිකුත් කිරීමට අවශ්‍ය තොරතුරු පමණක් අපි රැස් කරන්නෙමු.</li>
+              <li>ප්‍රවර්ධන ඊමේල් සඳහා ඔබේ පැහැදිලි අවසරය අවශ්‍ය වේ.</li>
+            </ul>
+          `
+        },
+        terms: {
+          title: 'සේවා නියමයන් සහ කොන්දේසි',
+          html: `
+            <p>DINU MARKET හි සියලුම මිල ගණන් 18% VAT ඇතුළුව ඊශ්‍රායල නව ශෙකෙල් (₪ ILS) වලින් දක්වා ඇත. බෙදාහැරීම ඊශ්‍රායලය තුළ ලිපිනයන්ට පමණක් සීමා වේ.</p>
+          `
+        }
+      }
+    };
+
+    const langPolicies = localizedPolicies[lang] || localizedPolicies.en;
+    const extraEn = {
       faq: {
         title: 'Frequently Asked Questions (FAQ)',
         html: `
-          <p><strong>1. Where does DINU MARKET deliver?</strong><br/>We deliver exclusively to residential and business addresses within <strong>Israel</strong>. Order by ${escapeHtml(cutoff)} for next-day delivery in central Israel.</p>
+          <p><strong>1. Where does DINU MARKET deliver?</strong><br/>We deliver exclusively to residential and business addresses within <strong>Israel</strong>. Order by ${eCutoff} for next-day delivery in central Israel.</p>
           <p><strong>2. What currency are prices listed in?</strong><br/>All prices are listed in <strong>Israeli New Shekels (₪ / ILS)</strong> inclusive of 18% Israeli VAT.</p>
-          <p><strong>3. Can I order directly on WhatsApp or check out as a guest?</strong><br/>Yes — you can check out online as a Guest, sign into your Customer Account, or <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">message us your list on WhatsApp</a>.</p>
+          <p><strong>3. Can I order directly on WhatsApp or check out as a guest?</strong><br/>Yes — you can check out online as a Guest, sign into your Customer Account, or <a href="${eWa}" target="_blank" rel="noopener">message us your list on WhatsApp</a>.</p>
           <p><strong>4. Which kitchens do your products come from?</strong><br/>Our products are sourced directly from <strong>the Philippines</strong>, <strong>Thailand</strong>, <strong>India</strong>, and <strong>Sri Lanka</strong>.</p>
-        `
-      },
-      shipping: {
-        title: 'Shipping & Delivery Policy (Israel Only)',
-        html: `
-          <p>Order by <strong>${escapeHtml(cutoff)}</strong> for next-business-day dispatch across Israel via <strong>Standard Courier</strong>, <strong>Express Delivery</strong>, and <strong>24/7 Local Pickup Lockers</strong> (free standard delivery over <strong>₪${escapeHtml(String(freeThreshold))}</strong>):</p>
-          <table class="data-table">
-            <thead><tr><th>Israeli Delivery Zone</th><th>Standard Courier</th><th>Pickup Locker</th><th>Est. Delivery</th></tr></thead>
-            <tbody>
-              ${state.shippingZones
-            .map(
-              (z) =>
-                `<tr><td><strong>${escapeHtml(z.name_en)}</strong> (${escapeHtml(z.name_he)})</td><td>₪${z.standard_rate_ils}</td><td>₪${z.locker_rate_ils}</td><td>${escapeHtml(z.estimated_days || '1–3 Business Days')}</td></tr>`
-            )
-            .join('')}
-            </tbody>
-          </table>
-        `
-      },
-      returns: {
-        title: 'Returns & Refunds Policy (Israeli Consumer Protection Law)',
-        html: `
-          <p>In full compliance with the <strong>Israeli Consumer Protection Law, 5741-1981 (חוק הגנת הצרכן)</strong>:</p>
-          <ul>
-            <li>Any damaged, defective, or incorrect item is eligible for an immediate replacement or full refund in ₪ ILS with an official Israeli Credit Tax Invoice (<em>חשבונית זיכוי</em>).</li>
-            <li>Contact <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a> or call <a href="tel:+972548124900">${escapeHtml(phoneDisplay)}</a> with your Order Number to initiate a return or refund.</li>
-          </ul>
-        `
-      },
-      privacy: {
-        title: 'Privacy Policy & Cookie Policy',
-        html: `
-          <p>DINU MARKET Israel Ltd. protects your personal data in accordance with the Israeli Protection of Privacy Law, 5741-1981 (Amendment 13) and GDPR standards:</p>
-          <ul>
-            <li>We collect only the contact and delivery details required to fulfil your domestic Israeli order and issue statutory tax invoices.</li>
-            <li>Newsletter and promotional emails require explicit opt-in consent (unchecked by default).</li>
-          </ul>
-        `
-      },
-      terms: {
-        title: 'Terms & Conditions of Service',
-        html: `
-          <p>All prices on DINU MARKET are displayed in Israeli New Shekels (₪ ILS) inclusive of 18% VAT (<em>כולל מע״מ</em>), alongside unit pricing per 100g / 100ml. Delivery is restricted strictly to addresses within Israel.</p>
         `
       },
       accessibility: {
@@ -10541,7 +10873,7 @@ const app = {
           <ul>
             <li>Full keyboard navigation (<code>Tab</code>, <code>Enter</code>, <code>Escape</code>) and visible focus outlines (<code>2px solid #0F4D2C</code>).</li>
             <li>WCAG 2.2 AA contrast ratios across all brand palette tokens, 44×44px minimum touch targets, and semantic ARIA labels.</li>
-            <li>For accessibility assistance, contact <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a> or <a href="tel:+972548124900">${escapeHtml(phoneDisplay)}</a>.</li>
+            <li>For accessibility assistance, contact <a href="mailto:${eEmail}" dir="ltr">${eEmail}</a> or <a href="tel:+972548124900" dir="ltr">${ePhone}</a>.</li>
           </ul>
         `
       },
@@ -10557,13 +10889,16 @@ const app = {
       }
     };
 
-    const p = policies[type] || policies.about;
+    const p = langPolicies[type] || localizedPolicies.en[type] || extraEn[type] || langPolicies.about;
+    const closeText = closeLabels[lang] || closeLabels.en;
     content.innerHTML = `
-      <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()">✕</button>
-      <h3>${escapeHtml(p.title)}</h3>
-      <div style="font-size:0.9rem;line-height:1.6;">${p.html}</div>
-      <div class="modal-actions-end" style="margin-top:18px;">
-        <button type="button" class="btn-primary" onclick="app.closeGenericModal()">Close</button>
+      <div dir="${isRtl ? 'rtl' : 'ltr'}" style="text-align:${isRtl ? 'right' : 'left'};">
+        <button type="button" class="modal-close-btn" onclick="app.closeGenericModal()">✕</button>
+        <h3>${escapeHtml(p.title)}</h3>
+        <div style="font-size:0.9rem;line-height:1.6;">${p.html}</div>
+        <div class="modal-actions-end" style="margin-top:18px;">
+          <button type="button" class="btn-primary" onclick="app.closeGenericModal()">${escapeHtml(closeText)}</button>
+        </div>
       </div>
     `;
     bd.style.display = 'flex';
