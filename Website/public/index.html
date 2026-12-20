@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;family=Noto+Sans+Thai:wght@500;700&amp;family=Noto+Sans+Sinhala:wght@500;700&amp;family=Noto+Sans+Devanagari:wght@500;700&amp;family=Noto+Sans+Hebrew:wght@500;700&amp;display=swap" />
-  <link rel="stylesheet" href="/styles.css?v=20261213nav2" />
+  <link rel="stylesheet" href="/styles.css?v=20261220land7" />
   <script type="application/ld+json" id="seoStructuredData">
   {
     "@context": "https://schema.org",
@@ -218,44 +218,51 @@
             </div>
           </div>
 
-          <div class="regions-graphic-banner">
-            <img
-              src="images/brand/different-panels-banner.png?v=20261211land5"
-              alt="Shop by region: Philippines (פיליפינים · Pilipinas), Thailand (תאילנד · ประเทศไทย), Sri Lanka (סרי לנקה · ශ්‍රී ලංකාව), and India (הודו · भारत)"
-              class="regions-graphic-img"
-              width="1007"
-              height="143"
-            />
-            <div class="regions-graphic-links" dir="ltr">
-              <a
-                href="/ph"
-                class="regions-graphic-hotspot"
-                onclick="event.preventDefault(); app.openRegionalPage('philippines');"
-                aria-label="Philippines · פיליפינים · Pilipinas"
-                title="Philippines · Pilipinas"
-              ></a>
-              <a
-                href="/th"
-                class="regions-graphic-hotspot"
-                onclick="event.preventDefault(); app.openRegionalPage('thailand');"
-                aria-label="Thailand · תאילנד · ประเทศไทย"
-                title="Thailand · ประเทศไทย"
-              ></a>
-              <a
-                href="/lk"
-                class="regions-graphic-hotspot"
-                onclick="event.preventDefault(); app.openRegionalPage('sri-lanka');"
-                aria-label="Sri Lanka · סרי לנקה · ශ්‍රී ලංකාව"
-                title="Sri Lanka · ශ්‍රී ලංකාව"
-              ></a>
-              <a
-                href="/in"
-                class="regions-graphic-hotspot"
-                onclick="event.preventDefault(); app.openRegionalPage('india');"
-                aria-label="India · הודו · भारत"
-                title="India · भारत"
-              ></a>
-            </div>
+          <div class="regions-graphic-banner regions-vector-grid" dir="ltr" role="navigation" aria-label="Shop by Region">
+            <a
+              href="/ph"
+              class="region-panel-card region-panel-ph"
+              onclick="event.preventDefault(); app.openRegionalPage('philippines');"
+              aria-label="Philippines · פיליפינים · Pilipinas"
+              title="Philippines · Pilipinas"
+            >
+              <span class="region-panel-he" lang="he" dir="rtl">פיליפינים</span>
+              <span class="region-panel-native region-panel-native-tl" lang="tl">Pilipinas</span>
+              <img src="images/flags/philippines.png" alt="Philippines flag" class="region-panel-flag" width="285" height="151" />
+            </a>
+            <a
+              href="/th"
+              class="region-panel-card region-panel-th"
+              onclick="event.preventDefault(); app.openRegionalPage('thailand');"
+              aria-label="Thailand · תאילנד · ประเทศไทย"
+              title="Thailand · ประเทศไทย"
+            >
+              <span class="region-panel-he" lang="he" dir="rtl">תאילנד</span>
+              <span class="region-panel-native region-panel-native-th" lang="th">ประเทศไทย</span>
+              <img src="images/flags/thailand.png" alt="Thailand flag" class="region-panel-flag" width="704" height="469" />
+            </a>
+            <a
+              href="/lk"
+              class="region-panel-card region-panel-lk"
+              onclick="event.preventDefault(); app.openRegionalPage('sri-lanka');"
+              aria-label="Sri Lanka · סרי לנקה · ශ්‍රී ලංකාව"
+              title="Sri Lanka · ශ්‍රී ලංකාව"
+            >
+              <span class="region-panel-he" lang="he" dir="rtl">סרי לנקה</span>
+              <span class="region-panel-native region-panel-native-si" lang="si">ශ්‍රී ලංකාව</span>
+              <img src="images/flags/sri-lanka.png" alt="Sri Lanka flag" class="region-panel-flag" width="496" height="250" />
+            </a>
+            <a
+              href="/in"
+              class="region-panel-card region-panel-in"
+              onclick="event.preventDefault(); app.openRegionalPage('india');"
+              aria-label="India · הודו · भारत"
+              title="India · भारत"
+            >
+              <span class="region-panel-he" lang="he" dir="rtl">הודו</span>
+              <span class="region-panel-native region-panel-native-hi" lang="hi">भारत</span>
+              <img src="images/flags/india.svg" alt="India flag" class="region-panel-flag" width="900" height="600" />
+            </a>
           </div>
         </div>
       </section>
